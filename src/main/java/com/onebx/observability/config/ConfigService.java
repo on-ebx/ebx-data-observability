@@ -1,0 +1,274 @@
+package com.onebx.observability.config;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+import org.springframework.core.env.Environment;
+import org.springframework.stereotype.Service;
+
+import java.io.IOException;
+import java.io.Reader;
+import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Properties;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
+
+/**
+ * Owns ebx-data-observability.properties: loads and binds it, reloads it
+ * when it changes on disk, and writes the changes made on the screens
+ * back into the same file (keeping comments and unknown keys).
+ */
+@Service
+public class ConfigService {
+
+    private static final Logger LOG = LoggerFactory.getLogger(ConfigService.class);
+
+    private final Path file;
+    private final List<Consumer<ObsConfig>> listeners = new CopyOnWriteArrayList<>();
+    private volatile ObsConfig current = new ObsConfig();
+    private volatile long loadedMtime = -1;
+    private volatile String loadError;
+
+    public ConfigService(Environment env) {
+        String configured = env.getProperty("OBS_CONFIG", env.getProperty("obs.config", "./ebx-data-observability.properties"));
+        this.file = Path.of(configured).toAbsolutePath().normalize();
+        reload();
+    }
+
+    public ObsConfig get() {
+        return current;
+    }
+
+    public Path file() {
+        return file;
+    }
+
+    public String loadError() {
+        return loadError;
+    }
+
+    public void onChange(Consumer<ObsConfig> listener) {
+        listeners.add(listener);
+    }
+
+    /** Re-reads the file if its modification time changed. */
+    public synchronized boolean reloadIfChanged() {
+        try {
+            long mtime = Files.exists(file) ? Files.getLastModifiedTime(file).toMillis() : -1;
+            if (mtime != loadedMtime) {
+                reload();
+                return true;
+            }
+        } catch (IOException e) {
+            LOG.warn("Cannot check {}: {}", file, e.getMessage());
+        }
+        return false;
+    }
+
+    public synchronized void reload() {
+        try {
+            if (!Files.exists(file)) {
+                loadError = "Configuration file not found: " + file + " (running with defaults)";
+                LOG.warn(loadError);
+                loadedMtime = -1;
+                current = new ObsConfig();
+                fire();
+                return;
+            }
+            String text = Files.readString(file, StandardCharsets.UTF_8);
+            current = bind(text);
+            loadedMtime = Files.getLastModifiedTime(file).toMillis();
+            loadError = null;
+            LOG.info("Loaded {} ({} EBX environments, {} table checks, {} ignore rules)",
+                    file, current.getInstances().size(), current.getChecks().size(), current.getIgnore().size());
+            fire();
+        } catch (Exception e) {
+            loadError = "Configuration could not be read; the previous configuration is still active. " + rootMessage(e);
+            LOG.error(loadError, e);
+        }
+    }
+
+    /** Binds properties text to the model. Throws when the text is not valid. */
+    public static ObsConfig bind(String text) throws IOException {
+        Properties props = new Properties();
+        try (Reader r = new StringReader(text)) {
+            props.load(r);
+        }
+        Binder binder = new Binder(new MapConfigurationPropertySource(props));
+        return binder.bind("obs", Bindable.of(ObsConfig.class)).orElseGet(ObsConfig::new);
+    }
+
+    public synchronized String readRaw() throws IOException {
+        return Files.exists(file) ? Files.readString(file, StandardCharsets.UTF_8) : "";
+    }
+
+    /** Validates then saves full file text (raw editor on the Configuration screen). */
+    public synchronized void writeRaw(String text) throws IOException {
+        bind(text);
+        save(text);
+    }
+
+    public synchronized void saveInstances(List<ObsConfig.Instance> instances) throws IOException {
+        List<String> block = new ArrayList<>();
+        for (int i = 0; i < instances.size(); i++) {
+            block.addAll(instanceLines(i, instances.get(i)));
+            if (i < instances.size() - 1) {
+                block.add("");
+            }
+        }
+        edit("obs.instances[", block, "Environments: one block per EBX instance");
+    }
+
+    public synchronized void saveChecks(List<ObsConfig.Check> checks) throws IOException {
+        List<String> block = new ArrayList<>();
+        for (int i = 0; i < checks.size(); i++) {
+            block.addAll(checkLines(i, checks.get(i)));
+            if (i < checks.size() - 1) {
+                block.add("");
+            }
+        }
+        edit("obs.checks[", block, "Business-critical tables (freshness and volume)");
+    }
+
+    public synchronized void saveIgnoreRules(List<ObsConfig.IgnoreRule> rules) throws IOException {
+        List<String> block = new ArrayList<>();
+        for (int i = 0; i < rules.size(); i++) {
+            block.addAll(ignoreLines(i, rules.get(i)));
+            if (i < rules.size() - 1) {
+                block.add("");
+            }
+        }
+        edit("obs.ignore[", block, "Known issues: ignore rules (counted, never alerted)");
+    }
+
+    private void edit(String prefix, List<String> block, String header) throws IOException {
+        List<String> lines = new ArrayList<>(List.of(readRaw().split("\\R", -1)));
+        if (!lines.isEmpty() && lines.get(lines.size() - 1).isEmpty()) {
+            lines.remove(lines.size() - 1);
+        }
+        List<String> updated = PropertiesFileEditor.replaceKeys(lines, prefix, block, header);
+        save(String.join(System.lineSeparator(), updated) + System.lineSeparator());
+    }
+
+    private void save(String text) throws IOException {
+        Files.createDirectories(file.getParent());
+        if (Files.exists(file)) {
+            Files.copy(file, file.resolveSibling(file.getFileName() + ".bak"), StandardCopyOption.REPLACE_EXISTING);
+        }
+        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+        Files.writeString(tmp, text, StandardCharsets.UTF_8);
+        try {
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException atomicNotSupported) {
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+        }
+        reload();
+    }
+
+    // ---------------------------------------------------------------- serializers
+    static List<String> instanceLines(int i, ObsConfig.Instance in) {
+        String p = "obs.instances[" + i + "].";
+        List<String> l = new ArrayList<>();
+        add(l, p + "id", in.getId());
+        add(l, p + "environment", in.getEnvironment());
+        add(l, p + "base-url", in.getBaseUrl());
+        add(l, p + "user", in.getUser());
+        add(l, p + "password", in.getPassword());
+        add(l, p + "logs", in.getLogs());
+        add(l, p + "log-dir", in.getLogDir());
+        add(l, p + "ebx-properties", in.getEbxProperties());
+        if (!in.isEnabled()) {
+            add(l, p + "enabled", "false");
+        }
+        if (in.getTimezone() != null) {
+            add(l, p + "timezone", in.getTimezone());
+        }
+        ObsConfig.Database db = in.getDatabase();
+        if (db != null) {
+            add(l, p + "database.source", db.getSource());
+            add(l, p + "database.url", db.getUrl());
+            add(l, p + "database.user", db.getUser());
+            add(l, p + "database.password", db.getPassword());
+        }
+        return l;
+    }
+
+    static List<String> checkLines(int i, ObsConfig.Check c) {
+        String p = "obs.checks[" + i + "].";
+        List<String> l = new ArrayList<>();
+        add(l, p + "instances", c.getInstances());
+        add(l, p + "dataspace", c.getDataspace());
+        add(l, p + "dataset", c.getDataset());
+        add(l, p + "table", c.getTable());
+        add(l, p + "freshness", duration(c.getFreshness()));
+        add(l, p + "volume-deviation", c.getVolumeDeviation() == null ? null : String.valueOf(c.getVolumeDeviation()));
+        add(l, p + "max-rows", c.getMaxRows() == null ? null : String.valueOf(c.getMaxRows()));
+        add(l, p + "min-rows", c.getMinRows() == null ? null : String.valueOf(c.getMinRows()));
+        add(l, p + "date-field", c.getDateField());
+        return l;
+    }
+
+    static List<String> ignoreLines(int i, ObsConfig.IgnoreRule r) {
+        String p = "obs.ignore[" + i + "].";
+        List<String> l = new ArrayList<>();
+        add(l, p + "scope", r.getScope());
+        add(l, p + "match.text", r.getMatch() == null ? null : r.getMatch().getText());
+        add(l, p + "match.type", r.getMatch() == null ? null : r.getMatch().getType());
+        add(l, p + "source", r.getSource());
+        add(l, p + "action", r.getAction());
+        add(l, p + "owner", r.getOwner());
+        add(l, p + "reason", r.getReason());
+        add(l, p + "expires", r.getExpires());
+        return l;
+    }
+
+    private static void add(List<String> lines, String key, String value) {
+        if (value != null && !value.isBlank()) {
+            lines.add(PropertiesFileEditor.line(key, value));
+        }
+    }
+
+    static String duration(Duration d) {
+        if (d == null) {
+            return null;
+        }
+        long s = d.getSeconds();
+        if (s % 86400 == 0) {
+            return (s / 86400) + "d";
+        }
+        if (s % 3600 == 0) {
+            return (s / 3600) + "h";
+        }
+        if (s % 60 == 0) {
+            return (s / 60) + "m";
+        }
+        return s + "s";
+    }
+
+    private void fire() {
+        for (Consumer<ObsConfig> l : listeners) {
+            try {
+                l.accept(current);
+            } catch (Exception e) {
+                LOG.warn("Config listener failed: {}", e.getMessage());
+            }
+        }
+    }
+
+    private static String rootMessage(Throwable e) {
+        Throwable t = e;
+        while (t.getCause() != null && t.getCause() != t) {
+            t = t.getCause();
+        }
+        return t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
+    }
+}

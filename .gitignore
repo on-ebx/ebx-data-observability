@@ -1,0 +1,12 @@
+target/
+observability-data/
+*.duckdb
+*.duckdb.wal
+*.pid
+*.log
+*.bak
+*.tmp
+.idea/
+*.iml
+.vscode/
+.DS_Store

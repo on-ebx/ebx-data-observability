@@ -1,0 +1,23 @@
+<!--
+  Windows service definition for WinSW (https://github.com/winsw/winsw).
+  1. Copy WinSW-x64.exe next to this file and rename it ebx-data-observability.exe
+  2. ebx-data-observability.exe install      (then: start | stop | restart | uninstall)
+  Secrets are read from the service account's environment (OBS_ADMIN_PASSWORD, EBX_DEV_OBS_PASSWORD, ...).
+-->
+<service>
+  <id>ebx-data-observability</id>
+  <name>EBX Data Observability</name>
+  <description>Health, data and platform observability for TIBCO EBX environments (Lite edition).</description>
+  <executable>java</executable>
+  <arguments>-Xms256m -Xmx512m -jar "%BASE%\..\target\ebx-data-observability.jar"</arguments>
+  <workingdirectory>%BASE%\..</workingdirectory>
+  <env name="OBS_CONFIG" value="%BASE%\..\ebx-data-observability.properties"/>
+  <onfailure action="restart" delay="20 sec"/>
+  <onfailure action="restart" delay="60 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <stoptimeout>20 sec</stoptimeout>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>5</keepFiles>
+  </log>
+</service>

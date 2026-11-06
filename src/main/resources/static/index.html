@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EBX Data Observability</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div class="top">
+    <div class="logo">O</div>
+    <div class="title">EBX Data Observability</div>
+    <span class="edition" id="edition">Lite</span>
+    <div class="spacer"></div>
+    <span class="user" id="user"></span>
+  </div>
+  <nav class="sub">
+    <a class="tab" href="#overview" data-tab="overview">Overview</a>
+    <a class="tab" href="#alerts" data-tab="alerts">Alerts</a>
+    <a class="tab" href="#events" data-tab="events">Events</a>
+    <a class="tab" href="#known" data-tab="known">Known issues</a>
+    <a class="tab" href="#config" data-tab="config">Configuration</a>
+    <div class="spacer"></div>
+    <span class="cycle" id="cycle"></span>
+    <button id="checkNow" class="small hidden" title="Run all checks now">Check now</button>
+  </nav>
+
+  <main>
+    <div id="warnings"></div>
+
+    <!-- Overview -------------------------------------------------------->
+    <section id="view-overview">
+      <div class="kpis" id="kpis"></div>
+      <div class="grid" id="envs"></div>
+      <div id="detail" class="panel hidden" style="margin-top:16px"></div>
+    </section>
+
+    <!-- Alerts ---------------------------------------------------------->
+    <section id="view-alerts" class="hidden">
+      <div class="panel">
+        <div class="row">
+          <div><label>Status</label>
+            <select id="alertStatus"><option value="open">Open</option><option value="resolved">Resolved</option><option value="suppressed">Suppressed by known issue</option><option value="all">All</option></select>
+          </div>
+          <div><label>Environment</label><select id="alertInstance"></select></div>
+          <div class="auto"><button id="aiFleet" class="secondary">AI status summary</button></div>
+        </div>
+        <div id="aiFleetOut" class="ai hidden" style="margin-top:12px"></div>
+      </div>
+      <div class="panel"><table><thead><tr><th>Severity</th><th>Environment</th><th>Alert</th><th>Since</th><th>Last seen</th><th>Checks</th><th></th></tr></thead><tbody id="alertRows"></tbody></table></div>
+    </section>
+
+    <!-- Events ---------------------------------------------------------->
+    <section id="view-events" class="hidden">
+      <div class="panel">
+        <div class="row">
+          <div style="flex:3 1 280px"><label>Search</label><input id="evQ" placeholder="Text in the message, log file or category"></div>
+          <div><label>Environment</label><select id="evInstance"></select></div>
+          <div><label>Level</label><select id="evLevel"><option value="">Any</option><option>ERROR</option><option>FATAL</option><option>WARN</option><option>INFO</option><option>ALERT</option></select></div>
+          <div><label>Window</label><select id="evHours"><option value="1">1 hour</option><option value="24" selected>24 hours</option><option value="168">7 days</option></select></div>
+          <div class="auto"><label>&nbsp;</label><label style="text-transform:none;font-weight:400;color:var(--text)"><input type="checkbox" id="evIgnored" style="width:auto"> include known issues</label></div>
+          <div class="auto"><button id="evSearch">Search</button></div>
+        </div>
+      </div>
+      <div class="panel"><table><thead><tr><th>Time</th><th>Env</th><th>Level</th><th>Source</th><th>Message</th><th></th></tr></thead><tbody id="evRows"></tbody></table></div>
+    </section>
+
+    <!-- Known issues ---------------------------------------------------->
+    <section id="view-known" class="hidden">
+      <div class="panel">
+        <h2>Known issues</h2>
+        <p class="muted" style="margin-top:-8px">Messages and alerts that match a rule are still recorded and counted, but do not alert. Every rule needs an owner, a reason and an expiry date.</p>
+        <div class="row"><div><input id="kSearch" placeholder="Search rules by text, scope, owner or reason"></div></div>
+        <table style="margin-top:12px"><thead><tr><th>State</th><th>Match</th><th>Scope / source</th><th>Action</th><th>Owner / reason</th><th>Expires</th><th>Absorbed 24 h</th><th></th></tr></thead><tbody id="kRows"></tbody></table>
+      </div>
+      <div class="panel admin-only">
+        <h3>Add a known issue</h3>
+        <div class="row">
+          <div style="flex:3 1 320px" class="field"><label>Text to match</label><input id="kText" placeholder="Perspective action is badly configured"></div>
+          <div class="field"><label>Match type</label><select id="kType"><option>contains</option><option>exact</option><option>regex</option></select></div>
+          <div class="field"><label>Action</label><select id="kAction"><option value="ignore">ignore</option><option value="downgrade">downgrade to warning</option><option value="count-only">count only</option></select></div>
+        </div>
+        <div class="row">
+          <div class="field"><label>Scope</label><input id="kScope" value="*"><div class="hint">* or environment ids / types, comma separated</div></div>
+          <div class="field"><label>Source</label><input id="kSource" placeholder="kernel.log, log.kernel or alert:table-stale"><div class="hint">Optional</div></div>
+          <div class="field"><label>Owner</label><input id="kOwner"></div>
+          <div class="field"><label>Expires</label><input id="kExpires" type="date"></div>
+        </div>
+        <div class="field"><label>Reason</label><input id="kReason" placeholder="Why this is known and when it will be fixed"></div>
+        <div class="row">
+          <div style="flex:3 1 320px" class="field"><label>Try it on a message</label><input id="kTry" placeholder="Paste a log line to see whether a rule matches"></div>
+          <div class="auto field"><button class="secondary" id="kTryBtn">Test</button></div>
+          <div class="auto field"><button id="kAdd">Add rule</button></div>
+        </div>
+        <div id="kMsg" class="hint"></div>
+      </div>
+      <div class="panel admin-only">
+        <h3>Proposed by AI assistants</h3>
+        <table><thead><tr><th>When</th><th>Client</th><th>Proposal</th><th></th></tr></thead><tbody id="pRows"></tbody></table>
+      </div>
+    </section>
+
+    <!-- Configuration --------------------------------------------------->
+    <section id="view-config" class="hidden">
+      <div class="panel">
+        <div class="row" style="align-items:center">
+          <div><h2 style="margin:0">EBX environments</h2><div class="hint" id="cfgFile"></div></div>
+          <div class="auto admin-only"><button id="addEnv">Add environment</button></div>
+        </div>
+        <table style="margin-top:12px"><thead><tr><th>Id</th><th>Type</th><th>EBX URL</th><th>User / password</th><th>Logs</th><th>Database</th><th></th></tr></thead><tbody id="cfgEnvs"></tbody></table>
+      </div>
+
+      <div class="panel hidden" id="wizard">
+        <div class="steps"><div class="step" data-step="1">1 &middot; Connect</div><div class="step" data-step="2">2 &middot; Test</div><div class="step" data-step="3">3 &middot; Key tables</div></div>
+        <div data-pane="1">
+          <div class="row">
+            <div class="field"><label>Id</label><input id="wId" placeholder="prod"></div>
+            <div class="field"><label>Type</label><select id="wEnv"><option>dev</option><option>test</option><option>stage</option><option>uat</option><option>prod</option><option>custom</option></select></div>
+            <div class="field" style="flex:2 1 300px"><label>EBX URL</label><input id="wUrl" placeholder="https://ebx-prod:8443"></div>
+          </div>
+          <div class="row">
+            <div class="field"><label>Read-only EBX user</label><input id="wUser" placeholder="obs-reader"></div>
+            <div class="field"><label>Password reference</label><input id="wPwd" placeholder="env:EBX_PROD_OBS_PASSWORD"><div class="hint">env:NAME, vault:path or file:/path. Leave empty to keep the current one.</div></div>
+          </div>
+          <div class="row">
+            <div class="field"><label>EBX log folder (optional)</label><input id="wLogDir" placeholder="C:/ebx/home/ebxLog"></div>
+            <div class="field"><label>ebx.properties (optional)</label><input id="wProps" placeholder="C:/ebx/home/ebx.properties"><div class="hint">Lets the module ping the same repository database EBX uses.</div></div>
+          </div>
+          <div class="row"><div class="field"><label>Or database JDBC URL</label><input id="wDbUrl" placeholder="jdbc:postgresql://db-host:5432/ebx"></div>
+            <div class="field"><label>Database user</label><input id="wDbUser"></div>
+            <div class="field"><label>Database password reference</label><input id="wDbPwd" placeholder="vault:secret/ebx/prod-db"></div></div>
+          <div class="row"><div></div><div class="auto"><button class="secondary" id="wCancel">Cancel</button></div><div class="auto"><button id="wNext1">Next: test</button></div></div>
+        </div>
+        <div data-pane="2" class="hidden">
+          <div id="wTest" class="muted">Testing...</div>
+          <div class="row" style="margin-top:12px"><div></div><div class="auto"><button class="secondary" id="wBack2">Back</button></div><div class="auto"><button class="secondary" id="wRetest">Test again</button></div><div class="auto"><button id="wNext2">Save and continue</button></div></div>
+        </div>
+        <div data-pane="3" class="hidden">
+          <p class="muted">Pick the tables the business depends on. The module alerts when they stop changing (freshness) or when their row count moves unexpectedly (volume).</p>
+          <div class="row">
+            <div class="field"><label>Dataspace</label><input id="cDs" placeholder="CustomerMaster"></div>
+            <div class="field"><label>Dataset</label><input id="cDset" placeholder="Customer"></div>
+            <div class="field"><label>Table path</label><input id="cTable" placeholder="/root/Customer"></div>
+          </div>
+          <div class="row">
+            <div class="field"><label>Freshness</label><input id="cFresh" placeholder="24h"><div class="hint">Alert when no change for this long</div></div>
+            <div class="field"><label>Volume deviation</label><input id="cDev" placeholder="0.20"><div class="hint">0.20 = 20 % from the 24 h average</div></div>
+            <div class="field"><label>Min rows</label><input id="cMin"></div>
+            <div class="field"><label>Max rows</label><input id="cMax"></div>
+            <div class="field"><label>Environments</label><input id="cInst" value="*"></div>
+          </div>
+          <div class="row"><div></div><div class="auto"><button class="secondary" id="wDone">Finish</button></div><div class="auto"><button id="cAdd">Add table</button></div></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3>Business-critical tables</h3>
+        <table><thead><tr><th>Dataspace / dataset</th><th>Table</th><th>Freshness</th><th>Volume</th><th>Environments</th><th></th></tr></thead><tbody id="cfgChecks"></tbody></table>
+      </div>
+
+      <div class="grid">
+        <div class="panel"><h3>Alerts</h3><div id="cfgAlerts"></div><button class="secondary small admin-only" id="testNotify" style="margin-top:10px">Send test message</button></div>
+        <div class="panel"><h3>AI and MCP</h3><div id="cfgAi"></div></div>
+        <div class="panel"><h3>Metrics for existing tools</h3><div id="cfgMetrics"></div></div>
+      </div>
+
+      <div class="panel admin-only">
+        <div class="row" style="align-items:center"><div><h3 style="margin:0">ebx-data-observability.properties</h3><div class="hint">Edits here and on the screens write the same file. A backup (.bak) is kept.</div></div>
+          <div class="auto"><button class="secondary" id="rawLoad">Load</button></div><div class="auto"><button id="rawSave">Validate and save</button></div></div>
+        <textarea id="raw" rows="18" style="margin-top:10px" spellcheck="false"></textarea>
+        <div id="rawMsg" class="hint"></div>
+      </div>
+    </section>
+  </main>
+  <div id="toast" class="toast hidden"></div>
+  <script src="app.js"></script>
+</body>
+</html>

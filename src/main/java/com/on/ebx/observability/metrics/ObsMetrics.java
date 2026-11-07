@@ -1,0 +1,118 @@
+package com.on.ebx.observability.metrics;
+
+import com.on.ebx.observability.collect.Snapshot;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Tags;
+import org.springframework.stereotype.Component;
+
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Publishes the collected state as Micrometer metrics, so Prometheus /
+ * Grafana and any OTLP backend see the same numbers as the live report.
+ * All metric names start with ebx_obs_.
+ */
+@Component
+public class ObsMetrics {
+
+    private static final class Holder {
+        volatile double value = Double.NaN;
+    }
+
+    private final MeterRegistry registry;
+    private final Map<String, Holder> gauges = new ConcurrentHashMap<>();
+
+    public ObsMetrics(MeterRegistry registry) {
+        this.registry = registry;
+    }
+
+    public void publish(Snapshot s) {
+        Tags t = Tags.of("instance", s.getId(), "environment", nz(s.getEnvironment()));
+        gauge("ebx.obs.up", t, "UP".equals(s.getHealth().status()) ? 1 : 0);
+        gauge("ebx.obs.health.latency.ms", t, s.getHealth().latencyMs());
+        if (!"OFF".equals(s.getDatabase().status())) {
+            Tags dt = t.and("database", nz(s.getDatabase().product()));
+            gauge("ebx.obs.db.up", dt, "UP".equals(s.getDatabase().status()) ? 1 : 0);
+            gauge("ebx.obs.db.latency.ms", dt, s.getDatabase().latencyMs());
+        }
+        if (s.getLogs().heartbeatMs() != null) {
+            gauge("ebx.obs.db.heartbeat.ms", t, s.getLogs().heartbeatMs());
+        }
+        if (!"OFF".equals(s.getWorkflow().status())) {
+            gauge("ebx.obs.workflow.latency.ms", t, s.getWorkflow().latencyMs());
+        }
+        if (s.getLogs().enabled()) {
+            gauge("ebx.obs.log.errors", t, s.getLogs().errors());
+            gauge("ebx.obs.log.warnings", t, s.getLogs().warnings());
+            gauge("ebx.obs.log.ignored", t, s.getLogs().ignored());
+        }
+        for (Snapshot.TableCheck c : s.getChecks()) {
+            Tags ct = t.and("dataspace", c.dataspace(), "dataset", c.dataset(), "table", c.table());
+            if (c.rows() != null) {
+                gauge("ebx.obs.table.rows", ct, c.rows());
+            }
+            if (c.ageSeconds() != null) {
+                gauge("ebx.obs.table.age.seconds", ct, c.ageSeconds());
+            }
+            gauge("ebx.obs.table.ok", ct, "OK".equals(c.status()) ? 1 : 0);
+        }
+        Snapshot.Jvm j = s.getJvm();
+        if (j != null && "OK".equals(j.status())) {
+            gaugeIf("ebx.obs.jvm.heap.used.mb", t, j.heapUsedMb());
+            gaugeIf("ebx.obs.jvm.heap.max.mb", t, j.heapMaxMb());
+            gaugeIf("ebx.obs.jvm.heap.percent", t, j.heapPercent());
+            gaugeIf("ebx.obs.jvm.oldgen.after.gc.percent", t, j.oldGenAfterGcPercent());
+            gaugeIf("ebx.obs.jvm.nonheap.used.mb", t, j.nonHeapUsedMb());
+            gaugeIf("ebx.obs.jvm.gc.time.percent", t, j.gcTimePercent());
+            gaugeIf("ebx.obs.jvm.cpu.percent", t, j.cpuPercent());
+            gaugeIf("ebx.obs.jvm.threads", t, j.threads() == null ? null : j.threads().doubleValue());
+            gaugeIf("ebx.obs.jvm.deadlocked.threads", t, j.deadlocked() == null ? null : j.deadlocked().doubleValue());
+            gaugeIf("ebx.obs.jvm.uptime.seconds", t, j.uptimeSeconds() == null ? null : j.uptimeSeconds().doubleValue());
+            gaugeIf("ebx.obs.tomcat.busy.threads", t, j.tomcatBusyThreads() == null ? null : j.tomcatBusyThreads().doubleValue());
+            gaugeIf("ebx.obs.tomcat.max.threads", t, j.tomcatMaxThreads() == null ? null : j.tomcatMaxThreads().doubleValue());
+        }
+        if (j != null) {
+            gauge("ebx.obs.jmx.up", t, "OK".equals(j.status()) ? 1 : 0);
+        }
+        Snapshot.Tomcat tc = s.getTomcat();
+        if (tc != null && tc.enabled()) {
+            gauge("ebx.obs.tomcat.log.errors", t, tc.errors());
+            gauge("ebx.obs.tomcat.requests", t, tc.requests());
+            gauge("ebx.obs.tomcat.http.5xx", t, tc.errors5xx());
+            gauge("ebx.obs.tomcat.http.4xx", t, tc.errors4xx());
+            gaugeIf("ebx.obs.tomcat.avg.response.ms", t, tc.avgResponseMs());
+        }
+        Snapshot.DeepDatabase dd = s.getDeepDatabase();
+        if (dd != null && "OK".equals(dd.status())) {
+            gaugeIf("ebx.obs.db.connections", t, dd.connections() == null ? null : dd.connections().doubleValue());
+            gaugeIf("ebx.obs.db.max.connections", t, dd.maxConnections() == null ? null : dd.maxConnections().doubleValue());
+            gaugeIf("ebx.obs.db.long.queries", t, dd.longQueries() == null ? null : dd.longQueries().doubleValue());
+            gaugeIf("ebx.obs.db.blocked.sessions", t, dd.blockedSessions() == null ? null : dd.blockedSessions().doubleValue());
+            gaugeIf("ebx.obs.db.size.mb", t, dd.sizeMb());
+        }
+        gauge("ebx.obs.alerts.open", t.and("severity", "critical"), s.getOpenCritical());
+        gauge("ebx.obs.alerts.open", t.and("severity", "warning"), s.getOpenWarning());
+    }
+
+    private void gaugeIf(String name, Tags tags, Double value) {
+        if (value != null) {
+            gauge(name, tags, value);
+        }
+    }
+
+    private void gauge(String name, Tags tags, double value) {
+        String key = name + tags;
+        Holder h = gauges.computeIfAbsent(key, k -> {
+            Holder nh = new Holder();
+            Gauge.builder(name, nh, x -> x.value).tags(tags).register(registry);
+            return nh;
+        });
+        h.value = value;
+    }
+
+    private static String nz(String s) {
+        return s == null ? "unknown" : s;
+    }
+}

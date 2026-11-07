@@ -1,0 +1,502 @@
+package com.on.ebx.observability.config;
+
+import org.springframework.stereotype.Component;
+
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
+
+/**
+ * Checks the configuration and returns the warnings shown on every screen.
+ * Nothing here stops the service; it tells people what will not work.
+ */
+@Component
+public class ConfigValidator {
+
+    public enum Level { ERROR, WARNING, INFO }
+
+    public record Warning(Level level, String key, String message) { }
+
+    private static final Set<String> ENVIRONMENTS = Set.of("dev", "test", "stage", "uat", "prod", "custom");
+
+    private final SecretResolver secrets;
+
+    public ConfigValidator(SecretResolver secrets) {
+        this.secrets = secrets;
+    }
+
+    private record Memo(ObsConfig cfg, String loadError, long at, List<Warning> warnings) { }
+
+    private volatile Memo memo;
+    private volatile boolean encryptedMode;
+
+    /**
+     * Same as {@link #validate} for the live configuration, reused for a few seconds: the report
+     * asks for the warnings on every refresh of every open browser.
+     */
+    public List<Warning> validateCached(ObsConfig c, String loadError) {
+        Memo m = memo;
+        long now = System.currentTimeMillis();
+        if (m != null && m.cfg() == c && java.util.Objects.equals(m.loadError(), loadError) && now - m.at() < 10_000) {
+            return m.warnings();
+        }
+        List<Warning> w = List.copyOf(validate(c, loadError));
+        memo = new Memo(c, loadError, now, w);
+        return w;
+    }
+
+    public synchronized List<Warning> validate(ObsConfig c, String loadError) {
+        encryptedMode = c.getSecrets().encrypted();
+        List<Warning> w = new ArrayList<>();
+        if (loadError != null) {
+            w.add(new Warning(Level.ERROR, "file", loadError));
+        }
+        if (!"lite".equalsIgnoreCase(c.getEdition()) && !"full".equalsIgnoreCase(c.getEdition())) {
+            w.add(new Warning(Level.WARNING, "obs.edition", "Unknown edition '" + c.getEdition() + "'; use lite or full."));
+        }
+        if (c.getInstances().isEmpty()) {
+            w.add(new Warning(Level.ERROR, "obs.instances", "No EBX environment is configured. Add one on the Configuration screen."));
+        }
+
+        Set<String> ids = new HashSet<>();
+        for (int i = 0; i < c.getInstances().size(); i++) {
+            ObsConfig.Instance in = c.getInstances().get(i);
+            String p = "obs.instances[" + i + "]";
+            if (in.getId() == null || in.getId().isBlank()) {
+                w.add(new Warning(Level.ERROR, p + ".id", "Environment " + i + " has no id."));
+            } else if (!ids.add(in.getId().toLowerCase())) {
+                w.add(new Warning(Level.ERROR, p + ".id", "Duplicate environment id '" + in.getId() + "'."));
+            }
+            if (in.getEnvironment() == null || in.getEnvironment().isBlank()) {
+                w.add(new Warning(Level.WARNING, p + ".environment", "Environment has no type; use dev, test, stage, uat, prod or your own label."));
+            } else if (!ENVIRONMENTS.contains(in.getEnvironment().toLowerCase())) {
+                w.add(new Warning(Level.INFO, p + ".environment", "'" + in.getEnvironment() + "' is a custom environment label; alert routing uses obs.environments."
+                        + in.getEnvironment() + ".* if present, otherwise email."));
+            }
+            if (!validUrl(in.getBaseUrl())) {
+                w.add(new Warning(Level.ERROR, p + ".base-url", "'" + in.getBaseUrl() + "' is not a valid http(s) URL."));
+            }
+            if (!in.isEnabled()) {
+                w.add(new Warning(Level.INFO, p + ".enabled", "Environment '" + in.getId() + "' is disabled and not checked."));
+                continue;
+            }
+            checkSecret(w, p + ".password", in.getPassword(), in.getUser() != null);
+            if ("shared-folder".equalsIgnoreCase(in.getLogs())) {
+                if (in.getLogDir() == null || !Files.isDirectory(Path.of(in.getLogDir()))) {
+                    w.add(new Warning(Level.WARNING, p + ".log-dir", "Log folder not found: " + in.getLogDir() + ". Log checks are off for " + in.getId() + "."));
+                }
+            }
+            ObsConfig.Database db = in.getDatabase();
+            if (!ObsConfig.databaseMonitored(in)) {
+                w.add(new Warning(Level.INFO, p + ".database.enabled", "Repository database of '" + in.getId() + "' is not monitored."));
+                db = null;
+            }
+            if (db != null && "auto".equalsIgnoreCase(db.getSource())) {
+                if (in.getEbxProperties() == null && db.getUrl() == null) {
+                    w.add(new Warning(Level.INFO, p + ".database", "No ebx-properties path or database.url; the repository database ping is off for " + in.getId() + "."));
+                } else if (in.getEbxProperties() != null) {
+                    if (!Files.isReadable(Path.of(in.getEbxProperties()))) {
+                        w.add(new Warning(Level.WARNING, p + ".ebx-properties", "Cannot read " + in.getEbxProperties() + "."));
+                    } else {
+                        try {
+                            EbxPropertiesReader.Repository r = EbxPropertiesReader.read(in.getEbxProperties());
+                            if (r.unsupported()) {
+                                w.add(new Warning(Level.ERROR, p + ".database", "SAP HANA is not supported by this module."));
+                            }
+                        } catch (Exception e) {
+                            w.add(new Warning(Level.WARNING, p + ".ebx-properties", "Cannot parse ebx.properties: " + e.getMessage()));
+                        }
+                    }
+                }
+            }
+            if (in.getTomcat() != null && in.getTomcat().getLogDir() != null && !Files.isDirectory(Path.of(in.getTomcat().getLogDir()))) {
+                w.add(new Warning(Level.WARNING, p + ".tomcat.log-dir", "Tomcat log folder not found: " + in.getTomcat().getLogDir() + "."));
+            }
+            ObsConfig.Jmx jmx = in.getJmx();
+            if (jmx != null && jmx.isEnabled()) {
+                if (jmx.isLocal()) {
+                    // local attach: nothing to validate here; the Test button and the report show whether the JVM was found
+                } else if (jmx.serviceUrl() == null) {
+                    w.add(new Warning(Level.ERROR, p + ".jmx", "JMX is on but neither jmx.local=true, jmx.url nor jmx.port is set."));
+                } else if (!jmx.serviceUrl().startsWith("service:jmx:")) {
+                    w.add(new Warning(Level.ERROR, p + ".jmx.url", "JMX URL must look like service:jmx:rmi:///jndi/rmi://host:9010/jmxrmi."));
+                }
+                if (jmx.getPassword() != null) {
+                    checkSecret(w, p + ".jmx.password", jmx.getPassword(), false);
+                }
+            } else if (jmx == null || !jmx.isEnabled()) {
+                w.add(new Warning(Level.INFO, p + ".jmx.enabled", "Memory, GC and thread monitoring (JMX) is off for '" + in.getId() + "'."));
+            }
+            if (db != null && db.getPassword() != null) {
+                checkSecret(w, p + ".database.password", db.getPassword(), false);
+            }
+            if ("prod".equalsIgnoreCase(in.getEnvironment()) && in.getBaseUrl() != null && in.getBaseUrl().startsWith("http://")
+                    && !in.getBaseUrl().contains("localhost")) {
+                w.add(new Warning(Level.WARNING, p + ".base-url", "Production environment '" + in.getId() + "' uses plain http; credentials travel unencrypted."));
+            }
+        }
+
+        for (int i = 0; i < c.getChecks().size(); i++) {
+            ObsConfig.Check ch = c.getChecks().get(i);
+            String p = "obs.checks[" + i + "]";
+            if (blank(ch.getDataspace()) || blank(ch.getDataset()) || blank(ch.getTable())) {
+                w.add(new Warning(Level.ERROR, p, "Table check needs dataspace, dataset and table."));
+            } else if (!ch.getTable().startsWith("/")) {
+                w.add(new Warning(Level.WARNING, p + ".table", "Table path should start with /, for example /root/Customer."));
+            }
+            if (ch.getFreshness() == null && ch.getVolumeDeviation() == null && ch.getMaxRows() == null && ch.getMinRows() == null) {
+                w.add(new Warning(Level.WARNING, p, "Table check has no freshness, volume-deviation, min-rows or max-rows; only the row count is recorded."));
+            }
+            if (ch.getInstances() != null && !ch.getInstances().trim().equals("*")) {
+                for (String id : ch.getInstances().split(",")) {
+                    if (!id.isBlank() && c.findInstance(id.trim()) == null) {
+                        w.add(new Warning(Level.WARNING, p + ".instances", "Unknown environment '" + id.trim() + "'."));
+                    }
+                }
+            }
+        }
+
+        boolean emailUsed = false;
+        boolean webhookUsed = false;
+        for (ObsConfig.Instance in : c.getInstances()) {
+            if (!in.isEnabled()) {
+                continue;
+            }
+            ObsConfig.Channels ch = c.policyFor(in.getEnvironment()).getAlerts();
+            String all = (ch.getCritical() + "," + ch.getWarning()).toLowerCase();
+            emailUsed |= all.contains("email");
+            webhookUsed |= all.contains("webhook");
+        }
+        if (emailUsed) {
+            if (blank(c.getMail().getHost())) {
+                w.add(new Warning(Level.WARNING, "obs.mail.host", "Email alerts are on but no SMTP host is set."));
+            }
+            if (blank(c.getAlerts().getCritical().getEmail())) {
+                w.add(new Warning(Level.WARNING, "obs.alerts.critical.email", "No recipient for critical alerts."));
+            }
+            if (c.getMail().getPassword() != null && c.getMail().getUser() != null && !c.getMail().getUser().isBlank()) {
+                checkSecret(w, "obs.mail.password", c.getMail().getPassword(), false);
+            }
+        }
+        if (webhookUsed) {
+            String url = c.getAlerts().getWebhook().getUrl();
+            if (blank(url)) {
+                w.add(new Warning(Level.WARNING, "obs.alerts.webhook.url", "Webhook alerts are on but no webhook URL is set."));
+            } else if (SecretResolver.isReference(url) && !secrets.canResolve(url)) {
+                w.add(new Warning(Level.WARNING, "obs.alerts.webhook.url", "Cannot resolve " + url + "."));
+            }
+        }
+
+        LocalDate today = LocalDate.now();
+        for (int i = 0; i < c.getIgnore().size(); i++) {
+            ObsConfig.IgnoreRule r = c.getIgnore().get(i);
+            String p = "obs.ignore[" + i + "]";
+            if (r.getMatch() == null || blank(r.getMatch().getText())) {
+                w.add(new Warning(Level.ERROR, p + ".match.text", "Ignore rule has no text to match."));
+                continue;
+            }
+            if ("regex".equalsIgnoreCase(r.getMatch().getType())) {
+                try {
+                    Pattern.compile(r.getMatch().getText());
+                } catch (PatternSyntaxException e) {
+                    w.add(new Warning(Level.ERROR, p + ".match.text", "Invalid regular expression: " + e.getDescription()));
+                }
+            }
+            if (blank(r.getOwner()) || blank(r.getReason())) {
+                w.add(new Warning(Level.WARNING, p, "Ignore rule needs an owner and a reason."));
+            }
+            if (blank(r.getExpires())) {
+                w.add(new Warning(Level.WARNING, p + ".expires", "Ignore rule has no expiry date; it is not applied."));
+            } else {
+                try {
+                    LocalDate exp = LocalDate.parse(r.getExpires().trim());
+                    if (exp.isBefore(today)) {
+                        w.add(new Warning(Level.WARNING, p + ".expires", "Ignore rule '" + r.getMatch().getText() + "' expired on " + exp + "; matching messages alert again."));
+                    } else if (!exp.isAfter(today.plusDays(7))) {
+                        w.add(new Warning(Level.INFO, p + ".expires", "Ignore rule '" + r.getMatch().getText() + "' expires on " + exp + "."));
+                    }
+                } catch (DateTimeParseException e) {
+                    w.add(new Warning(Level.ERROR, p + ".expires", "Expiry must be a date like 2027-01-31."));
+                }
+            }
+        }
+
+        ObsConfig.Mcp mcp = c.getAi().getMcp();
+        if (mcp.isEnabled()) {
+            if (mcp.getTokens().isEmpty()) {
+                w.add(new Warning(Level.WARNING, "obs.ai.mcp.tokens", "MCP is on but no client token is configured; assistants cannot connect."));
+            }
+            for (int i = 0; i < mcp.getTokens().size(); i++) {
+                String t = mcp.getTokens().get(i).getToken();
+                checkSecret(w, "obs.ai.mcp.tokens[" + i + "].token", t, true);
+            }
+        }
+        ObsConfig.Llm llm = c.getAi().getLlm();
+        String provider = llm.getProvider() == null ? "none" : llm.getProvider().toLowerCase();
+        if (!Set.of("anthropic", "openai", "azure-openai", "openai-compatible", "ollama", "none").contains(provider)) {
+            w.add(new Warning(Level.ERROR, "obs.ai.llm.provider", "Unknown AI provider '" + llm.getProvider() + "'."));
+        } else if (!provider.equals("none")) {
+            if (blank(llm.getModel())) {
+                w.add(new Warning(Level.WARNING, "obs.ai.llm.model", "AI provider is set but no model is named."));
+            }
+            if (!provider.equals("ollama") && !secrets.canResolve(llm.getApiKey())) {
+                w.add(new Warning(Level.WARNING, "obs.ai.llm.api-key", "Cannot resolve the AI API key; summaries fall back to the built-in text."));
+            }
+            if ((provider.equals("azure-openai") || provider.equals("openai-compatible")) && blank(llm.getEndpoint())) {
+                w.add(new Warning(Level.WARNING, "obs.ai.llm.endpoint", "This AI provider needs an endpoint (the enterprise gateway or Azure resource URL)."));
+            }
+            for (java.util.Map.Entry<String, String> h : llm.getHeaders().entrySet()) {
+                if (SecretResolver.isReference(h.getValue()) && !secrets.canResolve(h.getValue())) {
+                    w.add(new Warning(Level.WARNING, "obs.ai.llm.headers." + h.getKey(), "Cannot resolve " + h.getValue() + "."));
+                }
+            }
+        }
+        if (c.getMetrics().getOtlp().isEnabled() && blank(c.getMetrics().getOtlp().getEndpoint())) {
+            w.add(new Warning(Level.WARNING, "obs.metrics.otlp.endpoint", "OTLP export is on but no endpoint is set."));
+        }
+        validateFailover(c, w);
+        validateFull(c, w);
+        if (c.getInterval() != null && c.getInterval().toMillis() < 2000) {
+            w.add(new Warning(Level.WARNING, "obs.interval", "Platform checks run more often than every 2 s; this adds load on EBX."));
+        }
+        if (c.isFullEdition() && c.getDataInterval() != null && c.getDataInterval().toSeconds() < 30) {
+            w.add(new Warning(Level.WARNING, "obs.data-interval", "Data health runs more often than every 30 s; record counts read EBX tables, keep it at 30 s or more."));
+        }
+        if (!c.isFullEdition() && !c.getChecks().isEmpty()) {
+            w.add(new Warning(Level.INFO, "obs.checks", "Business-critical data checks run only in EBX Data Observability (obs.edition=full)."));
+        }
+        for (java.util.Map.Entry<String, ObsConfig.EnvironmentPolicy> e : c.getEnvironments().entrySet()) {
+            ObsConfig.Channels ch = e.getValue().getAlerts();
+            for (String[] r : new String[][] {{"critical-email", ch.getCriticalEmail()}, {"warning-email", ch.getWarningEmail()}}) {
+                if (!blank(r[1])) {
+                    for (String addr : r[1].split(",")) {
+                        if (!addr.trim().matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) {
+                            w.add(new Warning(Level.ERROR, "obs.environments." + e.getKey() + ".alerts." + r[0], "'" + addr.trim() + "' is not an email address."));
+                        }
+                    }
+                }
+            }
+        }
+        String adminPwd = c.getSecurity().getAdmin().getPassword();
+        if (adminPwd == null) {
+            w.add(new Warning(Level.INFO, "obs.security.admin.password", "No admin password is configured; a one-time password was printed in the service log."));
+        } else {
+            checkSecret(w, "obs.security.admin.password", adminPwd, false);
+            String pwd = secrets.resolve(adminPwd);
+            String user = c.getSecurity().getAdmin().getUser() == null ? "admin" : c.getSecurity().getAdmin().getUser();
+            if (pwd != null && (pwd.length() < 8 || pwd.equalsIgnoreCase(user))) {
+                w.add(new Warning(Level.INFO, "obs.security.admin.password", "The admin password is simple, which is fine for testing; "
+                        + "choose a longer one before others can reach this machine."));
+            }
+        }
+        if (c.getSecurity().getViewer().getPassword() != null) {
+            checkSecret(w, "obs.security.viewer.password", c.getSecurity().getViewer().getPassword(), false);
+        }
+        validateSecrets(c, w);
+        validateServer(c, w);
+        return w;
+    }
+
+    private void validateFailover(ObsConfig c, List<Warning> w) {
+        ObsConfig.Failover fo = c.getFailover();
+        if (!fo.isEnabled()) {
+            return;
+        }
+        ObsConfig.Instance main = fo.getInstance() == null ? null : c.findInstance(fo.getInstance());
+        if (main == null) {
+            w.add(new Warning(Level.ERROR, "obs.failover.instance", "Failover watches an unknown environment '" + fo.getInstance() + "'."));
+        } else if (fo.isRequireDatabaseUp() && !ObsConfig.databaseMonitored(main)) {
+            w.add(new Warning(Level.ERROR, "obs.failover.require-database-up",
+                    "Failover needs the database of '" + main.getId() + "' to be monitored, or set require-database-up=false."));
+        }
+        if (fo.getStandby() != null && c.findInstance(fo.getStandby()) == null) {
+            w.add(new Warning(Level.WARNING, "obs.failover.standby", "Standby '" + fo.getStandby() + "' is not listed in obs.instances; its state cannot be checked."));
+        }
+        if (blank(fo.getStartCommand())) {
+            w.add(new Warning(Level.ERROR, "obs.failover.start-command", "Failover is on but no start command is set."));
+        }
+        if (!blank(fo.getWorkingDir()) && !Files.isDirectory(Path.of(fo.getWorkingDir()))) {
+            w.add(new Warning(Level.WARNING, "obs.failover.working-dir", "Folder not reachable: " + fo.getWorkingDir() + "."));
+        }
+    }
+
+    private void validateFull(ObsConfig c, List<Warning> w) {
+        ObsConfig.Full f = c.getFull();
+        boolean anyFull = f.getArchive().isEnabled()
+                || !"none".equalsIgnoreCase(f.getOncall().getProvider())
+                || !blank(f.getIntegrations().getDatadogApiKey()) || !blank(f.getIntegrations().getSplunkHecUrl());
+        if (!c.isFullEdition()) {
+            if (anyFull) {
+                w.add(new Warning(Level.INFO, "obs.edition", "Full-edition settings (obs.full.*) are present but ignored: obs.edition=lite."));
+            }
+            return;
+        }
+        ObsConfig.Archive a = f.getArchive();
+        if (a.isEnabled()) {
+            if (blank(a.getUrl()) || !a.getUrl().startsWith("jdbc:")) {
+                w.add(new Warning(Level.ERROR, "obs.full.archive.url", "Archive is on but obs.full.archive.url is not a JDBC URL."));
+            } else if (a.getUrl().toLowerCase().contains("sap")) {
+                w.add(new Warning(Level.ERROR, "obs.full.archive.url", "SAP HANA is not supported."));
+            }
+            if (a.getPassword() != null) {
+                checkSecret(w, "obs.full.archive.password", a.getPassword(), false);
+            }
+        }
+        ObsConfig.Oncall oc = f.getOncall();
+        String prov = oc.getProvider() == null ? "none" : oc.getProvider().toLowerCase();
+        switch (prov) {
+            case "none" -> { }
+            case "pagerduty" -> requireSecret(w, "obs.full.oncall.pagerduty-routing-key", oc.getPagerdutyRoutingKey());
+            case "opsgenie" -> requireSecret(w, "obs.full.oncall.opsgenie-api-key", oc.getOpsgenieApiKey());
+            case "servicenow" -> {
+                if (blank(oc.getServicenowUrl()) || blank(oc.getServicenowUser())) {
+                    w.add(new Warning(Level.ERROR, "obs.full.oncall.servicenow-url", "ServiceNow needs servicenow-url and servicenow-user."));
+                }
+                requireSecret(w, "obs.full.oncall.servicenow-password", oc.getServicenowPassword());
+            }
+            default -> w.add(new Warning(Level.ERROR, "obs.full.oncall.provider", "On-call provider must be none, pagerduty, opsgenie or servicenow."));
+        }
+        if (!blank(f.getIntegrations().getDatadogApiKey())) {
+            requireSecret(w, "obs.full.integrations.datadog-api-key", f.getIntegrations().getDatadogApiKey());
+        }
+        if (!blank(f.getIntegrations().getSplunkHecUrl())) {
+            requireSecret(w, "obs.full.integrations.splunk-hec-token", f.getIntegrations().getSplunkHecToken());
+        }
+    }
+
+    private void requireSecret(List<Warning> w, String key, String value) {
+        if (blank(value)) {
+            w.add(new Warning(Level.ERROR, key, key + " is required."));
+        } else {
+            checkSecret(w, key, value, true);
+        }
+    }
+
+    private void checkSecret(List<Warning> w, String key, String value, boolean required) {
+        if (value == null || value.isBlank()) {
+            if (required) {
+                w.add(new Warning(Level.WARNING, key, "No password is set; authenticated EBX checks (workflow, tables) will fail."));
+            }
+            return;
+        }
+        if (SecretResolver.isPlain(value)) {
+            if (encryptedMode) {
+                w.add(new Warning(Level.ERROR, key, "Written in plain text while obs.secrets.mode=encrypted, so it is not used. "
+                        + "Encrypt it (Configuration > Passwords > Encrypt all) or use env:, file: or vault:."));
+            }
+            return;
+        }
+        if (!secrets.canResolve(value)) {
+            w.add(new Warning(Level.WARNING, key, SecretResolver.isEncrypted(value)
+                    ? "Cannot decrypt this ENC(...) value: the master key is missing or different from the one used to encrypt it."
+                    : "Cannot resolve " + value + " on this host."));
+        }
+    }
+
+    private void validateServer(ObsConfig c, List<Warning> w) {
+        ObsConfig.Server srv = c.getServer();
+        ObsConfig.Https https = srv.getHttps();
+        if (srv.getPort() < 1 || srv.getPort() > 65535) {
+            w.add(new Warning(Level.ERROR, "obs.server.port", "Port " + srv.getPort() + " is not between 1 and 65535."));
+        }
+        if (!https.isEnabled()) {
+            if (!srv.getHttp().isEnabled()) {
+                w.add(new Warning(Level.ERROR, "obs.server.http.enabled", "HTTP is off but HTTPS is not on; the report would not be reachable, so HTTP stays on."));
+            }
+            return;
+        }
+        if (https.getPort() < 1 || https.getPort() > 65535) {
+            w.add(new Warning(Level.ERROR, "obs.server.https.port", "Port " + https.getPort() + " is not between 1 and 65535."));
+        } else if (srv.getHttp().isEnabled() && https.getPort() == srv.getPort()) {
+            w.add(new Warning(Level.ERROR, "obs.server.https.port", "HTTP and HTTPS cannot share port " + srv.getPort() + "."));
+        }
+        String problem = com.on.ebx.observability.web.WebServerConfig.checkKeyStore(https, secrets);
+        if (problem != null) {
+            w.add(new Warning(Level.ERROR, "obs.server.https.key-store", problem + " HTTPS stays off until this is fixed and the service is restarted."));
+        }
+        checkSecret(w, "obs.server.https.key-store-password", https.getKeyStorePassword(), false);
+    }
+
+    /** Every secret value in the configuration, by key (for counting and for the Passwords screen). */
+    public static java.util.Map<String, String> secretValues(ObsConfig c) {
+        java.util.Map<String, String> m = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < c.getInstances().size(); i++) {
+            ObsConfig.Instance in = c.getInstances().get(i);
+            String p = "obs.instances[" + i + "]";
+            m.put(p + ".password", in.getPassword());
+            if (in.getJmx() != null) {
+                m.put(p + ".jmx.password", in.getJmx().getPassword());
+            }
+            if (in.getDatabase() != null) {
+                m.put(p + ".database.password", in.getDatabase().getPassword());
+            }
+        }
+        m.put("obs.mail.password", c.getMail().getPassword());
+        m.put("obs.alerts.webhook.url", c.getAlerts().getWebhook().getUrl());
+        m.put("obs.ai.llm.api-key", c.getAi().getLlm().getApiKey());
+        c.getAi().getLlm().getHeaders().forEach((k, v) -> m.put("obs.ai.llm.headers." + k, v));
+        for (int i = 0; i < c.getAi().getMcp().getTokens().size(); i++) {
+            m.put("obs.ai.mcp.tokens[" + i + "].token", c.getAi().getMcp().getTokens().get(i).getToken());
+        }
+        m.put("obs.server.https.key-store-password", c.getServer().getHttps().getKeyStorePassword());
+        m.put("obs.security.admin.password", c.getSecurity().getAdmin().getPassword());
+        m.put("obs.security.viewer.password", c.getSecurity().getViewer().getPassword());
+        ObsConfig.Full f = c.getFull();
+        m.put("obs.full.archive.password", f.getArchive().getPassword());
+        m.put("obs.full.oncall.pagerduty-routing-key", f.getOncall().getPagerdutyRoutingKey());
+        m.put("obs.full.oncall.opsgenie-api-key", f.getOncall().getOpsgenieApiKey());
+        m.put("obs.full.oncall.servicenow-password", f.getOncall().getServicenowPassword());
+        m.put("obs.full.integrations.datadog-api-key", f.getIntegrations().getDatadogApiKey());
+        m.put("obs.full.integrations.splunk-hec-token", f.getIntegrations().getSplunkHecToken());
+        m.values().removeIf(v -> v == null || v.isBlank());
+        return m;
+    }
+
+    private void validateSecrets(ObsConfig c, List<Warning> w) {
+        ObsConfig.Secrets s = c.getSecrets();
+        String mode = s.getMode() == null ? "plain" : s.getMode().toLowerCase();
+        if (!mode.equals("plain") && !mode.equals("encrypted")) {
+            w.add(new Warning(Level.ERROR, "obs.secrets.mode", "Unknown mode '" + s.getMode() + "'; use plain or encrypted."));
+        }
+        java.util.Map<String, String> all = secretValues(c);
+        long plain = all.entrySet().stream().filter(e -> !e.getKey().equals("obs.alerts.webhook.url") && SecretResolver.isPlain(e.getValue())).count();
+        long enc = all.values().stream().filter(SecretResolver::isEncrypted).count();
+        String keyRef = s.getMasterKey();
+        boolean needKey = s.encrypted() || enc > 0;
+        if (needKey && secrets.masterKey(keyRef) == null) {
+            w.add(new Warning(Level.ERROR, "obs.secrets.master-key", "The master key " + SecretResolver.describe(keyRef)
+                    + " is not available on this host, so ENC(...) passwords cannot be decrypted. Set the OBS_MASTER_KEY environment variable or point obs.secrets.master-key at a key file."));
+        }
+        if (keyRef != null && !keyRef.isBlank() && !SecretResolver.isReference(keyRef.trim())) {
+            w.add(new Warning(Level.WARNING, "obs.secrets.master-key", "The master key is written in this file, next to what it protects. Use env:OBS_MASTER_KEY or file:/path instead."));
+        }
+        if (!s.encrypted() && plain > 0) {
+            w.add(new Warning(Level.INFO, "obs.secrets.mode", plain + " password(s) are in plain text (obs.secrets.mode=plain). Fine for testing; "
+                    + "for production switch to encrypted on Configuration > Passwords."));
+        }
+    }
+
+    private static boolean validUrl(String s) {
+        if (s == null) {
+            return false;
+        }
+        try {
+            URI u = URI.create(s);
+            return ("http".equalsIgnoreCase(u.getScheme()) || "https".equalsIgnoreCase(u.getScheme())) && u.getHost() != null;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static boolean blank(String s) {
+        return s == null || s.isBlank();
+    }
+}

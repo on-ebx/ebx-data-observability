@@ -1,0 +1,687 @@
+package com.on.ebx.observability.store;
+
+import com.on.ebx.observability.alert.Alert;
+import com.on.ebx.observability.config.ConfigService;
+import jakarta.annotation.PreDestroy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.sql.Types;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * Local DuckDB store: metric samples, events, alerts and AI proposals.
+ * One file, obs.home/data/observability.duckdb (with its write-ahead log
+ * observability.duckdb.wal next to it); fast for the live report and for MCP queries.
+ * <p>
+ * Built for sustained load: samples and events are buffered in memory and written
+ * by one background writer in batched transactions (every obs.store.flush-interval);
+ * reads flush first, so they always see what was recorded. Raw samples older than
+ * obs.store.raw-retention are rolled up into one-minute averages, which keeps long
+ * chart ranges (7 days, 1 month) fast. DuckDB's memory is capped by obs.store.memory-limit.
+ */
+@Service
+public class ObsStore {
+
+    private static final Logger LOG = LoggerFactory.getLogger(ObsStore.class);
+
+    private record SampleRow(long ts, String instance, String metric, String subject, double value) { }
+
+    private record EventRow(long id, long ts, String instance, String source, String category, String level, String message, String ignoredBy) { }
+
+    private final Connection conn;
+    private final AtomicLong eventSeq = new AtomicLong();
+    private final AtomicLong dropped = new AtomicLong();
+    private final Path dbFile;
+    private final ConfigService config;
+    private final java.util.concurrent.LinkedBlockingQueue<Object> buffer;
+    private final java.util.concurrent.ScheduledExecutorService writer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "obs-store-writer");
+        t.setDaemon(true);
+        return t;
+    });
+    private volatile long lastDropWarning;
+
+    public ObsStore(ConfigService config) throws Exception {
+        this.config = config;
+        this.buffer = new java.util.concurrent.LinkedBlockingQueue<>(Math.max(1000, config.get().getStore().getMaxBuffered()));
+        Path data = config.get().dataDir();
+        Files.createDirectories(data);
+        this.dbFile = data.resolve("observability.duckdb");
+        moveFromOldLocation(config.get().homeDir(), dbFile);
+        Class.forName("org.duckdb.DuckDBDriver");
+        this.conn = DriverManager.getConnection("jdbc:duckdb:" + dbFile.toString().replace('\\', '/'));
+        try (Statement s = conn.createStatement()) {
+            String mem = config.get().getStore().getMemoryLimit();
+            if (mem != null && mem.trim().matches("(?i)\\d+(\\.\\d+)?\\s*(KB|MB|GB|TB|KiB|MiB|GiB|TiB)")) {
+                s.execute("SET memory_limit='" + mem.trim() + "'");
+            }
+            s.execute("CREATE TABLE IF NOT EXISTS samples(ts BIGINT, instance VARCHAR, metric VARCHAR, subject VARCHAR, value DOUBLE)");
+            s.execute("CREATE TABLE IF NOT EXISTS samples_1m(ts BIGINT, instance VARCHAR, metric VARCHAR, subject VARCHAR, value DOUBLE)");
+            s.execute("CREATE TABLE IF NOT EXISTS events(id BIGINT, ts BIGINT, instance VARCHAR, source VARCHAR, category VARCHAR, "
+                    + "level VARCHAR, message VARCHAR, ignored_by VARCHAR)");
+            s.execute("CREATE TABLE IF NOT EXISTS alerts(id VARCHAR PRIMARY KEY, instance VARCHAR, environment VARCHAR, rule_key VARCHAR, "
+                    + "severity VARCHAR, status VARCHAR, title VARCHAR, detail VARCHAR, first_seen BIGINT, last_seen BIGINT, "
+                    + "last_notified BIGINT, resolved_at BIGINT, occurrences BIGINT, suppressed_by VARCHAR)");
+            s.execute("CREATE TABLE IF NOT EXISTS proposals(id VARCHAR PRIMARY KEY, ts BIGINT, client VARCHAR, payload VARCHAR, status VARCHAR, decided_by VARCHAR)");
+            try (ResultSet rs = s.executeQuery("SELECT COALESCE(MAX(id), 0) FROM events")) {
+                rs.next();
+                eventSeq.set(rs.getLong(1));
+            }
+        }
+        long every = Math.max(100, config.get().getStore().getFlushInterval() == null ? 1000 : config.get().getStore().getFlushInterval().toMillis());
+        writer.scheduleWithFixedDelay(this::flushQuietly, every, every, java.util.concurrent.TimeUnit.MILLISECONDS);
+        LOG.info("Observability store: {}", dbFile);
+    }
+
+    // ---------------------------------------------------------------- write buffer
+    private void enqueue(Object row) {
+        while (!buffer.offer(row)) {
+            // full: keep the newest data, drop the oldest buffered row
+            if (buffer.poll() != null) {
+                dropped.incrementAndGet();
+            }
+            long now = System.currentTimeMillis();
+            if (now - lastDropWarning > 60_000) {
+                lastDropWarning = now;
+                LOG.warn("Store write buffer full ({} rows); oldest rows dropped so far: {}. Raise obs.store.max-buffered or check disk speed.",
+                        buffer.size(), dropped.get());
+            }
+        }
+    }
+
+    /** Rows waiting for the writer. */
+    public int buffered() {
+        return buffer.size();
+    }
+
+    /** Rows dropped because the buffer was full (since start). */
+    public long droppedRows() {
+        return dropped.get();
+    }
+
+    private void flushQuietly() {
+        try {
+            flush();
+        } catch (Throwable t) {
+            LOG.warn("store flush failed: {}", t.toString());
+        }
+    }
+
+    /** Writes everything buffered, in batched transactions. */
+    public synchronized void flush() {
+        // only what is buffered now: steady producers cannot keep a reader waiting
+        int left = buffer.size();
+        while (left > 0) {
+            List<Object> batch = new ArrayList<>(Math.min(left, 20_000));
+            buffer.drainTo(batch, Math.min(left, 20_000));
+            if (batch.isEmpty()) {
+                return;
+            }
+            left -= batch.size();
+            writeBatch(batch);
+        }
+    }
+
+    private void writeBatch(List<Object> batch) {
+        try {
+            conn.setAutoCommit(false);
+            try (PreparedStatement ps = conn.prepareStatement("INSERT INTO samples VALUES (?, ?, ?, ?, ?)");
+                 PreparedStatement pe = conn.prepareStatement("INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
+                int ns = 0;
+                int ne = 0;
+                for (Object o : batch) {
+                    if (o instanceof SampleRow r) {
+                        ps.setLong(1, r.ts());
+                        ps.setString(2, r.instance());
+                        ps.setString(3, r.metric());
+                        ps.setString(4, r.subject());
+                        ps.setDouble(5, r.value());
+                        ps.addBatch();
+                        ns++;
+                    } else if (o instanceof EventRow e) {
+                        pe.setLong(1, e.id());
+                        pe.setLong(2, e.ts());
+                        pe.setString(3, e.instance());
+                        pe.setString(4, e.source());
+                        pe.setString(5, e.category());
+                        pe.setString(6, e.level());
+                        pe.setString(7, e.message());
+                        pe.setString(8, e.ignoredBy());
+                        pe.addBatch();
+                        ne++;
+                    }
+                }
+                if (ns > 0) {
+                    ps.executeBatch();
+                }
+                if (ne > 0) {
+                    pe.executeBatch();
+                }
+            }
+            conn.commit();
+        } catch (SQLException e) {
+            LOG.warn("store batch of {} rows failed: {}", batch.size(), e.getMessage());
+            try {
+                conn.rollback();
+            } catch (SQLException ignored) {
+                // nothing more to do
+            }
+        } finally {
+            try {
+                conn.setAutoCommit(true);
+            } catch (SQLException ignored) {
+                // connection is closing
+            }
+        }
+    }
+
+    public Path file() {
+        return dbFile;
+    }
+
+    /** Releases 1.0-1.2 kept the store directly in obs.home: move it into obs.home/data once. */
+    private static void moveFromOldLocation(Path home, Path target) {
+        Path old = home.resolve("observability.duckdb");
+        if (!Files.exists(old) || Files.exists(target)) {
+            return;
+        }
+        try {
+            Files.move(old, target);
+            Path oldWal = home.resolve("observability.duckdb.wal");
+            if (Files.exists(oldWal)) {
+                Files.move(oldWal, target.resolveSibling("observability.duckdb.wal"));
+            }
+            LOG.info("Moved the store from {} to {}", old, target);
+        } catch (Exception e) {
+            LOG.warn("Could not move the store from {} to {}: {}", old, target, e.getMessage());
+        }
+    }
+
+    /** Size of the store on disk (file plus write-ahead log), in bytes. */
+    public long sizeOnDisk() {
+        long n = 0;
+        for (Path p : List.of(dbFile, dbFile.resolveSibling(dbFile.getFileName() + ".wal"))) {
+            try {
+                n += Files.exists(p) ? Files.size(p) : 0;
+            } catch (Exception ignored) {
+                // a file being rewritten
+            }
+        }
+        return n;
+    }
+
+    /** Row counts per table, for the Storage screen. */
+    public synchronized Map<String, Long> counts() {
+        flush();
+        Map<String, Long> out = new LinkedHashMap<>();
+        for (String t : List.of("samples", "samples_1m", "events", "alerts", "proposals")) {
+            try (Statement s = conn.createStatement(); ResultSet rs = s.executeQuery("SELECT COUNT(*) FROM " + t)) {
+                rs.next();
+                out.put(t, rs.getLong(1));
+            } catch (SQLException e) {
+                out.put(t, -1L);
+            }
+        }
+        return out;
+    }
+
+    /** Oldest kept data point (epoch ms), or null when empty. */
+    public synchronized Long oldest() {
+        try (Statement s = conn.createStatement();
+             ResultSet rs = s.executeQuery("SELECT MIN(m) FROM (SELECT MIN(ts) m FROM samples UNION ALL SELECT MIN(ts) FROM samples_1m UNION ALL SELECT MIN(ts) FROM events)")) {
+            if (rs.next()) {
+                long v = rs.getLong(1);
+                return rs.wasNull() ? null : v;
+            }
+        } catch (SQLException e) {
+            LOG.debug("oldest: {}", e.getMessage());
+        }
+        return null;
+    }
+
+    /**
+     * Empties the history (samples, events, closed alerts; open alerts and pending proposals stay)
+     * and gives the space back to the file. Returns the rows removed.
+     */
+    public synchronized long clearHistory() {
+        buffer.clear();
+        long n = 0;
+        try (Statement s = conn.createStatement()) {
+            n += s.executeUpdate("DELETE FROM samples");
+            n += s.executeUpdate("DELETE FROM samples_1m");
+            n += s.executeUpdate("DELETE FROM events");
+            n += s.executeUpdate("DELETE FROM alerts WHERE status <> 'OPEN'");
+            n += s.executeUpdate("DELETE FROM proposals WHERE status <> 'PENDING'");
+            s.execute("CHECKPOINT");
+        } catch (SQLException e) {
+            throw new IllegalStateException("Could not clear the history: " + e.getMessage(), e);
+        }
+        LOG.info("History cleared: {} rows removed", n);
+        return n;
+    }
+
+    @PreDestroy
+    public synchronized void close() {
+        writer.shutdown();
+        flushQuietly();
+        try {
+            conn.close();
+        } catch (SQLException e) {
+            LOG.debug("close: {}", e.getMessage());
+        }
+    }
+
+    // ---------------------------------------------------------------- samples
+    /** Records one value; returns at once (written by the background writer). */
+    public void sample(String instance, String metric, String subject, double value) {
+        sampleAt(System.currentTimeMillis(), instance, metric, subject, value);
+    }
+
+    /** Records one value measured at {@code ts} (epoch ms): imports and tests. */
+    public void sampleAt(long ts, String instance, String metric, String subject, double value) {
+        if (Double.isNaN(value) || Double.isInfinite(value)) {
+            return;
+        }
+        enqueue(new SampleRow(ts, instance, metric, subject == null ? "" : subject, value));
+    }
+
+    /** Points for a chart over the last {@code minutes}, bucketed to at most ~300 points. */
+    public synchronized List<double[]> series(String instance, String metric, String subject, int minutes) {
+        flush();
+        long bucketMs = Math.max(1000L, minutes * 60_000L / 300);
+        String sql = "SELECT (ts // " + bucketMs + ") * " + bucketMs + " AS b, AVG(value) FROM ("
+                + "SELECT ts, value FROM samples WHERE instance = ? AND metric = ? AND subject = ? AND ts >= ? "
+                + "UNION ALL SELECT ts, value FROM samples_1m WHERE instance = ? AND metric = ? AND subject = ? AND ts >= ?"
+                + ") GROUP BY b ORDER BY b";
+        List<double[]> out = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            long from = Instant.now().minus(Duration.ofMinutes(minutes)).toEpochMilli();
+            for (int k = 0; k < 2; k++) {
+                ps.setString(1 + 4 * k, instance);
+                ps.setString(2 + 4 * k, metric);
+                ps.setString(3 + 4 * k, subject == null ? "" : subject);
+                ps.setLong(4 + 4 * k, from);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(new double[] {rs.getDouble(1), rs.getDouble(2)});
+                }
+            }
+        } catch (SQLException e) {
+            LOG.warn("series query failed: {}", e.getMessage());
+        }
+        return out;
+    }
+
+    /** Average over a window, used as the volume baseline. Null when there is not enough history. */
+    public synchronized Double average(String instance, String metric, String subject, Duration window, int minSamples) {
+        flush();
+        String sql = "SELECT AVG(value), COUNT(*) FROM samples WHERE instance = ? AND metric = ? AND subject = ? AND ts >= ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, instance);
+            ps.setString(2, metric);
+            ps.setString(3, subject == null ? "" : subject);
+            ps.setLong(4, (Instant.now().minus(window)).toEpochMilli());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && rs.getLong(2) >= minSamples) {
+                    return rs.getDouble(1);
+                }
+            }
+        } catch (SQLException e) {
+            LOG.warn("average query failed: {}", e.getMessage());
+        }
+        return null;
+    }
+
+    // ---------------------------------------------------------------- events
+    /** Records one event; returns its id at once (written by the background writer). */
+    public long event(String instance, String source, String category, String level, String message, String ignoredBy, Instant ts) {
+        long id = eventSeq.incrementAndGet();
+        enqueue(new EventRow(id, (ts == null ? Instant.now() : ts).toEpochMilli(), instance, source, category, level,
+                message == null ? "" : (message.length() > 4000 ? message.substring(0, 4000) : message), ignoredBy));
+        return id;
+    }
+
+    public synchronized List<StoredEvent> searchEvents(String query, String instance, String level, int hours, int limit, boolean includeIgnored) {
+        flush();
+        StringBuilder sql = new StringBuilder("SELECT id, ts, instance, source, category, level, message, ignored_by FROM events WHERE ts >= ?");
+        List<Object> args = new ArrayList<>();
+        args.add(Instant.now().minus(Duration.ofHours(Math.max(1, hours))).toEpochMilli());
+        if (query != null && !query.isBlank()) {
+            sql.append(" AND (message ILIKE ? OR source ILIKE ? OR category ILIKE ?)");
+            String like = "%" + query.trim() + "%";
+            args.add(like);
+            args.add(like);
+            args.add(like);
+        }
+        if (instance != null && !instance.isBlank()) {
+            sql.append(" AND instance = ?");
+            args.add(instance);
+        }
+        if (level != null && !level.isBlank()) {
+            sql.append(" AND level = ?");
+            args.add(level.toUpperCase());
+        }
+        if (!includeIgnored) {
+            sql.append(" AND ignored_by IS NULL");
+        }
+        sql.append(" ORDER BY ts DESC, id DESC LIMIT ").append(Math.min(Math.max(limit, 1), 1000));
+        List<StoredEvent> out = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            for (int i = 0; i < args.size(); i++) {
+                ps.setObject(i + 1, args.get(i));
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(new StoredEvent(rs.getLong(1), Instant.ofEpochMilli(rs.getLong(2)), rs.getString(3), rs.getString(4),
+                            rs.getString(5), rs.getString(6), rs.getString(7), rs.getString(8)));
+                }
+            }
+        } catch (SQLException e) {
+            LOG.warn("event search failed: {}", e.getMessage());
+        }
+        return out;
+    }
+
+    /** How many events each ignore rule absorbed in the window (rule id -> count). */
+    public synchronized Map<String, Long> ignoredCounts(int hours) {
+        flush();
+        Map<String, Long> out = new LinkedHashMap<>();
+        String sql = "SELECT ignored_by, COUNT(*) FROM events WHERE ignored_by IS NOT NULL AND ts >= ? GROUP BY ignored_by";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, (Instant.now().minus(Duration.ofHours(hours))).toEpochMilli());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.put(rs.getString(1), rs.getLong(2));
+                }
+            }
+        } catch (SQLException e) {
+            LOG.warn("ignored count failed: {}", e.getMessage());
+        }
+        return out;
+    }
+
+    // ---------------------------------------------------------------- alerts
+    public synchronized void saveAlert(Alert a) {
+        String sql = "INSERT OR REPLACE INTO alerts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, a.getId());
+            ps.setString(2, a.getInstance());
+            ps.setString(3, a.getEnvironment());
+            ps.setString(4, a.getRuleKey());
+            ps.setString(5, a.getSeverity().name());
+            ps.setString(6, a.getStatus().name());
+            ps.setString(7, a.getTitle());
+            ps.setString(8, a.getDetail());
+            setMs(ps, 9, a.getFirstSeen());
+            setMs(ps, 10, a.getLastSeen());
+            setMs(ps, 11, a.getLastNotified());
+            setMs(ps, 12, a.getResolvedAt());
+            ps.setLong(13, a.getOccurrences());
+            ps.setString(14, a.getSuppressedBy());
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            LOG.warn("alert save failed: {}", e.getMessage());
+        }
+    }
+
+    public synchronized List<Alert> alerts(String status, String instance, int limit) {
+        StringBuilder sql = new StringBuilder("SELECT * FROM alerts WHERE 1=1");
+        List<String> args = new ArrayList<>();
+        if (status != null && !status.isBlank()) {
+            sql.append(" AND status = ?");
+            args.add(status.toUpperCase());
+        }
+        if (instance != null && !instance.isBlank()) {
+            sql.append(" AND instance = ?");
+            args.add(instance);
+        }
+        sql.append(" ORDER BY last_seen DESC LIMIT ").append(Math.min(Math.max(limit, 1), 1000));
+        List<Alert> out = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            for (int i = 0; i < args.size(); i++) {
+                ps.setString(i + 1, args.get(i));
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(readAlert(rs));
+                }
+            }
+        } catch (SQLException e) {
+            LOG.warn("alert query failed: {}", e.getMessage());
+        }
+        return out;
+    }
+
+    public synchronized Alert alert(String id) {
+        try (PreparedStatement ps = conn.prepareStatement("SELECT * FROM alerts WHERE id = ?")) {
+            ps.setString(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? readAlert(rs) : null;
+            }
+        } catch (SQLException e) {
+            LOG.warn("alert read failed: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    private static Alert readAlert(ResultSet rs) throws SQLException {
+        Alert a = new Alert();
+        a.setId(rs.getString("id"));
+        a.setInstance(rs.getString("instance"));
+        a.setEnvironment(rs.getString("environment"));
+        a.setRuleKey(rs.getString("rule_key"));
+        a.setSeverity(Alert.Severity.valueOf(rs.getString("severity")));
+        a.setStatus(Alert.Status.valueOf(rs.getString("status")));
+        a.setTitle(rs.getString("title"));
+        a.setDetail(rs.getString("detail"));
+        a.setFirstSeen(instMs(rs, "first_seen"));
+        a.setLastSeen(instMs(rs, "last_seen"));
+        a.setLastNotified(instMs(rs, "last_notified"));
+        a.setResolvedAt(instMs(rs, "resolved_at"));
+        a.setOccurrences(rs.getLong("occurrences"));
+        a.setSuppressedBy(rs.getString("suppressed_by"));
+        return a;
+    }
+
+    // ---------------------------------------------------------------- proposals
+    public synchronized void saveProposal(String id, String client, String payload) {
+        try (PreparedStatement ps = conn.prepareStatement("INSERT INTO proposals VALUES (?, ?, ?, ?, 'PENDING', NULL)")) {
+            ps.setString(1, id);
+            ps.setLong(2, (Instant.now()).toEpochMilli());
+            ps.setString(3, client);
+            ps.setString(4, payload);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            LOG.warn("proposal save failed: {}", e.getMessage());
+        }
+    }
+
+    public synchronized List<Map<String, Object>> proposals(String status) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        String sql = "SELECT id, ts, client, payload, status, decided_by FROM proposals"
+                + (status == null ? "" : " WHERE status = ?") + " ORDER BY ts DESC LIMIT 200";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            if (status != null) {
+                ps.setString(1, status);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("id", rs.getString(1));
+                    m.put("ts", Instant.ofEpochMilli(rs.getLong(2)).toString());
+                    m.put("client", rs.getString(3));
+                    m.put("payload", rs.getString(4));
+                    m.put("status", rs.getString(5));
+                    m.put("decidedBy", rs.getString(6));
+                    out.add(m);
+                }
+            }
+        } catch (SQLException e) {
+            LOG.warn("proposal query failed: {}", e.getMessage());
+        }
+        return out;
+    }
+
+    public synchronized String proposalPayload(String id) {
+        try (PreparedStatement ps = conn.prepareStatement("SELECT payload FROM proposals WHERE id = ? AND status = 'PENDING'")) {
+            ps.setString(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        } catch (SQLException e) {
+            return null;
+        }
+    }
+
+    public synchronized void decideProposal(String id, String status, String by) {
+        try (PreparedStatement ps = conn.prepareStatement("UPDATE proposals SET status = ?, decided_by = ? WHERE id = ?")) {
+            ps.setString(1, status);
+            ps.setString(2, by);
+            ps.setString(3, id);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            LOG.warn("proposal update failed: {}", e.getMessage());
+        }
+    }
+
+    // ---------------------------------------------------------------- archive reads (Full edition)
+    /** Rows of a table with ts after the watermark, oldest first: samples or events. */
+    public synchronized List<Object[]> rowsSince(String table, long afterTs, int limit) {
+        flush();
+        if (!table.equals("samples") && !table.equals("events")) {
+            throw new IllegalArgumentException(table);
+        }
+        List<Object[]> out = new ArrayList<>();
+        String sql = "SELECT * FROM " + table + " WHERE ts > ? ORDER BY ts LIMIT " + Math.max(1, limit);
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, afterTs);
+            try (ResultSet rs = ps.executeQuery()) {
+                int n = rs.getMetaData().getColumnCount();
+                while (rs.next()) {
+                    Object[] row = new Object[n];
+                    for (int i = 0; i < n; i++) {
+                        row[i] = rs.getObject(i + 1);
+                    }
+                    out.add(row);
+                }
+            }
+        } catch (SQLException e) {
+            LOG.warn("archive read failed: {}", e.getMessage());
+        }
+        return out;
+    }
+
+    /** Alerts whose last_seen or resolved_at moved after the watermark. */
+    public synchronized List<Alert> alertsChangedSince(long afterTs) {
+        List<Alert> out = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT * FROM alerts WHERE last_seen > ? OR resolved_at > ? ORDER BY last_seen LIMIT 5000")) {
+            ps.setLong(1, afterTs);
+            ps.setLong(2, afterTs);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(readAlert(rs));
+                }
+            }
+        } catch (SQLException e) {
+            LOG.warn("archive alert read failed: {}", e.getMessage());
+        }
+        return out;
+    }
+
+    // ---------------------------------------------------------------- housekeeping
+    public synchronized void purge(Duration retention) {
+        flush();
+        rollUp();
+        long cutoff = Instant.now().minus(retention).toEpochMilli();
+        try (PreparedStatement r = conn.prepareStatement("DELETE FROM samples_1m WHERE ts < ?")) {
+            r.setLong(1, cutoff);
+            r.executeUpdate();
+        } catch (SQLException e) {
+            LOG.warn("purge of rolled-up samples failed: {}", e.getMessage());
+        }
+        try (PreparedStatement a = conn.prepareStatement("DELETE FROM samples WHERE ts < ?");
+             PreparedStatement b = conn.prepareStatement("DELETE FROM events WHERE ts < ?");
+             PreparedStatement c = conn.prepareStatement("DELETE FROM alerts WHERE status <> 'OPEN' AND last_seen < ?")) {
+            a.setLong(1, cutoff);
+            b.setLong(1, cutoff);
+            c.setLong(1, cutoff);
+            int n = a.executeUpdate() + b.executeUpdate() + c.executeUpdate();
+            if (n > 0) {
+                LOG.info("Purged {} rows older than {}", n, retention);
+                try (Statement cp = conn.createStatement()) {
+                    cp.execute("CHECKPOINT");
+                }
+            }
+        } catch (SQLException e) {
+            LOG.warn("purge failed: {}", e.getMessage());
+        }
+    }
+
+    /** Raw samples older than obs.store.raw-retention become one-minute averages. */
+    private void rollUp() {
+        Duration raw = config.get().getStore().getRawRetention();
+        if (raw == null || raw.isZero() || raw.isNegative()) {
+            return;
+        }
+        long cutoff = (Instant.now().minus(raw).toEpochMilli() / 60_000L) * 60_000L;
+        try {
+            conn.setAutoCommit(false);
+            try (PreparedStatement ins = conn.prepareStatement("INSERT INTO samples_1m SELECT (ts // 60000) * 60000, instance, metric, subject, AVG(value) "
+                    + "FROM samples WHERE ts < ? GROUP BY 1, 2, 3, 4");
+                 PreparedStatement del = conn.prepareStatement("DELETE FROM samples WHERE ts < ?")) {
+                ins.setLong(1, cutoff);
+                int n = ins.executeUpdate();
+                del.setLong(1, cutoff);
+                int d = del.executeUpdate();
+                if (d > 0) {
+                    LOG.info("Rolled up {} raw samples into {} one-minute averages", d, n);
+                }
+            }
+            conn.commit();
+        } catch (SQLException e) {
+            LOG.warn("roll-up failed: {}", e.getMessage());
+            try {
+                conn.rollback();
+            } catch (SQLException ignored) {
+                // nothing more to do
+            }
+        } finally {
+            try {
+                conn.setAutoCommit(true);
+            } catch (SQLException ignored) {
+                // closing
+            }
+        }
+    }
+
+    private static void setMs(PreparedStatement ps, int index, Instant i) throws SQLException {
+        if (i == null) {
+            ps.setNull(index, Types.BIGINT);
+        } else {
+            ps.setLong(index, i.toEpochMilli());
+        }
+    }
+
+    private static Instant instMs(ResultSet rs, String column) throws SQLException {
+        long v = rs.getLong(column);
+        return rs.wasNull() ? null : Instant.ofEpochMilli(v);
+    }
+}

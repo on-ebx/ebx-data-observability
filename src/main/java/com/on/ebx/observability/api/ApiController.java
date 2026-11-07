@@ -1,0 +1,186 @@
+package com.on.ebx.observability.api;
+
+import com.on.ebx.observability.ai.SummaryService;
+import com.on.ebx.observability.alert.Alert;
+import com.on.ebx.observability.alert.AlertEngine;
+import com.on.ebx.observability.collect.CollectorService;
+import com.on.ebx.observability.collect.Snapshot;
+import com.on.ebx.observability.config.ConfigService;
+import com.on.ebx.observability.config.ConfigValidator;
+import com.on.ebx.observability.config.ObsConfig;
+import com.on.ebx.observability.notify.NotificationService;
+import com.on.ebx.observability.store.ObsStore;
+import com.on.ebx.observability.store.StoredEvent;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Read API behind the live report (viewer role), plus "check now". */
+@RestController
+@RequestMapping("/api/v1")
+public class ApiController {
+
+    private final ConfigService config;
+    private final ConfigValidator validator;
+    private final CollectorService collector;
+    private final AlertEngine alerts;
+    private final ObsStore store;
+    private final SummaryService summary;
+    private final NotificationService notifier;
+
+    public ApiController(ConfigService config, ConfigValidator validator, CollectorService collector, AlertEngine alerts,
+                         ObsStore store, SummaryService summary, NotificationService notifier) {
+        this.config = config;
+        this.validator = validator;
+        this.collector = collector;
+        this.alerts = alerts;
+        this.store = store;
+        this.summary = summary;
+        this.notifier = notifier;
+    }
+
+    @GetMapping("/fleet")
+    public Map<String, Object> fleet() {
+        ObsConfig cfg = config.get();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("edition", cfg.isFullEdition() ? "full" : "lite");
+        out.put("appName", cfg.isFullEdition() ? "EBX Data Observability" : "EBX Observability");
+        out.put("dataInterval", cfg.getDataInterval() == null ? null : cfg.getDataInterval().getSeconds());
+        out.put("lastCycle", collector.lastCycle());
+        out.put("slowCheckMs", cfg.getThresholds().getSlowCheck() == null ? 10000 : cfg.getThresholds().getSlowCheck().toMillis());
+        out.put("interval", cfg.getInterval() == null ? null : cfg.getInterval().getSeconds());
+        out.put("instances", collector.latest().values());
+        out.put("openAlerts", alerts.open());
+        out.put("warnings", validator.validateCached(cfg, config.loadError()));
+        out.put("serverTime", Instant.now());
+        return out;
+    }
+
+    @GetMapping("/instances/{id}")
+    public ResponseEntity<Snapshot> instance(@PathVariable String id) {
+        Snapshot s = collector.latest(id);
+        return s == null ? ResponseEntity.notFound().build() : ResponseEntity.ok(s);
+    }
+
+    @GetMapping("/instances/{id}/series")
+    public List<double[]> series(@PathVariable String id, @RequestParam String metric,
+                                 @RequestParam(required = false) String subject,
+                                 @RequestParam(required = false) Integer minutes,
+                                 @RequestParam(required = false) Integer hours) {
+        int m = Math.min(Math.max(minutes != null ? minutes : (hours != null ? hours * 60 : 5), 1), 60 * 24 * 31);
+        if (metric == null || !metric.matches("[a-z0-9_]{1,64}")) {
+            throw new IllegalArgumentException("Unknown metric.");
+        }
+        // every open browser asks for the same charts at every refresh: answer from a short cache
+        String key = id + '|' + metric + '|' + (subject == null ? "" : subject) + '|' + m;
+        long ttl = Math.max(1000, Math.min(15_000, m * 60_000L / 300));
+        long now = System.currentTimeMillis();
+        CachedSeries c = seriesCache.get(key);
+        if (c != null && now - c.at() < ttl) {
+            return c.points();
+        }
+        List<double[]> pts = store.series(id, metric, subject, m);
+        if (seriesCache.size() > 5000) {
+            seriesCache.clear();
+        }
+        seriesCache.put(key, new CachedSeries(now, pts));
+        return pts;
+    }
+
+    private record CachedSeries(long at, List<double[]> points) { }
+
+    private final Map<String, CachedSeries> seriesCache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    @org.springframework.web.bind.annotation.ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<Map<String, Object>> badRequest(IllegalArgumentException e) {
+        return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+    }
+
+    @PostMapping("/admin/ai/test")
+    public Map<String, Object> testAi() {
+        return summary.test();
+    }
+
+    @GetMapping("/alerts")
+    public List<Alert> alerts(@RequestParam(required = false, defaultValue = "open") String status,
+                              @RequestParam(required = false) String instance,
+                              @RequestParam(defaultValue = "200") int limit) {
+        return store.alerts("all".equalsIgnoreCase(status) ? null : status, instance, limit);
+    }
+
+    @GetMapping("/events")
+    public List<StoredEvent> events(@RequestParam(required = false) String q,
+                                    @RequestParam(required = false) String instance,
+                                    @RequestParam(required = false) String level,
+                                    @RequestParam(defaultValue = "24") int hours,
+                                    @RequestParam(defaultValue = "200") int limit,
+                                    @RequestParam(defaultValue = "false") boolean includeIgnored) {
+        return store.searchEvents(q, instance, level, hours, limit, includeIgnored);
+    }
+
+    @GetMapping("/ai/summary")
+    public Map<String, Object> aiSummary(@RequestParam(required = false) String instance) {
+        return summary.summarize(instance);
+    }
+
+    @GetMapping("/ai/explain/{alertId}")
+    public Map<String, Object> explain(@PathVariable String alertId) {
+        return summary.explain(alertId);
+    }
+
+    @GetMapping("/me")
+    public Map<String, Object> me(Authentication auth) {
+        List<String> roles = auth.getAuthorities().stream().map(GrantedAuthority::getAuthority).toList();
+        return Map.of("user", auth.getName(), "admin", roles.contains("ROLE_ADMIN"), "roles", roles);
+    }
+
+    @GetMapping("/theme")
+    public Map<String, String> theme() {
+        ObsConfig.Theme t = config.get().getTheme();
+        Map<String, String> m = new LinkedHashMap<>();
+        // Captured from the EBX 6.3 default theme (MultiDomain / advanced perspective)
+        m.put("main", or(t.getMainColor(), "#7F17FF"));
+        m.put("header", "#FFFFFF");
+        m.put("headerText", "#000000");
+        m.put("subHeader", or(t.getHeaderColor(), "#07073C"));
+        m.put("subHeaderText", "#FFFFFF");
+        m.put("button", or(t.getButtonColor(), "#5FFFB7"));
+        m.put("buttonText", "#000000");
+        m.put("buttonBorder", "#33837A");
+        m.put("workspace", "#F2F2F2");
+        m.put("label", "#909090");
+        m.put("inputBorder", "#D0D0D0");
+        m.put("font", "Lato, 'Segoe UI', Arial, sans-serif");
+        m.put("mono", "'Droid Sans Mono', Consolas, monospace");
+        return m;
+    }
+
+    @PostMapping("/collect")
+    public ResponseEntity<Map<String, Object>> collectNow() {
+        if (!collector.runManualCycle()) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(Map.of("error", "A check is already running; try again in a moment."));
+        }
+        return ResponseEntity.ok(Map.of("lastCycle", collector.lastCycle()));
+    }
+
+    @PostMapping("/notify/test")
+    public ResponseEntity<Map<String, Object>> testNotify() {
+        return ResponseEntity.status(HttpStatus.OK).body(Map.of("results", notifier.test()));
+    }
+
+    private static String or(String v, String def) {
+        return v == null || v.isBlank() ? def : v;
+    }
+}

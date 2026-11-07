@@ -1,18 +1,19 @@
-# ebx-data-observability (Lite edition)
+# ebx-data-observability
 
-A standalone Spring Boot service that watches one or many TIBCO EBX environments (dev, test, stage, uat, prod and others). It tells the team when a platform, data or database problem starts, before users notice. Nothing is installed inside EBX: the service uses the EBX REST services, the EBX log folder and a read-only database ping.
+A standalone Spring Boot service that watches one or many TIBCO EBX environments (dev, test, stage, uat, prod and others). It tells the team when a platform, data or database problem starts, before users notice. Nothing is installed inside EBX: the service uses the EBX REST services, the EBX and Tomcat log folders, JMX and a read-only database ping.
 
 | What it watches | How |
 |---|---|
 | EBX up / down / slow | `/ebx-dataservices/rest/health/v1/check` (no login needed) |
 | Repository database up / slow | JDBC connect + `SELECT 1`, using the same connection as `ebx.properties` (PostgreSQL, Oracle, SQL Server, Azure SQL, H2; SAP HANA is not supported) |
 | Repository heartbeat slowness | `Long heartbeat update of N ms` in `persistence.log` |
-| Scheduler state and failed runs | EBX scheduler REST service |
 | Workflow service | EBX workflow REST service |
 | Business-critical tables | Row count (`:count`) and last change time (`ebx-metadata.system.update_time`) through the data REST service |
 | Errors in the logs | Follows `ebxLog/*.log`, groups errors per file, applies known-issue rules |
+| Tomcat errors, request rate, HTTP 5xx | Follows the Tomcat `logs` folder: `catalina` / `localhost` logs and `localhost_access_log` files |
+| JVM memory, GC, threads, CPU, restarts | JMX: heap and old generation after GC, GC time, deadlocked threads, Tomcat request thread pool. Local attach (like VisualVM) or a remote JMX port |
 
-The Lite edition provides:
+Every edition provides:
 
 - a live report with the EBX look;
 - email and Teams/Slack alerts with de-duplication, repeats, escalation and "resolved" messages;
@@ -21,7 +22,37 @@ The Lite edition provides:
 - an **MCP server**, so AI assistants (Claude, Copilot, ChatGPT and others) can ask about EBX health;
 - optional AI incident summaries.
 
-The Full edition lives on the `full` branch (see `FULL-EDITION.md`).
+## Editions: one code base, one switch
+
+`obs.edition` in `ebx-data-observability.properties` chooses the edition, and the application name follows it:
+
+| `obs.edition` | Name | What runs |
+|---|---|---|
+| `lite` (default) | **EBX Observability** | EBX and application-server health: health check, database ping, workflow, EBX and Tomcat logs, JMX; alerts; standby failover (`obs.failover.*`) |
+| `full` | **EBX Data Observability** | Everything in Lite, plus business data health (`obs.checks`, picked from a dataspace / dataset / table browser), the detailed JVM view, deeper database checks, archive, on-call and companion tools (`obs.full.*`) |
+
+Platform checks run every `obs.interval` (default 5 s); data checks every `obs.data-interval` (default 300 s). Any check slower than `obs.thresholds.slow-check` (default 10 s) raises a warning. Switch the edition in **Configuration → Monitoring** or in the file; no restart needed. See `EDITIONS.md`.
+
+### Report
+
+- KPI tiles: environments up, critical alerts, warnings, and business data health (Full) or JVMs monitored (Lite).
+- Environment cards: the name opens EBX in a new tab; the ⓘ next to a status explains why it is not OK and how to fix it.
+- Click a card to drill down: EBX, Tomcat and Java versions, max heap, machine RAM, live charts (5 min by default; 1 h, 2 h, 5 h, 12 h, 1 day, 7 days, 1 month), and how long each check took. Click a chart to enlarge it. A-/A+ zoom the page.
+
+### Alert email per environment
+
+```
+obs.environments.koch.alerts.critical=email
+obs.environments.koch.alerts.warning=email
+obs.environments.koch.alerts.critical-email=platform-admin@koch.com
+obs.environments.koch.alerts.warning-email=platform-ops@koch.com
+```
+
+Critical alerts go out at once; warnings in the digest (`obs.alerts.warning.digest`). Set `obs.mail.host`, `obs.mail.user` and `obs.mail.password`. Editable in **Configuration → Alerts and email**, with **Send test message**.
+
+### Enterprise LLM
+
+`obs.ai.llm.provider=openai-compatible` with `endpoint`, `api-key`, optional `proxy`, `headers.<name>`, `timeout` and `allow-log-text=false` to keep log text out of prompts. **Configuration → AI → Test** checks the connection.
 
 ## Build
 
@@ -33,15 +64,46 @@ mvn package
 
 This produces `target/ebx-data-observability.jar` and runs the unit tests.
 
+## Tests
+
+`mvn clean install` runs the tests in two phases:
+
+| Phase | Tests | What they cover |
+|---|---|---|
+| `test` (surefire, `*Test`) | `ConfigBindTest`, `ConfigValidatorTest`, `PropertiesFileEditorTest`, `IgnoreRuleServiceTest`, `AlertEngineTest`, `EbxJsonTest`, `LogTailerTest`, `RedactionTest`, `NotificationFormatTest` | Properties binding (Lite and `obs.full.*`), configuration warnings, file editing that keeps comments, known-issue rules, the alert life cycle and the JVM / Tomcat / database alerts, EBX response parsing, EBX / Tomcat / access log parsing, AI redaction |
+| `integration-test` + `verify` (failsafe, `*IT`) | `CollectorIT`, `JmxIT`, `ApplicationIT` | Full collection cycles against a fake EBX: Lite checks, Tomcat logs and HTTP 5xx; deeper database checks and archive on H2, failover. Also remote JMX against a test JMX port, and the whole service on a random port (roles, report API, edition switch, known-issue API, Prometheus, MCP) |
+
+The harness lives in `src/test/java/com/on/ebx/observability/harness`:
+
+- `FakeEbx` is a small HTTP server that answers the EBX REST calls, with routes the tests can change.
+- `TestEnv` writes a temporary properties file and builds the services without Spring.
+
+The tests never touch a real EBX, database or your own `ebx-data-observability.properties`. A coverage report is written to `target/site/jacoco/index.html`. To skip the integration tests, use `-DskipITs`; to skip all tests, use `-DskipTests`.
+
 ## Configure
 
-All settings are in `ebx-data-observability.properties`, in the folder you start from. To use another file, set `OBS_CONFIG=/path/to/file`. The Configuration screen edits the same file. It keeps your comments and writes a `.bak` file next to it. Warnings about the configuration appear on every screen.
+All settings are in `ebx-data-observability.properties`, in the folder you start from. To use another file, set `OBS_CONFIG=/path/to/file`. The file is split into 16 numbered sections, each explained in place; commented `#obs....` lines are examples you switch on by removing the `#`. The Configuration screen edits the same file and keeps your comments (a setting switched on from a screen replaces its commented example). Warnings about the configuration appear on every screen.
 
-Secrets are never written in the file. Use references instead:
+### Passwords: plain text or encrypted
 
-- `env:NAME` reads an environment variable;
-- `file:/path` reads the first line of a file;
-- `vault:secret/path#field` reads HashiCorp Vault KV v2, using `VAULT_ADDR` and `VAULT_TOKEN`.
+`obs.secrets.mode` chooses how passwords are written:
+
+| Mode | Value of a password | Use |
+|---|---|---|
+| `plain` (default) | the password itself, e.g. `obs.instances[0].password=s3cret` | quick tests |
+| `encrypted` | `ENC(v1:...)`; plain text is refused and reported | production |
+
+In both modes a password may also be a reference: `env:NAME` (environment variable), `file:/path` (first line of a file, which may itself hold an `ENC(...)` value) or `vault:secret/path#field` (HashiCorp Vault KV v2, using `VAULT_ADDR` and `VAULT_TOKEN`).
+
+`ENC(...)` values use AES-256-GCM with a key derived (PBKDF2-HMAC-SHA256, random salt per value) from the **master key**. The master key is never in the properties file: `obs.secrets.master-key` points at it (default `env:OBS_MASTER_KEY`; or `file:/path`, `vault:...`).
+
+Encrypting, the simple way:
+
+1. **Create a master key**: Configuration → Passwords → **Create a master key file** (writes `obs.home/secrets/master.key`, readable only by the service account), or `scripts\encrypt.cmd genkey C:/secure/master.key`, or set `OBS_MASTER_KEY` to the output of `scripts\encrypt.cmd genkey`.
+2. **Switch to Encrypted** on the same screen. Every plain password already in the file is encrypted at once; passwords typed later on any screen are saved encrypted.
+3. To encrypt one value by hand: Configuration → Passwords → **Encrypt one password**, or `scripts\encrypt.cmd` (asks for the password without showing it) and paste the `ENC(...)` text. `scripts\encrypt.cmd verify "ENC(...)"` checks a value against this machine's key.
+
+Back up the master key: without it, `ENC(...)` values cannot be read. Moving the configuration to another server means moving the key too (the Passwords screen shows a short fingerprint to compare).
 
 The minimum to set before the first start (Windows example):
 
@@ -51,22 +113,154 @@ set EBX_DEV_OBS_PASSWORD=password-of-obs-reader
 set OBS_MCP_TOKEN_CLAUDE=long-random-token
 ```
 
-In EBX, create a user such as `obs-reader` with **read-only** access to the dataspaces you check. The user needs no write rights and no admin role. If no admin password is set, the service prints a one-time password in its log.
+In EBX, create a user such as `obs-reader` with **read-only** access to the dataspaces you check. The user needs no write rights and no admin role.
+
+| Check | EBX permission |
+|---|---|
+| EBX up / down (health check) | None; no login is used |
+| Key tables | Read access to each dataspace and dataset in `obs.checks` |
+| Workflow service | A valid login only (it lists work items offered to the user) |
+
+1. Create the user in Administration → Users.
+2. Give it a role such as `Observability reader`.
+3. Give that role read-only access on the monitored dataspaces.
+4. Set the password environment variable named in `obs.instances[n].password`.
+
+HTTP 401 answers in the Tomcat access log mean EBX does not recognise the user or the password. If no admin password is set, the service prints a one-time password in its log.
+
+Database monitoring is on by default. To keep the module away from an environment's repository database, set `obs.instances[n].database.enabled=false`, or untick **Monitor the repository database** in the wizard. The ping and the heartbeat alerts then stop for that environment; everything else keeps working.
+
+### Tomcat logs
+
+Set `obs.instances[n].tomcat.log-dir` to the Tomcat `logs` folder. The service reads:
+
+- the `catalina` and `localhost` logs (SEVERE and WARNING lines, with their stack traces);
+- the `localhost_access_log` files, for requests per minute and the share of HTTP 5xx answers.
+
+In events and known-issue rules these sources are named `tomcat:catalina.log`, `tomcat:localhost.log` and so on, without the date, so a rule keeps working after the log rolls over. Set `tomcat.access-log=false` to skip the access logs. When Tomcat runs inside Eclipse, `catalina` output goes to the Eclipse console; only the access log is in the folder.
+
+### JVM memory and threads (JMX)
+
+JMX gives:
+
+- heap in use;
+- old generation after the last GC (the honest memory-pressure signal);
+- GC time;
+- threads and deadlocks;
+- CPU and uptime, so restarts are detected;
+- the Tomcat request thread pool.
+
+There are two ways to connect, as in VisualVM:
+
+- **This machine (local attach).** Use `jmx.enabled=true` and `jmx.local=true`. No port is needed. The service must run on the same machine as Tomcat, on a JDK (not a JRE), under the same OS user.
+  - `jmx.local-match` chooses the process. It takes a project root or other folder (for example `C:/on/ebx/FT`), a process id, or text in the process name. Folders are compared, ignoring case and slash direction, with the process's working folder and with `ebx.home`, `ebx.properties` and `catalina.base` (relative values are resolved against the working folder).
+  - `jmx.local-http-port` (for example `8080`) also requires the process's Tomcat to serve that HTTP port, which tells two local Tomcats apart.
+  - With `jmx.host` and `jmx.port` set as well, that JMX port is tried first and local attach is the fallback.
+  - When `jmx.local-match` is blank, the service uses the first Java process with an `ebx.home` or `ebx.properties` system property. Tomcat started from Eclipse may not have one; use `jmx.local-match=Bootstrap` or the `catalina.base` folder instead.
+  - **Configuration → Add environment → Find local JVMs** lists the candidates.
+- **Remote JMX port.** Use `jmx.enabled=true` with `jmx.host` and `jmx.port`, or with a full `jmx.url`. Add `jmx.user` and `jmx.password` when the port requires a login. A JMX user with `readonly` access is enough; deadlock detection is then skipped.
+
+To open a JMX port on Tomcat, add the options below to `bin/setenv.bat`, or `setenv.sh` on Linux. Use SSL and a password file in production.
+
+```
+set CATALINA_OPTS=%CATALINA_OPTS% -Dcom.sun.management.jmxremote.port=9010 -Dcom.sun.management.jmxremote.rmi.port=9010 ^
+ -Dcom.sun.management.jmxremote.authenticate=true -Dcom.sun.management.jmxremote.ssl=false ^
+ -Dcom.sun.management.jmxremote.password.file=%CATALINA_BASE%\conf\jmxremote.password ^
+ -Dcom.sun.management.jmxremote.access.file=%CATALINA_BASE%\conf\jmxremote.access -Djava.rmi.server.hostname=ebx-prod-01
+```
+
+### Database monitoring can be turned off
+
+Database monitoring is on by default. To keep the module away from the repository database of one environment, use either:
+
+- `obs.instances[n].database.enabled=false`;
+- or untick **Monitor the repository database** in the wizard.
+
+This stops the database ping and the heartbeat alerts for that environment. In Full it also stops the deeper database checks, and failover then needs `obs.failover.require-database-up=false`.
+
+### Adding environments
 
 Add an environment by adding one `obs.instances[n]` block, or use **Configuration → Add environment**. The wizard has 3 steps: Connect, Test, Key tables.
 
+### Web server: ports and HTTPS
+
+Section 2 of the properties file, or Configuration → **Server and storage**. Ports are read at start (`scripts\restart.cmd`).
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `obs.server.port` | `8090` | HTTP port of the report |
+| `obs.server.address` | all | Address to listen on; `127.0.0.1` = this machine only |
+| `obs.server.https.enabled` | `false` | Adds HTTPS |
+| `obs.server.https.port` | `8443` | HTTPS port |
+| `obs.server.https.key-store` | | Certificate file: PKCS12 (`.p12`, `.pfx`) or JKS |
+| `obs.server.https.key-store-password` | | Plain text, `ENC(...)` or a reference |
+| `obs.server.https.key-store-type` | `PKCS12` | `PKCS12` or `JKS` |
+| `obs.server.https.key-alias` | | Only when the key store holds several certificates |
+| `obs.server.https.redirect-http` | `false` | Sends `http://` visitors to `https://` |
+| `obs.server.http.enabled` | `true` | `false` = HTTPS only |
+
+A test certificate: `keytool -genkeypair -alias obs -keyalg RSA -keysize 2048 -validity 825 -storetype PKCS12 -dname "CN=localhost" -keystore C:/on/ebx/observability/secrets/obs-https.p12`. If the key store cannot be opened, the service still starts: HTTPS stays off, the report stays on HTTP, and the screen shows why.
+
+### Where the data is kept, and cleaning up
+
+Everything the service writes is under one folder, `obs.home` (here `C:/on/ebx/observability`):
+
+```
+C:/on/ebx/observability/
+  data/observability.duckdb        monitoring history (DuckDB), plus observability.duckdb.wal
+  logs/ebx-data-observability.log  service log (older days: *.log.gz), console.log, failover-*.log
+  secrets/                         master key file, HTTPS certificate
+  ebx-data-observability.pid       process id while the service runs
+```
+
+Settings are not there: they stay in `ebx-data-observability.properties`. Older releases kept the database directly in `obs.home`; it is moved into `data/` on the first start.
+
+Clean-up happens on its own: history older than `obs.store.retention` (30 days) and log files older than `obs.logging.keep-days` (14 days, at most `obs.logging.max-total-size`, 1 GB) are deleted. To clean up by hand:
+
+- while the service runs: Configuration → **Server and storage** → **Delete old log files** or **Clear history** (open alerts, settings and known issues are kept);
+- with the service stopped: `scripts\cleanup.cmd logs`, `scripts\cleanup.cmd history` or `scripts\cleanup.cmd all`. Deleting the whole `obs.home` folder also works and resets everything except the settings (keep `secrets/` if passwords are encrypted with a key file there).
+
+To read the history with other tools, stop the service and open `data/observability.duckdb` with the DuckDB command line (tables `samples`, `samples_1m`, `events`, `alerts`).
+
+## Running under load
+
+The defaults suit dozens of environments checked every 5 s with many people watching the report:
+
+- **Checks**: `obs.workers` threads (default 8) check environments in parallel; an environment never gets a second check while one is running, and every call has a time limit, so a slow EBX never piles up work.
+- **Store**: samples and events are buffered and written in batched transactions every `obs.store.flush-interval` (1 s). If the disk cannot keep up, the oldest buffered rows are dropped beyond `obs.store.max-buffered` (200,000) instead of using more memory; `ebx_obs_self_store_dropped_rows` reports it. After `obs.store.raw-retention` (48 h) points become one-minute averages, so 7-day and 1-month charts stay fast. DuckDB memory is capped at `obs.store.memory-limit` (512MB).
+- **Report**: chart data and configuration warnings are cached for a few seconds, so 50 open browsers cost about as much as one. **Check now** runs one forced cycle at a time.
+- **Web server**: up to 200 request threads, gzip, graceful stop (20 s), sessions so the password is checked once per login. After 10 wrong passwords an address is blocked for 15 minutes.
+- **Safety limits**: EBX answers above 8 MB are not read; log reading is capped at 4 MB per file per cycle; notification queue 2,000 messages; secret files above 64 KB are refused.
+- **Memory**: for 50+ environments start the JVM with `-Xmx1g` (`set OBS_JAVA_OPTS=-Xmx1g` before `scripts\start.cmd`).
+
+## First start: guided setup
+
+No settings file yet? Double-click **Start EBX Observability.cmd**. The browser opens a four-step setup instead of the report:
+
+1. **Welcome**: choose the admin password (and, if you like, a read-only one) and what to watch: EBX health, or EBX health and business data.
+2. **Your EBX**: the EBX servers running on this machine are found and filled in (address, log folders, ebx.properties, memory monitoring, whether the database can be checked). Type the EBX user and password, click **Test**, or add a server by hand.
+3. **Alerts** (optional): who gets email, and the mail server.
+4. **Finish**: optionally store the passwords encrypted (a key file is created for you), then **Save and start monitoring**.
+
+Screens: [welcome](docs/setup-wizard/setup-1-welcome.jpg) · [EBX found](docs/setup-wizard/setup-2-found.jpg) · [tested](docs/setup-wizard/setup-2-tested.jpg) · [alerts](docs/setup-wizard/setup-3-alerts.jpg) · [finish](docs/setup-wizard/setup-4-finish.jpg).
+
+It writes a complete `ebx-data-observability.properties`, with every section explained, and the report starts at once; sign in as `admin`. For safety the setup only opens from a browser on the same machine while nothing is configured. Later, admins can run it again from Configuration → Environments → **Guided setup** to add servers.
+
+To start over on a machine, stop the service and rename or delete `ebx-data-observability.properties`.
+
 ## Start, stop, restart
 
-| | Windows | Linux / macOS |
-|---|---|---|
-| Start | `scripts\start.cmd` | `scripts/start.sh` |
-| Stop | `scripts\stop.cmd` | `scripts/stop.sh` |
-| Restart | `scripts\restart.cmd` | `scripts/restart.sh` |
-| As a service | `service/ebx-data-observability.xml` (WinSW) | `service/ebx-data-observability.service` (systemd) |
+Double-click in the project folder:
 
-During development you can also run `mvn spring-boot:run`.
+| File | What it does |
+|---|---|
+| **Start EBX Observability.cmd** | Builds the application if it was never built, starts it in the background, waits until the report answers and opens it in the browser. If it already runs, it just opens the report. |
+| **Stop EBX Observability.cmd** | Asks the service to stop: it saves what it still holds and exits (forced after 30 s if needed). |
+| **Restart EBX Observability.cmd** | Stop, then start and open the report. Use it after changing ports or other settings marked (restart). |
 
-Once it is running, open http://localhost:8090/ and sign in as `admin` or `viewer`.
+The windows close by themselves after a few seconds; when something goes wrong they stay open with the reason. The same from a command prompt: `scripts\start.cmd` (add `--no-browser` to skip the browser), `scripts\stop.cmd`, `scripts\restart.cmd`; on Linux `scripts/start.sh`, `stop.sh`, `restart.sh`.
+
+Other settings file: `set OBS_CONFIG=C:\path\my.properties` before starting. More memory for many environments: `set OBS_JAVA_OPTS=-Xmx1g`. To run it as a Windows service or a systemd unit, see the `service` folder.
 
 ## Endpoints
 
@@ -76,6 +270,8 @@ Once it is running, open http://localhost:8090/ and sign in as `admin` or `viewe
 | `/api/v1/...` | viewer (GET) / admin (changes) | Same data as JSON |
 | `/actuator/prometheus` | open (set `obs.metrics.prometheus.public=false` to require admin) | Prometheus scrape; metrics start with `ebx_obs_` |
 | `/actuator/health` | open | Liveness of the module itself |
+| `/api/v1/jmx/local` | admin | Java processes on this machine (EBX ones flagged), for local JMX |
+| `PUT /api/v1/config/edition` | admin | Switch between `lite` and `full` |
 | `/mcp` | MCP client token | MCP server (Streamable HTTP, JSON responses) |
 
 ### Grafana / Prometheus
@@ -97,7 +293,14 @@ Useful series include:
 - `ebx_obs_table_rows`;
 - `ebx_obs_table_age_seconds`;
 - `ebx_obs_log_errors`;
-- `ebx_obs_alerts_open`.
+- `ebx_obs_alerts_open`;
+- `ebx_obs_jvm_heap_percent`;
+- `ebx_obs_jvm_oldgen_after_gc_percent`;
+- `ebx_obs_jvm_gc_time_percent`;
+- `ebx_obs_jvm_threads`;
+- `ebx_obs_tomcat_busy_threads`;
+- `ebx_obs_tomcat_http_5xx`;
+- in Full, `ebx_obs_db_connections`, `ebx_obs_db_long_queries` and `ebx_obs_db_blocked_sessions`.
 
 Each one is labelled with `instance` and `environment`.
 
@@ -157,15 +360,15 @@ You can add, search, test and remove rules on the **Known issues** screen. You c
 ## Notes on EBX REST details
 
 - **Table freshness** first asks EBX to sort on the technical update time. If this EBX version refuses that sort, the service reads the latest `update_time` from a sample of records instead and marks the age as *estimated*. In that case a stale table raises a warning, not a critical alert. You can set `obs.checks[n].date-field` to use a business date field.
-- **Scheduler path.** The default is `/ebx-dataservices/rest/scheduler/v1/state`. If your EBX version answers on another path, set `obs.instances[n].scheduler-path`.
 
 ## Project layout
 
 ```
-src/main/java/com/onebx/observability
+src/main/java/com/on/ebx/observability
   config/   properties model, loader/writer, secret references, validation
   ebx/      EBX REST client and response readers
-  collect/  probes (health, database, scheduler, workflow, tables), log follower, collection loop
+  collect/  probes (health, database, workflow, tables), JMX (remote and local attach),
+            EBX and Tomcat log follower, collection loop
   alert/    alert engine and known-issue rules
   notify/   email and webhook
   metrics/  Micrometer metrics (Prometheus / OTLP)
@@ -174,6 +377,7 @@ src/main/java/com/onebx/observability
   mcp/      MCP server
   api/      REST API for the screens
   security/ viewer and admin roles
+  full/     Full edition: deeper database checks, archive, on-call, failover, companion tools
 src/main/resources/static   live report and configuration screens
 scripts/, service/          start / stop / restart and service definitions
 ```

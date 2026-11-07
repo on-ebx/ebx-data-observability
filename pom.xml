@@ -11,11 +11,11 @@
         <relativePath/>
     </parent>
 
-    <groupId>com.onebx.observability</groupId>
+    <groupId>com.on.ebx.observability</groupId>
     <artifactId>ebx-data-observability</artifactId>
-    <version>1.0.0-lite</version>
+    <version>1.2.0</version>
     <name>ebx-data-observability</name>
-    <description>Lite edition: health, data and platform observability for one or many EBX environments, with alerts, known-issue rules, Prometheus/OTLP metrics and an MCP server for AI assistants.</description>
+    <description>Health, data, database, JVM and Tomcat observability for one or many EBX environments; one code base with a Lite and a Full edition selected by obs.edition.</description>
 
     <properties>
         <java.version>21</java.version>
@@ -94,6 +94,96 @@
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+
+            <!-- Unit tests (*Test): run in the "test" phase, so on every mvn clean install -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <includes>
+                        <include>**/*Test.java</include>
+                    </includes>
+                    <systemPropertyVariables>
+                        <obs.home>${project.build.directory}/test-home</obs.home>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
+
+            <!-- Integration tests (*IT): fake EBX, JMX, H2, the whole service on a random port.
+                 They run in "integration-test" and are checked in "verify", both part of mvn clean install.
+                 Skip them with -DskipITs; skip every test with -DskipTests. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>integration-test</goal>
+                            <goal>verify</goal>
+                        </goals>
+                    </execution>
+                </executions>
+                <configuration>
+                    <includes>
+                        <include>**/*IT.java</include>
+                    </includes>
+                    <classesDirectory>${project.build.outputDirectory}</classesDirectory>
+                    <systemPropertyVariables>
+                        <!-- keeps the developer's own ebx-data-observability.properties out of the test run -->
+                        <OBS_CONFIG>${project.build.directory}/no-such-config.properties</OBS_CONFIG>
+                        <obs.home>${project.build.directory}/it-home</obs.home>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
+
+            <!-- Coverage report of unit + integration tests: target/site/jacoco/index.html -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>0.8.12</version>
+                <executions>
+                    <execution>
+                        <id>prepare-unit</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>prepare-it</id>
+                        <goals>
+                            <goal>prepare-agent-integration</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>merge</id>
+                        <phase>post-integration-test</phase>
+                        <goals>
+                            <goal>merge</goal>
+                        </goals>
+                        <configuration>
+                            <fileSets>
+                                <fileSet>
+                                    <directory>${project.build.directory}</directory>
+                                    <includes>
+                                        <include>jacoco*.exec</include>
+                                    </includes>
+                                </fileSet>
+                            </fileSets>
+                            <destFile>${project.build.directory}/jacoco-all.exec</destFile>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>report</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                        <configuration>
+                            <dataFile>${project.build.directory}/jacoco-all.exec</dataFile>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>

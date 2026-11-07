@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Set up EBX Observability</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body class="setup">
+  <div class="top">
+    <img class="brand" src="images/on-ebx-logo.svg" alt="ON EBX">
+    <span class="divider"></span>
+    <div class="title">EBX Observability</div>
+    <span class="edition">Setup</span>
+    <div class="spacer"></div>
+  </div>
+
+  <main class="setup-main">
+    <ol class="steps" id="steps">
+      <li data-s="1"><span>1</span>Welcome</li>
+      <li data-s="2"><span>2</span>Your EBX</li>
+      <li data-s="3"><span>3</span>Alerts</li>
+      <li data-s="4"><span>4</span>Finish</li>
+    </ol>
+
+    <div id="blocked" class="panel hidden"></div>
+
+    <!-- 1. welcome -->
+    <section class="panel sstep" data-step="1">
+      <h2>Welcome</h2>
+      <p class="lead">In three short steps this service will watch your EBX servers: whether they answer, their memory, logs and errors, and email you when something goes wrong. Nothing is installed inside EBX.</p>
+      <div class="grid3">
+        <div class="field" id="adminBox0"><label>Admin user name</label><input id="sAdminUser" value="admin" autocomplete="username"><div class="hint">Simple is fine for testing, e.g. admin / admin.</div></div>
+        <div class="field" id="adminBox"><label>Admin password</label><input id="sAdmin" type="password" autocomplete="new-password"><div class="hint">Use a longer one on shared or production machines.</div></div>
+        <div class="field" id="adminBox2"><label>Type it again</label><input id="sAdmin2" type="password" autocomplete="new-password"></div>
+        <div class="field"><label>Read-only password (optional)</label><input id="sViewer" type="password" autocomplete="new-password"><div class="hint">For colleagues who only look: user <b>viewer</b>.</div></div>
+      </div>
+      <label>What to watch</label>
+      <div class="modes">
+        <label class="mode on"><input type="radio" name="sEd" value="lite" checked><span><b>EBX health</b><small>Servers, database, memory, logs and workflow.</small></span></label>
+        <label class="mode"><input type="radio" name="sEd" value="full"><span><b>EBX health and business data</b><small>Also whether important tables keep changing and their record counts look normal.</small></span></label>
+      </div>
+      <div class="row nav"><div></div><div class="auto"><button id="go2">Next<svg class="i sm"><use href="#i-chev"/></svg></button></div></div>
+    </section>
+
+    <!-- 2. environments -->
+    <section class="panel sstep hidden" data-step="2">
+      <h2>Your EBX servers</h2>
+      <p class="lead" id="findMsg">Looking for EBX running on this machine...</p>
+      <div id="found" class="found"></div>
+      <div id="envList"></div>
+      <div class="row"><div class="auto"><button class="secondary" id="addEnv"><svg class="i sm"><use href="#i-plus"/></svg>Add one by hand</button></div><div class="auto"><button class="secondary" id="refind"><svg class="i sm"><use href="#i-search"/></svg>Look again</button></div></div>
+      <div class="row nav"><div class="auto"><button class="secondary" data-back="1">Back</button></div><div></div><div class="auto"><button id="go3">Next<svg class="i sm"><use href="#i-chev"/></svg></button></div></div>
+    </section>
+
+    <!-- 3. alerts -->
+    <section class="panel sstep hidden" data-step="3">
+      <h2>Who should hear about problems? <span class="muted" style="font-weight:400;font-size:14px">(optional)</span></h2>
+      <p class="lead">Leave this empty to see alerts on screen only; you can add email later.</p>
+      <div class="grid3">
+        <div class="field" style="grid-column:span 2"><label>Email for serious problems (EBX down, ...)</label><input id="sCrit" placeholder="ebx-oncall@company.com"></div>
+        <div class="field"><label>Email for warnings (a daily-style digest)</label><input id="sWarn" placeholder="ebx-team@company.com"></div>
+      </div>
+      <details id="mailBox"><summary>Mail server <span class="muted">(ask your IT team; needed for email)</span></summary>
+        <div class="grid3" style="margin-top:10px">
+          <div class="field"><label>Server</label><input id="sHost" placeholder="smtp.company.com"></div>
+          <div class="field"><label>Port</label><input id="sPort" inputmode="numeric" placeholder="587"></div>
+          <div class="field"><label>Sender address</label><input id="sFrom" placeholder="ebx-observability@company.com"></div>
+          <div class="field"><label>User (if needed)</label><input id="sMUser"></div>
+          <div class="field"><label>Password (if needed)</label><input id="sMPwd" type="password" autocomplete="new-password"></div>
+        </div>
+      </details>
+      <div class="row nav"><div class="auto"><button class="secondary" data-back="2">Back</button></div><div></div><div class="auto"><button id="go4">Next<svg class="i sm"><use href="#i-chev"/></svg></button></div></div>
+    </section>
+
+    <!-- 4. finish -->
+    <section class="panel sstep hidden" data-step="4">
+      <h2>Ready</h2>
+      <div id="summary" class="facts"></div>
+      <label class="plain" style="margin-top:14px"><input type="checkbox" id="sEnc"> Store passwords encrypted <span class="muted">(recommended for shared or production machines; a key file is created for you)</span></label>
+      <div class="row nav"><div class="auto"><button class="secondary" data-back="3">Back</button></div><div></div><div class="auto"><button id="finish"><svg class="i sm"><use href="#i-check"/></svg>Save and start monitoring</button></div></div>
+    </section>
+
+    <section class="panel sstep hidden" data-step="5">
+      <h2><svg class="i" style="color:var(--ok)"><use href="#i-check"/></svg>All set</h2>
+      <p class="lead">Your settings are saved in <code id="doneFile"></code>. The first checks run within a few seconds.</p>
+      <p>Sign in as <b id="doneUser">admin</b> with the password you chose.</p>
+      <div class="row nav"><div></div><div class="auto"><a class="btn" href="/">Open the report<svg class="i sm"><use href="#i-chev"/></svg></a></div></div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <svg width="0" height="0" style="position:absolute">
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></symbol>
+    <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></symbol>
+  </svg>
+  <script src="setup.js"></script>
+</body>
+</html>

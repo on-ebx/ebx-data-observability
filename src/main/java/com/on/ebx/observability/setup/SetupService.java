@@ -1,0 +1,295 @@
+package com.on.ebx.observability.setup;
+
+import com.on.ebx.observability.api.ConfigController;
+import com.on.ebx.observability.collect.LocalJvmLocator;
+import com.on.ebx.observability.config.ConfigService;
+import com.on.ebx.observability.config.EbxPropertiesReader;
+import com.on.ebx.observability.config.ObsConfig;
+import com.on.ebx.observability.config.SecretCipher;
+import com.on.ebx.observability.config.SecretResolver;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Properties;
+import java.util.Set;
+import java.util.function.UnaryOperator;
+
+/**
+ * First-run setup: when there is no settings file (or it lists no EBX environment), the
+ * browser opens a guided setup instead of the report. It finds the EBX servers running on
+ * this machine, tests them, and writes a complete, documented settings file.
+ */
+@Service
+public class SetupService {
+
+    private static final Logger LOG = LoggerFactory.getLogger(SetupService.class);
+    static final String TEMPLATE = "/setup/ebx-data-observability.template.properties";
+
+    private final ConfigService config;
+    private final SecretResolver secrets;
+    private final LocalJvmLocator locator;
+
+    public SetupService(ConfigService config, SecretResolver secrets, LocalJvmLocator locator) {
+        this.config = config;
+        this.secrets = secrets;
+        this.locator = locator;
+    }
+
+    /** True while the service has nothing to monitor: no settings file, or no EBX environment in it. */
+    public boolean needed() {
+        return !Files.exists(config.file()) || config.get().getInstances().isEmpty();
+    }
+
+    public boolean adminConfigured() {
+        String p = config.get().getSecurity().getAdmin().getPassword();
+        return p != null && !p.isBlank();
+    }
+
+    /** An EBX found running on this machine, with everything the setup can fill in for it. */
+    public record Found(String id, String environment, String baseUrl, String folder, String logDir, String ebxProperties,
+                        String tomcatLogDir, String jmxLocalMatch, Integer httpPort, boolean databaseEmbedded, String javaVersion) { }
+
+    public List<Found> discover() {
+        List<Found> out = new ArrayList<>();
+        Set<String> ids = new HashSet<>();
+        for (LocalJvmLocator.LocalJvm j : locator.list()) {
+            if (!j.ebx() || j.error() != null) {
+                continue;
+            }
+            Integer port = j.httpPorts() == null || j.httpPorts().isEmpty() ? null : j.httpPorts().get(0);
+            String base = j.catalinaBase() != null ? j.catalinaBase() : j.workingDir();
+            String folder = projectFolder(j.ebxHome(), j.catalinaBase());
+            String ebxProps = j.ebxHome() == null ? null : existing(Path.of(j.ebxHome()).resolve("ebx.properties"));
+            String logDir = ebxLogDir(j.ebxHome(), ebxProps);
+            String tomcatLogs = j.catalinaBase() == null ? null : existing(Path.of(j.catalinaBase()).resolve("logs"));
+            String id = uniqueId(suggestId(folder), ids);
+            out.add(new Found(id, "dev", port == null ? null : "http://localhost:" + port, folder, logDir, ebxProps, tomcatLogs,
+                    folder != null ? folder : base, port, embeddedDatabase(ebxProps), j.javaVersion()));
+        }
+        return out;
+    }
+
+    public record Form(String adminPassword, String viewerPassword, String edition, List<ConfigController.InstanceForm> environments,
+                       String criticalEmail, String warningEmail, String mailHost, Integer mailPort, String mailFrom,
+                       String mailUser, String mailPassword, boolean encrypt, String adminUser) { }
+
+    /** Writes the settings: a documented file on the first run, otherwise the changes go into the existing file. */
+    public synchronized Map<String, Object> complete(Form f) throws IOException {
+        List<ConfigController.InstanceForm> envs = f.environments() == null ? List.of() : f.environments();
+        if (envs.isEmpty()) {
+            throw new IllegalArgumentException("Add at least one EBX environment.");
+        }
+        if (!adminConfigured() && (f.adminPassword() == null || f.adminPassword().isBlank())) {
+            throw new IllegalArgumentException("Choose an admin password.");
+        }
+        if (f.adminUser() != null && !f.adminUser().isBlank() && !f.adminUser().trim().matches("[A-Za-z0-9._@-]{1,40}")) {
+            throw new IllegalArgumentException("Admin user name: letters, digits, . _ - or @ (no spaces).");
+        }
+        Set<String> seen = new HashSet<>();
+        for (ConfigController.InstanceForm e : envs) {
+            String id = e.id() == null ? "" : e.id().trim();
+            if (!id.matches("[A-Za-z0-9_-]{1,40}")) {
+                throw new IllegalArgumentException("Name '" + id + "': use letters, digits, - or _ (no spaces).");
+            }
+            if (!seen.add(id.toLowerCase(Locale.ROOT))) {
+                throw new IllegalArgumentException("Two environments are called '" + id + "'.");
+            }
+            if (e.baseUrl() == null || !e.baseUrl().trim().matches("(?i)https?://\\S+")) {
+                throw new IllegalArgumentException("The address of '" + id + "' must start with http:// or https://.");
+            }
+            if (e.environment() != null && !e.environment().trim().matches("[A-Za-z0-9_-]{1,30}")) {
+                throw new IllegalArgumentException("Type of '" + id + "': one word, such as dev, test or prod.");
+            }
+        }
+
+        boolean fresh = !Files.exists(config.file());
+        if (fresh) {
+            config.writeRaw(template());
+        }
+
+        Map<String, String> values = new LinkedHashMap<>();
+        String key = null;
+        if (f.encrypt()) {
+            Path keyFile = config.get().secretsDir().resolve("master.key");
+            if (!Files.exists(keyFile)) {
+                Files.createDirectories(keyFile.getParent());
+                Files.writeString(keyFile, SecretCipher.generateKey() + System.lineSeparator(), StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW);
+            }
+            key = Files.readString(keyFile, StandardCharsets.UTF_8).trim();
+            values.put("obs.secrets.mode", "encrypted");
+            values.put("obs.secrets.master-key", "file:" + keyFile.toString().replace('\\', '/'));
+        }
+        String k = key;
+        UnaryOperator<String> protect = v -> {
+            if (v == null || v.isBlank()) {
+                return null;
+            }
+            if (SecretResolver.isReference(v.trim()) || SecretResolver.isEncrypted(v)) {
+                return v.trim();
+            }
+            return k != null ? SecretCipher.encrypt(v, k) : v;
+        };
+
+        // environments: the new ones replace those with the same name; the template's placeholder goes
+        List<ObsConfig.Instance> list = new ArrayList<>(fresh ? List.of() : config.get().getInstances());
+        for (ConfigController.InstanceForm e : envs) {
+            ObsConfig.Instance in = e.toInstance();
+            in.setPassword(protect.apply(in.getPassword()));
+            in.getJmx().setPassword(protect.apply(in.getJmx().getPassword()));
+            in.getDatabase().setPassword(protect.apply(in.getDatabase().getPassword()));
+            list.removeIf(x -> x.getId() != null && x.getId().equalsIgnoreCase(in.getId()));
+            list.add(in);
+        }
+        config.saveInstances(list);
+
+        if (f.edition() != null && (f.edition().equals("lite") || f.edition().equals("full"))) {
+            values.put("obs.edition", f.edition());
+        }
+        put(values, "obs.security.admin.user", trim(f.adminUser()));
+        put(values, "obs.security.admin.password", protect.apply(f.adminPassword()));
+        put(values, "obs.security.viewer.password", protect.apply(f.viewerPassword()));
+        put(values, "obs.alerts.critical.email", emails(f.criticalEmail()));
+        put(values, "obs.alerts.warning.email", emails(f.warningEmail()));
+        put(values, "obs.mail.host", trim(f.mailHost()));
+        if (f.mailPort() != null) {
+            values.put("obs.mail.port", String.valueOf(f.mailPort()));
+        }
+        put(values, "obs.mail.from", trim(f.mailFrom()));
+        put(values, "obs.mail.user", trim(f.mailUser()));
+        put(values, "obs.mail.password", protect.apply(f.mailPassword()));
+        config.setValues(values);
+        LOG.info("Setup saved {} environment(s) to {}", envs.size(), config.file());
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("saved", config.file().toString());
+        out.put("environments", list.stream().map(ObsConfig.Instance::getId).toList());
+        out.put("admin", config.get().getSecurity().getAdmin().getUser());
+        return out;
+    }
+
+    String template() throws IOException {
+        try (InputStream in = SetupService.class.getResourceAsStream(TEMPLATE)) {
+            if (in == null) {
+                throw new IOException("Settings template missing from the application: " + TEMPLATE);
+            }
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private static void put(Map<String, String> m, String k, String v) {
+        if (v != null && !v.isBlank()) {
+            m.put(k, v);
+        }
+    }
+
+    private static String emails(String list) {
+        if (list == null || list.isBlank()) {
+            return null;
+        }
+        for (String a : list.split(",")) {
+            if (!a.isBlank() && !a.trim().matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) {
+                throw new IllegalArgumentException("'" + a.trim() + "' is not an email address.");
+            }
+        }
+        return list.trim();
+    }
+
+    private static String trim(String s) {
+        return s == null || s.isBlank() ? null : s.trim();
+    }
+
+    private static String existing(Path p) {
+        return Files.exists(p) ? p.toString().replace('\\', '/') : null;
+    }
+
+    /** The folder both EBX home and Tomcat live in (the project folder), or the closest one known. */
+    static String projectFolder(String ebxHome, String catalinaBase) {
+        if (ebxHome != null && catalinaBase != null) {
+            Path a = Path.of(ebxHome).toAbsolutePath().normalize();
+            Path b = Path.of(catalinaBase).toAbsolutePath().normalize();
+            Path common = null;
+            for (Path p = a; p != null; p = p.getParent()) {
+                if (b.startsWith(p)) {
+                    common = p;
+                    break;
+                }
+            }
+            if (common != null && common.getNameCount() > 0) {
+                return common.toString().replace('\\', '/');
+            }
+        }
+        String one = catalinaBase != null ? catalinaBase : ebxHome;
+        return one == null ? null : Path.of(one).toAbsolutePath().normalize().toString().replace('\\', '/');
+    }
+
+    static String suggestId(String folder) {
+        if (folder == null) {
+            return "ebx";
+        }
+        String name = Path.of(folder).getFileName() == null ? "ebx" : Path.of(folder).getFileName().toString();
+        name = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_-]+", "-").replaceAll("(^-+|-+$)", "")
+                .replaceAll("-?(workspace|server|home)$", "");
+        return name.isBlank() ? "ebx" : name;
+    }
+
+    private static String uniqueId(String id, Set<String> used) {
+        String c = id;
+        for (int n = 2; !used.add(c); n++) {
+            c = id + "-" + n;
+        }
+        return c;
+    }
+
+    /** ebx.logs.directory from ebx.properties, else the usual ebx.home/ebxLog when it exists. */
+    static String ebxLogDir(String ebxHome, String ebxProps) {
+        if (ebxProps != null) {
+            try (Reader r = Files.newBufferedReader(Path.of(ebxProps), StandardCharsets.ISO_8859_1)) {
+                Properties p = new Properties();
+                p.load(r);
+                String d = p.getProperty("ebx.logs.directory");
+                if (d != null && !d.isBlank()) {
+                    String home = ebxHome == null ? "" : ebxHome.replace('\\', '/');
+                    d = d.trim().replace("${ebx.home}", home);
+                    Path dp = Path.of(d);
+                    if (!dp.isAbsolute() && ebxHome != null) {
+                        dp = Path.of(ebxHome).resolve(d);
+                    }
+                    if (Files.isDirectory(dp)) {
+                        return dp.normalize().toString().replace('\\', '/');
+                    }
+                }
+            } catch (Exception e) {
+                LOG.debug("ebx.properties {}: {}", ebxProps, e.getMessage());
+            }
+        }
+        return ebxHome == null ? null : existing(Path.of(ebxHome).resolve("ebxLog"));
+    }
+
+    /** True when the repository is an embedded H2 file: EBX locks it, so a second connection would fail. */
+    static boolean embeddedDatabase(String ebxProps) {
+        if (ebxProps == null) {
+            return false;
+        }
+        try {
+            EbxPropertiesReader.Repository r = EbxPropertiesReader.read(ebxProps);
+            String url = r.url() == null ? "" : r.url().toLowerCase(Locale.ROOT);
+            return url.startsWith("jdbc:h2:") && !url.startsWith("jdbc:h2:tcp:") && !url.startsWith("jdbc:h2:ssl:");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+}

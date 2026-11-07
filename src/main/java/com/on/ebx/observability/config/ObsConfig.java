@@ -1,0 +1,946 @@
+package com.on.ebx.observability.config;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Typed view of every "obs.*" key in ebx-data-observability.properties.
+ * Bound by {@link ConfigService} with Spring's relaxed binder, so
+ * "base-url" maps to baseUrl, "24h" to a Duration, and so on.
+ */
+public class ObsConfig {
+
+    private String edition = "lite";
+    private String home = "./observability-data";
+    /** platform health: EBX, application server, logs, JMX, repository ping */
+    private Duration interval = Duration.ofSeconds(5);
+    /** data health (Full edition): business-critical data, deeper database checks */
+    private Duration dataInterval = Duration.ofSeconds(300);
+    /** starts a standby EBX when the main one stays down (both editions) */
+    private Failover failover = new Failover();
+    private List<Instance> instances = new ArrayList<>();
+    private List<Check> checks = new ArrayList<>();
+    private Map<String, EnvironmentPolicy> environments = new LinkedHashMap<>();
+    private Alerts alerts = new Alerts();
+    private Mail mail = new Mail();
+    private List<IgnoreRule> ignore = new ArrayList<>();
+    private IgnorePolicy ignorePolicy = new IgnorePolicy();
+    private Ai ai = new Ai();
+    private Metrics metrics = new Metrics();
+    private Theme theme = new Theme();
+    private Security security = new Security();
+    private Store store = new Store();
+    /** How passwords are written in this file: plain (default, easy testing) or encrypted (ENC(...)). */
+    private Secrets secrets = new Secrets();
+    /** Web server: HTTP port, optional HTTPS port and certificate. Applied at start. */
+    private Server server = new Server();
+    /** Service log files under obs.home/logs. Applied at start. */
+    private Logging logging = new Logging();
+    /** Threads that check environments in parallel (one environment never gets two checks at once). */
+    private int workers = 8;
+    private Thresholds thresholds = new Thresholds();
+    /** Settings used only when obs.edition=full; ignored by the Lite edition. */
+    private Full full = new Full();
+
+    /** True when the Full edition is switched on (obs.edition=full). */
+    public boolean isFullEdition() {
+        return "full".equalsIgnoreCase(edition);
+    }
+
+    public Instance findInstance(String id) {
+        for (Instance i : instances) {
+            if (i.getId() != null && i.getId().equalsIgnoreCase(id)) {
+                return i;
+            }
+        }
+        return null;
+    }
+
+    /** Whether the repository database of this environment is monitored (default yes). */
+    public static boolean databaseMonitored(Instance in) {
+        return in.getDatabase() == null || in.getDatabase().monitored();
+    }
+
+    public EnvironmentPolicy policyFor(String environment) {
+        if (environment == null) {
+            return new EnvironmentPolicy();
+        }
+        EnvironmentPolicy p = environments.get(environment);
+        if (p == null) {
+            for (Map.Entry<String, EnvironmentPolicy> e : environments.entrySet()) {
+                if (e.getKey().equalsIgnoreCase(environment)) {
+                    p = e.getValue();
+                    break;
+                }
+            }
+        }
+        return p != null ? p : new EnvironmentPolicy();
+    }
+
+    // ------------------------------------------------------------------
+    public static class Instance {
+        private String id;
+        private String environment = "custom";
+        private String baseUrl;
+        private String user;
+        private String password;
+        private String logs = "none";
+        private String logDir;
+        private String ebxProperties;
+        private boolean enabled = true;
+        private Duration timeout = Duration.ofSeconds(10);
+        private Duration slowThreshold = Duration.ofSeconds(2);
+        private String timezone;
+        private Database database = new Database();
+        private Tomcat tomcat = new Tomcat();
+        private Jmx jmx = new Jmx();
+
+        public Tomcat getTomcat() { return tomcat; }
+        public void setTomcat(Tomcat tomcat) { this.tomcat = tomcat; }
+        public Jmx getJmx() { return jmx; }
+        public void setJmx(Jmx jmx) { this.jmx = jmx; }
+        public String getId() { return id; }
+        public void setId(String id) { this.id = id; }
+        public String getEnvironment() { return environment; }
+        public void setEnvironment(String environment) { this.environment = environment; }
+        public String getBaseUrl() { return baseUrl; }
+        public void setBaseUrl(String baseUrl) { this.baseUrl = baseUrl; }
+        public String getUser() { return user; }
+        public void setUser(String user) { this.user = user; }
+        public String getPassword() { return password; }
+        public void setPassword(String password) { this.password = password; }
+        public String getLogs() { return logs; }
+        public void setLogs(String logs) { this.logs = logs; }
+        public String getLogDir() { return logDir; }
+        public void setLogDir(String logDir) { this.logDir = logDir; }
+        public String getEbxProperties() { return ebxProperties; }
+        public void setEbxProperties(String ebxProperties) { this.ebxProperties = ebxProperties; }
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public Duration getTimeout() { return timeout; }
+        public void setTimeout(Duration timeout) { this.timeout = timeout; }
+        public Duration getSlowThreshold() { return slowThreshold; }
+        public void setSlowThreshold(Duration slowThreshold) { this.slowThreshold = slowThreshold; }
+        public String getTimezone() { return timezone; }
+        public void setTimezone(String timezone) { this.timezone = timezone; }
+        public Database getDatabase() { return database; }
+        public void setDatabase(Database database) { this.database = database; }
+    }
+
+    public static class Database {
+        /** false = the repository database is not monitored (no ping, no heartbeat alerts). Default true. */
+        private boolean enabled = true;
+        /** auto | url | none */
+        private String source = "auto";
+        private String url;
+        private String user;
+        private String password;
+
+        /** True unless monitoring is switched off with enabled=false or source=none. */
+        public boolean monitored() {
+            return enabled && !"none".equalsIgnoreCase(source);
+        }
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public String getSource() { return source; }
+        public void setSource(String source) { this.source = source; }
+        public String getUrl() { return url; }
+        public void setUrl(String url) { this.url = url; }
+        public String getUser() { return user; }
+        public void setUser(String user) { this.user = user; }
+        public String getPassword() { return password; }
+        public void setPassword(String password) { this.password = password; }
+    }
+
+    /** Tomcat that runs EBX: its log folder (catalina, localhost, access logs). */
+    public static class Tomcat {
+        private String logDir;
+        /** read localhost_access_log files for request rate and HTTP 5xx errors */
+        private boolean accessLog = true;
+
+        public String getLogDir() { return logDir; }
+        public void setLogDir(String logDir) { this.logDir = logDir; }
+        public boolean isAccessLog() { return accessLog; }
+        public void setAccessLog(boolean accessLog) { this.accessLog = accessLog; }
+    }
+
+    /** JMX connection to the Tomcat / EBX JVM: heap, GC, threads, CPU, Tomcat thread pool. */
+    public static class Jmx {
+        private boolean enabled;
+        /** true = attach to a JVM on this machine (like VisualVM's Local node), no JMX port needed */
+        private boolean local;
+        /** local mode: process id, or text found in the process name / ebx.home / catalina.base; blank = first JVM running EBX */
+        private String localMatch;
+        /** local mode: only the JVM whose Tomcat has an HTTP connector on this port (for example 8080) */
+        private Integer localHttpPort;
+        /** full JMX service URL; when blank it is built from host and port */
+        private String url;
+        private String host;
+        private Integer port;
+        private String user;
+        private String password;
+
+        public String serviceUrl() {
+            if (url != null && !url.isBlank()) {
+                return url.trim();
+            }
+            if (port == null) {
+                return null;
+            }
+            String h = host == null || host.isBlank() ? "localhost" : host.trim();
+            return "service:jmx:rmi:///jndi/rmi://" + h + ":" + port + "/jmxrmi";
+        }
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public boolean isLocal() { return local; }
+        public void setLocal(boolean local) { this.local = local; }
+        public Integer getLocalHttpPort() { return localHttpPort; }
+        public void setLocalHttpPort(Integer localHttpPort) { this.localHttpPort = localHttpPort; }
+        public String getLocalMatch() { return localMatch; }
+        public void setLocalMatch(String localMatch) { this.localMatch = localMatch; }
+        public String getUrl() { return url; }
+        public void setUrl(String url) { this.url = url; }
+        public String getHost() { return host; }
+        public void setHost(String host) { this.host = host; }
+        public Integer getPort() { return port; }
+        public void setPort(Integer port) { this.port = port; }
+        public String getUser() { return user; }
+        public void setUser(String user) { this.user = user; }
+        public String getPassword() { return password; }
+        public void setPassword(String password) { this.password = password; }
+    }
+
+    public static class Check {
+        /** comma list of instance ids, or * */
+        private String instances = "*";
+        private String dataspace;
+        private String dataset;
+        private String table;
+        private Duration freshness;
+        private Double volumeDeviation;
+        private Long maxRows;
+        private Long minRows;
+        /** optional business date field used for freshness instead of the technical update time */
+        private String dateField;
+
+        public boolean appliesTo(String instanceId) {
+            if (instances == null || instances.isBlank() || instances.trim().equals("*")) {
+                return true;
+            }
+            for (String s : instances.split(",")) {
+                if (s.trim().equalsIgnoreCase(instanceId)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public String subject() {
+            return dataspace + "/" + dataset + table;
+        }
+
+        public String getInstances() { return instances; }
+        public void setInstances(String instances) { this.instances = instances; }
+        public String getDataspace() { return dataspace; }
+        public void setDataspace(String dataspace) { this.dataspace = dataspace; }
+        public String getDataset() { return dataset; }
+        public void setDataset(String dataset) { this.dataset = dataset; }
+        public String getTable() { return table; }
+        public void setTable(String table) { this.table = table; }
+        public Duration getFreshness() { return freshness; }
+        public void setFreshness(Duration freshness) { this.freshness = freshness; }
+        public Double getVolumeDeviation() { return volumeDeviation; }
+        public void setVolumeDeviation(Double volumeDeviation) { this.volumeDeviation = volumeDeviation; }
+        public Long getMaxRows() { return maxRows; }
+        public void setMaxRows(Long maxRows) { this.maxRows = maxRows; }
+        public Long getMinRows() { return minRows; }
+        public void setMinRows(Long minRows) { this.minRows = minRows; }
+        public String getDateField() { return dateField; }
+        public void setDateField(String dateField) { this.dateField = dateField; }
+    }
+
+    public static class EnvironmentPolicy {
+        private Channels alerts = new Channels();
+
+        public Channels getAlerts() { return alerts; }
+        public void setAlerts(Channels alerts) { this.alerts = alerts; }
+    }
+
+    public static class Channels {
+        /** comma list: email, webhook, none */
+        private String critical = "email";
+        private String warning = "email";
+
+        public String getCritical() { return critical; }
+        public void setCritical(String critical) { this.critical = critical; }
+        public String getWarning() { return warning; }
+        public void setWarning(String warning) { this.warning = warning; }
+        /** recipients for this environment; blank = obs.alerts.critical.email / warning.email */
+        private String criticalEmail;
+        private String warningEmail;
+
+        public String getCriticalEmail() { return criticalEmail; }
+        public void setCriticalEmail(String criticalEmail) { this.criticalEmail = criticalEmail; }
+        public String getWarningEmail() { return warningEmail; }
+        public void setWarningEmail(String warningEmail) { this.warningEmail = warningEmail; }
+    }
+
+    public static class Alerts {
+        private Recipients critical = new Recipients();
+        private Recipients warning = new Recipients();
+        private Webhook webhook = new Webhook();
+        private Duration renotify = Duration.ofMinutes(30);
+        private boolean sendResolved = true;
+        private Duration logQuietPeriod = Duration.ofMinutes(15);
+
+        public Recipients getCritical() { return critical; }
+        public void setCritical(Recipients critical) { this.critical = critical; }
+        public Recipients getWarning() { return warning; }
+        public void setWarning(Recipients warning) { this.warning = warning; }
+        public Webhook getWebhook() { return webhook; }
+        public void setWebhook(Webhook webhook) { this.webhook = webhook; }
+        public Duration getRenotify() { return renotify; }
+        public void setRenotify(Duration renotify) { this.renotify = renotify; }
+        public boolean isSendResolved() { return sendResolved; }
+        public void setSendResolved(boolean sendResolved) { this.sendResolved = sendResolved; }
+        public Duration getLogQuietPeriod() { return logQuietPeriod; }
+        public void setLogQuietPeriod(Duration logQuietPeriod) { this.logQuietPeriod = logQuietPeriod; }
+    }
+
+    public static class Recipients {
+        private String email;
+        private Duration digest;
+
+        public String getEmail() { return email; }
+        public void setEmail(String email) { this.email = email; }
+        public Duration getDigest() { return digest; }
+        public void setDigest(Duration digest) { this.digest = digest; }
+    }
+
+    public static class Webhook {
+        private String url;
+        /** text (Slack and most chat tools) | teams (MessageCard) */
+        private String format = "text";
+
+        public String getUrl() { return url; }
+        public void setUrl(String url) { this.url = url; }
+        public String getFormat() { return format; }
+        public void setFormat(String format) { this.format = format; }
+    }
+
+    public static class Mail {
+        private String host;
+        private int port = 587;
+        private String from;
+        private String user;
+        private String password;
+        private boolean starttls = true;
+
+        public String getHost() { return host; }
+        public void setHost(String host) { this.host = host; }
+        public int getPort() { return port; }
+        public void setPort(int port) { this.port = port; }
+        public String getFrom() { return from; }
+        public void setFrom(String from) { this.from = from; }
+        public String getUser() { return user; }
+        public void setUser(String user) { this.user = user; }
+        public String getPassword() { return password; }
+        public void setPassword(String password) { this.password = password; }
+        public boolean isStarttls() { return starttls; }
+        public void setStarttls(boolean starttls) { this.starttls = starttls; }
+    }
+
+    public static class IgnoreRule {
+        /** instance id, environment name, comma list, or * */
+        private String scope = "*";
+        private Match match = new Match();
+        /** log file name (kernel.log), log category (log.kernel), alert:<rule>, or blank for any */
+        private String source;
+        /** ignore | downgrade | count-only */
+        private String action = "ignore";
+        private String owner;
+        private String reason;
+        /** ISO date yyyy-MM-dd; required */
+        private String expires;
+
+        public String getScope() { return scope; }
+        public void setScope(String scope) { this.scope = scope; }
+        public Match getMatch() { return match; }
+        public void setMatch(Match match) { this.match = match; }
+        public String getSource() { return source; }
+        public void setSource(String source) { this.source = source; }
+        public String getAction() { return action; }
+        public void setAction(String action) { this.action = action; }
+        public String getOwner() { return owner; }
+        public void setOwner(String owner) { this.owner = owner; }
+        public String getReason() { return reason; }
+        public void setReason(String reason) { this.reason = reason; }
+        public String getExpires() { return expires; }
+        public void setExpires(String expires) { this.expires = expires; }
+    }
+
+    public static class Match {
+        private String text;
+        /** contains | exact | regex */
+        private String type = "contains";
+
+        public String getText() { return text; }
+        public void setText(String text) { this.text = text; }
+        public String getType() { return type; }
+        public void setType(String type) { this.type = type; }
+    }
+
+    public static class IgnorePolicy {
+        private int maxDays = 180;
+        private int minTextLength = 8;
+
+        public int getMaxDays() { return maxDays; }
+        public void setMaxDays(int maxDays) { this.maxDays = maxDays; }
+        public int getMinTextLength() { return minTextLength; }
+        public void setMinTextLength(int minTextLength) { this.minTextLength = minTextLength; }
+    }
+
+    public static class Ai {
+        private Mcp mcp = new Mcp();
+        private Llm llm = new Llm();
+        private Summary summary = new Summary();
+
+        public Mcp getMcp() { return mcp; }
+        public void setMcp(Mcp mcp) { this.mcp = mcp; }
+        public Llm getLlm() { return llm; }
+        public void setLlm(Llm llm) { this.llm = llm; }
+        public Summary getSummary() { return summary; }
+        public void setSummary(Summary summary) { this.summary = summary; }
+    }
+
+    public static class Mcp {
+        private boolean enabled = true;
+        private String path = "/mcp";
+        private List<McpToken> tokens = new ArrayList<>();
+        private boolean writeTools = false;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public String getPath() { return path; }
+        public void setPath(String path) { this.path = path; }
+        public List<McpToken> getTokens() { return tokens; }
+        public void setTokens(List<McpToken> tokens) { this.tokens = tokens; }
+        public boolean isWriteTools() { return writeTools; }
+        public void setWriteTools(boolean writeTools) { this.writeTools = writeTools; }
+    }
+
+    public static class McpToken {
+        private String client;
+        private String token;
+
+        public String getClient() { return client; }
+        public void setClient(String client) { this.client = client; }
+        public String getToken() { return token; }
+        public void setToken(String token) { this.token = token; }
+    }
+
+    public static class Llm {
+        /** anthropic | openai | azure-openai | openai-compatible (enterprise gateway) | ollama | none */
+        private String provider = "none";
+        private String model;
+        private String apiKey;
+        private String endpoint;
+        private int maxTokens = 600;
+        /** Azure OpenAI api-version */
+        private String apiVersion = "2024-10-21";
+        /** extra HTTP headers sent to the provider or gateway (values may be env:, vault:, file: references) */
+        private Map<String, String> headers = new LinkedHashMap<>();
+        /** outbound HTTP proxy host:port for the AI calls */
+        private String proxy;
+        private Duration timeout = Duration.ofSeconds(60);
+        /** false = never send log or alert text to the provider (summaries use the built-in text) */
+        private boolean allowLogText = true;
+
+        public String getApiVersion() { return apiVersion; }
+        public void setApiVersion(String apiVersion) { this.apiVersion = apiVersion; }
+        public Map<String, String> getHeaders() { return headers; }
+        public void setHeaders(Map<String, String> headers) { this.headers = headers; }
+        public String getProxy() { return proxy; }
+        public void setProxy(String proxy) { this.proxy = proxy; }
+        public Duration getTimeout() { return timeout; }
+        public void setTimeout(Duration timeout) { this.timeout = timeout; }
+        public boolean isAllowLogText() { return allowLogText; }
+        public void setAllowLogText(boolean allowLogText) { this.allowLogText = allowLogText; }
+
+        public String getProvider() { return provider; }
+        public void setProvider(String provider) { this.provider = provider; }
+        public String getModel() { return model; }
+        public void setModel(String model) { this.model = model; }
+        public String getApiKey() { return apiKey; }
+        public void setApiKey(String apiKey) { this.apiKey = apiKey; }
+        public String getEndpoint() { return endpoint; }
+        public void setEndpoint(String endpoint) { this.endpoint = endpoint; }
+        public int getMaxTokens() { return maxTokens; }
+        public void setMaxTokens(int maxTokens) { this.maxTokens = maxTokens; }
+    }
+
+    public static class Summary {
+        private boolean enabled = true;
+        private long dailyTokenBudget = 200000;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public long getDailyTokenBudget() { return dailyTokenBudget; }
+        public void setDailyTokenBudget(long dailyTokenBudget) { this.dailyTokenBudget = dailyTokenBudget; }
+    }
+
+    public static class Metrics {
+        private Toggle prometheus = new Toggle(true);
+        private Otlp otlp = new Otlp();
+
+        public Toggle getPrometheus() { return prometheus; }
+        public void setPrometheus(Toggle prometheus) { this.prometheus = prometheus; }
+        public Otlp getOtlp() { return otlp; }
+        public void setOtlp(Otlp otlp) { this.otlp = otlp; }
+    }
+
+    public static class Toggle {
+        private boolean enabled;
+
+        public Toggle() { }
+        public Toggle(boolean enabled) { this.enabled = enabled; }
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+    }
+
+    public static class Otlp {
+        private boolean enabled;
+        private String endpoint;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public String getEndpoint() { return endpoint; }
+        public void setEndpoint(String endpoint) { this.endpoint = endpoint; }
+    }
+
+    public static class Theme {
+        /** ebx (captured EBX look) | custom */
+        private String source = "ebx";
+        private String perspective = "advanced";
+        private String mainColor;
+        private String headerColor;
+        private String buttonColor;
+
+        public String getSource() { return source; }
+        public void setSource(String source) { this.source = source; }
+        public String getPerspective() { return perspective; }
+        public void setPerspective(String perspective) { this.perspective = perspective; }
+        public String getMainColor() { return mainColor; }
+        public void setMainColor(String mainColor) { this.mainColor = mainColor; }
+        public String getHeaderColor() { return headerColor; }
+        public void setHeaderColor(String headerColor) { this.headerColor = headerColor; }
+        public String getButtonColor() { return buttonColor; }
+        public void setButtonColor(String buttonColor) { this.buttonColor = buttonColor; }
+    }
+
+    public static class Security {
+        private Account admin = new Account("admin");
+        private Account viewer = new Account("viewer");
+
+        public Account getAdmin() { return admin; }
+        public void setAdmin(Account admin) { this.admin = admin; }
+        public Account getViewer() { return viewer; }
+        public void setViewer(Account viewer) { this.viewer = viewer; }
+    }
+
+    public static class Account {
+        private String user;
+        private String password;
+
+        public Account() { }
+        public Account(String user) { this.user = user; }
+        public String getUser() { return user; }
+        public void setUser(String user) { this.user = user; }
+        public String getPassword() { return password; }
+        public void setPassword(String password) { this.password = password; }
+    }
+
+    public static class Store {
+        private Duration retention = Duration.ofDays(30);
+        /** raw samples are kept this long, then rolled up to one-minute averages */
+        private Duration rawRetention = Duration.ofHours(48);
+        /** DuckDB memory ceiling, e.g. 512MB or 2GB */
+        private String memoryLimit = "512MB";
+        /** buffered rows written in one batch at most every flush interval */
+        private Duration flushInterval = Duration.ofSeconds(1);
+        /** rows held in memory while waiting for the writer; beyond this the oldest samples are dropped */
+        private int maxBuffered = 200_000;
+
+        public Duration getRetention() { return retention; }
+        public void setRetention(Duration retention) { this.retention = retention; }
+        public Duration getRawRetention() { return rawRetention; }
+        public void setRawRetention(Duration v) { this.rawRetention = v; }
+        public String getMemoryLimit() { return memoryLimit; }
+        public void setMemoryLimit(String v) { this.memoryLimit = v; }
+        public Duration getFlushInterval() { return flushInterval; }
+        public void setFlushInterval(Duration v) { this.flushInterval = v; }
+        public int getMaxBuffered() { return maxBuffered; }
+        public void setMaxBuffered(int v) { this.maxBuffered = v; }
+    }
+
+    /** Folders under obs.home, in one place so every part of the service agrees. */
+    public java.nio.file.Path homeDir() {
+        return java.nio.file.Path.of(home == null || home.isBlank() ? "./observability-data" : home).toAbsolutePath().normalize();
+    }
+
+    public java.nio.file.Path dataDir() {
+        return homeDir().resolve("data");
+    }
+
+    public java.nio.file.Path logsDir() {
+        return homeDir().resolve("logs");
+    }
+
+    public java.nio.file.Path secretsDir() {
+        return homeDir().resolve("secrets");
+    }
+
+    public static class Server {
+        private int port = 8090;
+        /** network address to listen on; blank = all addresses */
+        private String address;
+        private Http http = new Http();
+        private Https https = new Https();
+
+        public int getPort() { return port; }
+        public void setPort(int port) { this.port = port; }
+        public String getAddress() { return address; }
+        public void setAddress(String address) { this.address = address; }
+        public Http getHttp() { return http; }
+        public void setHttp(Http http) { this.http = http; }
+        public Https getHttps() { return https; }
+        public void setHttps(Https https) { this.https = https; }
+    }
+
+    public static class Http {
+        /** false = HTTPS only (the report then listens on obs.server.https.port alone) */
+        private boolean enabled = true;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+    }
+
+    public static class Https {
+        private boolean enabled;
+        private int port = 8443;
+        private String keyStore;
+        private String keyStorePassword;
+        private String keyStoreType = "PKCS12";
+        private String keyAlias;
+        /** send browsers that use HTTP to the HTTPS address */
+        private boolean redirectHttp;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public int getPort() { return port; }
+        public void setPort(int port) { this.port = port; }
+        public String getKeyStore() { return keyStore; }
+        public void setKeyStore(String keyStore) { this.keyStore = keyStore; }
+        public String getKeyStorePassword() { return keyStorePassword; }
+        public void setKeyStorePassword(String v) { this.keyStorePassword = v; }
+        public String getKeyStoreType() { return keyStoreType; }
+        public void setKeyStoreType(String v) { this.keyStoreType = v; }
+        public String getKeyAlias() { return keyAlias; }
+        public void setKeyAlias(String keyAlias) { this.keyAlias = keyAlias; }
+        public boolean isRedirectHttp() { return redirectHttp; }
+        public void setRedirectHttp(boolean redirectHttp) { this.redirectHttp = redirectHttp; }
+    }
+
+    public static class Logging {
+        private String level = "INFO";
+        private int keepDays = 14;
+        private String maxFileSize = "20MB";
+        private String maxTotalSize = "1GB";
+
+        public String getLevel() { return level; }
+        public void setLevel(String level) { this.level = level; }
+        public int getKeepDays() { return keepDays; }
+        public void setKeepDays(int keepDays) { this.keepDays = keepDays; }
+        public String getMaxFileSize() { return maxFileSize; }
+        public void setMaxFileSize(String v) { this.maxFileSize = v; }
+        public String getMaxTotalSize() { return maxTotalSize; }
+        public void setMaxTotalSize(String v) { this.maxTotalSize = v; }
+    }
+
+    /**
+     * obs.secrets.mode=plain: passwords are used as written (testing).
+     * obs.secrets.mode=encrypted: passwords must be ENC(...) values (or env:/file:/vault: references);
+     * they are decrypted with the master key named by obs.secrets.master-key.
+     */
+    public static class Secrets {
+        private String mode = "plain";
+        private String masterKey = "env:OBS_MASTER_KEY";
+
+        public boolean encrypted() { return "encrypted".equalsIgnoreCase(mode); }
+        public String getMode() { return mode; }
+        public void setMode(String mode) { this.mode = mode; }
+        public String getMasterKey() { return masterKey; }
+        public void setMasterKey(String masterKey) { this.masterKey = masterKey; }
+    }
+
+    public static class Thresholds {
+        private Duration dbSlow = Duration.ofMillis(500);
+        private long heartbeatSlowMs = 1000;
+        private int logErrors = 5;
+        private int heapWarningPercent = 85;
+        private int heapCriticalPercent = 95;
+        private int gcTimePercent = 10;
+        private int tomcatThreadsPercent = 90;
+        private int http5xxPercent = 5;
+        private int httpMinRequests = 20;
+        /** a check that takes longer than this is reported (and slow EBX answers are flagged) */
+        private Duration slowCheck = Duration.ofSeconds(10);
+
+        public Duration getSlowCheck() { return slowCheck; }
+        public void setSlowCheck(Duration slowCheck) { this.slowCheck = slowCheck; }
+
+        public int getHeapWarningPercent() { return heapWarningPercent; }
+        public void setHeapWarningPercent(int v) { this.heapWarningPercent = v; }
+        public int getHeapCriticalPercent() { return heapCriticalPercent; }
+        public void setHeapCriticalPercent(int v) { this.heapCriticalPercent = v; }
+        public int getGcTimePercent() { return gcTimePercent; }
+        public void setGcTimePercent(int v) { this.gcTimePercent = v; }
+        public int getTomcatThreadsPercent() { return tomcatThreadsPercent; }
+        public void setTomcatThreadsPercent(int v) { this.tomcatThreadsPercent = v; }
+        public int getHttp5xxPercent() { return http5xxPercent; }
+        public void setHttp5xxPercent(int v) { this.http5xxPercent = v; }
+        public int getHttpMinRequests() { return httpMinRequests; }
+        public void setHttpMinRequests(int v) { this.httpMinRequests = v; }
+
+        public Duration getDbSlow() { return dbSlow; }
+        public void setDbSlow(Duration dbSlow) { this.dbSlow = dbSlow; }
+        public long getHeartbeatSlowMs() { return heartbeatSlowMs; }
+        public void setHeartbeatSlowMs(long heartbeatSlowMs) { this.heartbeatSlowMs = heartbeatSlowMs; }
+        public int getLogErrors() { return logErrors; }
+        public void setLogErrors(int logErrors) { this.logErrors = logErrors; }
+    }
+
+    // ------------------------------------------------------------------ Full edition
+    /** obs.full.* : read only when obs.edition=full. */
+    public static class Full {
+        private FullDatabase database = new FullDatabase();
+        private Archive archive = new Archive();
+        private Oncall oncall = new Oncall();
+        private FullJmx jmx = new FullJmx();
+
+        public FullJmx getJmx() { return jmx; }
+        public void setJmx(FullJmx jmx) { this.jmx = jmx; }
+        private Integrations integrations = new Integrations();
+
+        public FullDatabase getDatabase() { return database; }
+        public void setDatabase(FullDatabase database) { this.database = database; }
+        public Archive getArchive() { return archive; }
+        public void setArchive(Archive archive) { this.archive = archive; }
+        public Oncall getOncall() { return oncall; }
+        public void setOncall(Oncall oncall) { this.oncall = oncall; }
+        public Integrations getIntegrations() { return integrations; }
+        public void setIntegrations(Integrations integrations) { this.integrations = integrations; }
+    }
+
+    /** Deeper repository checks per database type (connections, long queries, blocked sessions, size). */
+    public static class FullDatabase {
+        private boolean enabled = true;
+        private Duration longQuery = Duration.ofMinutes(5);
+        private int connectionsPercent = 80;
+        private Duration interval = Duration.ofMinutes(5);
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public Duration getLongQuery() { return longQuery; }
+        public void setLongQuery(Duration longQuery) { this.longQuery = longQuery; }
+        public int getConnectionsPercent() { return connectionsPercent; }
+        public void setConnectionsPercent(int connectionsPercent) { this.connectionsPercent = connectionsPercent; }
+        public Duration getInterval() { return interval; }
+        public void setInterval(Duration interval) { this.interval = interval; }
+    }
+
+
+    /** Copy of metrics, events and alerts in a database of choice (EBX-supported databases). */
+    public static class Archive {
+        private boolean enabled;
+        private String url;
+        private String user;
+        private String password;
+        private String tablePrefix = "OBS_";
+        private Duration interval = Duration.ofMinutes(5);
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public String getUrl() { return url; }
+        public void setUrl(String url) { this.url = url; }
+        public String getUser() { return user; }
+        public void setUser(String user) { this.user = user; }
+        public String getPassword() { return password; }
+        public void setPassword(String password) { this.password = password; }
+        public String getTablePrefix() { return tablePrefix; }
+        public void setTablePrefix(String tablePrefix) { this.tablePrefix = tablePrefix; }
+        public Duration getInterval() { return interval; }
+        public void setInterval(Duration interval) { this.interval = interval; }
+    }
+
+    /** On-call tool for critical alerts. */
+    public static class Oncall {
+        /** none | pagerduty | opsgenie | servicenow */
+        private String provider = "none";
+        /** comma list of environments that page, or * */
+        private String environments = "prod";
+        private String pagerdutyRoutingKey;
+        private String opsgenieApiKey;
+        /** us | eu */
+        private String opsgenieRegion = "us";
+        private String servicenowUrl;
+        private String servicenowUser;
+        private String servicenowPassword;
+        private String servicenowAssignmentGroup;
+
+        public boolean pages(String environment) {
+            if (environments == null || environments.isBlank() || environments.trim().equals("*")) {
+                return true;
+            }
+            for (String e : environments.split(",")) {
+                if (e.trim().equalsIgnoreCase(environment)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public String getProvider() { return provider; }
+        public void setProvider(String provider) { this.provider = provider; }
+        public String getEnvironments() { return environments; }
+        public void setEnvironments(String environments) { this.environments = environments; }
+        public String getPagerdutyRoutingKey() { return pagerdutyRoutingKey; }
+        public void setPagerdutyRoutingKey(String v) { this.pagerdutyRoutingKey = v; }
+        public String getOpsgenieApiKey() { return opsgenieApiKey; }
+        public void setOpsgenieApiKey(String v) { this.opsgenieApiKey = v; }
+        public String getOpsgenieRegion() { return opsgenieRegion; }
+        public void setOpsgenieRegion(String v) { this.opsgenieRegion = v; }
+        public String getServicenowUrl() { return servicenowUrl; }
+        public void setServicenowUrl(String v) { this.servicenowUrl = v; }
+        public String getServicenowUser() { return servicenowUser; }
+        public void setServicenowUser(String v) { this.servicenowUser = v; }
+        public String getServicenowPassword() { return servicenowPassword; }
+        public void setServicenowPassword(String v) { this.servicenowPassword = v; }
+        public String getServicenowAssignmentGroup() { return servicenowAssignmentGroup; }
+        public void setServicenowAssignmentGroup(String v) { this.servicenowAssignmentGroup = v; }
+    }
+
+    /** Full edition: detailed JMX (memory pools, collectors, classes, Tomcat requests, sessions, connection pools). */
+    public static class FullJmx {
+        private boolean enabled = true;
+        private Duration interval = Duration.ofSeconds(30);
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public Duration getInterval() { return interval; }
+        public void setInterval(Duration interval) { this.interval = interval; }
+    }
+
+    /** Starts a standby EBX when the main one stays down (both editions). Never stops anything. */
+    public static class Failover {
+        private boolean enabled;
+        /** id of the main environment watched */
+        private String instance;
+        /** id of the standby environment (must also be listed in obs.instances) */
+        private String standby;
+        private int afterFailures = 5;
+        /** command that starts the standby EBX, for example a Tomcat startup script or a service start */
+        private String startCommand;
+        private String workingDir;
+        private Duration cooldown = Duration.ofMinutes(30);
+        /** only start the standby when the repository database answers */
+        private boolean requireDatabaseUp = true;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public String getInstance() { return instance; }
+        public void setInstance(String instance) { this.instance = instance; }
+        public String getStandby() { return standby; }
+        public void setStandby(String standby) { this.standby = standby; }
+        public int getAfterFailures() { return afterFailures; }
+        public void setAfterFailures(int afterFailures) { this.afterFailures = afterFailures; }
+        public String getStartCommand() { return startCommand; }
+        public void setStartCommand(String startCommand) { this.startCommand = startCommand; }
+        public String getWorkingDir() { return workingDir; }
+        public void setWorkingDir(String workingDir) { this.workingDir = workingDir; }
+        public Duration getCooldown() { return cooldown; }
+        public void setCooldown(Duration cooldown) { this.cooldown = cooldown; }
+        public boolean isRequireDatabaseUp() { return requireDatabaseUp; }
+        public void setRequireDatabaseUp(boolean requireDatabaseUp) { this.requireDatabaseUp = requireDatabaseUp; }
+    }
+
+    /** Companion mode: send alerts as events to tools the customer already has. */
+    public static class Integrations {
+        private String datadogApiKey;
+        private String datadogSite = "datadoghq.com";
+        private String splunkHecUrl;
+        private String splunkHecToken;
+
+        public String getDatadogApiKey() { return datadogApiKey; }
+        public void setDatadogApiKey(String v) { this.datadogApiKey = v; }
+        public String getDatadogSite() { return datadogSite; }
+        public void setDatadogSite(String v) { this.datadogSite = v; }
+        public String getSplunkHecUrl() { return splunkHecUrl; }
+        public void setSplunkHecUrl(String v) { this.splunkHecUrl = v; }
+        public String getSplunkHecToken() { return splunkHecToken; }
+        public void setSplunkHecToken(String v) { this.splunkHecToken = v; }
+    }
+
+    // ------------------------------------------------------------------
+    public Full getFull() { return full; }
+    public void setFull(Full full) { this.full = full; }
+    public String getEdition() { return edition; }
+    public void setEdition(String edition) { this.edition = edition; }
+    public String getHome() { return home; }
+    public void setHome(String home) { this.home = home; }
+    public Duration getInterval() { return interval; }
+    public Duration getDataInterval() { return dataInterval; }
+    public void setDataInterval(Duration dataInterval) { this.dataInterval = dataInterval; }
+    public Failover getFailover() { return failover; }
+    public void setFailover(Failover failover) { this.failover = failover; }
+    public void setInterval(Duration interval) { this.interval = interval; }
+    public List<Instance> getInstances() { return instances; }
+    public void setInstances(List<Instance> instances) { this.instances = instances; }
+    public List<Check> getChecks() { return checks; }
+    public void setChecks(List<Check> checks) { this.checks = checks; }
+    public Map<String, EnvironmentPolicy> getEnvironments() { return environments; }
+    public void setEnvironments(Map<String, EnvironmentPolicy> environments) { this.environments = environments; }
+    public Alerts getAlerts() { return alerts; }
+    public void setAlerts(Alerts alerts) { this.alerts = alerts; }
+    public Mail getMail() { return mail; }
+    public void setMail(Mail mail) { this.mail = mail; }
+    public List<IgnoreRule> getIgnore() { return ignore; }
+    public void setIgnore(List<IgnoreRule> ignore) { this.ignore = ignore; }
+    public IgnorePolicy getIgnorePolicy() { return ignorePolicy; }
+    public void setIgnorePolicy(IgnorePolicy ignorePolicy) { this.ignorePolicy = ignorePolicy; }
+    public Ai getAi() { return ai; }
+    public void setAi(Ai ai) { this.ai = ai; }
+    public Metrics getMetrics() { return metrics; }
+    public void setMetrics(Metrics metrics) { this.metrics = metrics; }
+    public Theme getTheme() { return theme; }
+    public void setTheme(Theme theme) { this.theme = theme; }
+    public Security getSecurity() { return security; }
+    public void setSecurity(Security security) { this.security = security; }
+    public Server getServer() { return server; }
+    public void setServer(Server server) { this.server = server; }
+    public Logging getLogging() { return logging; }
+    public void setLogging(Logging logging) { this.logging = logging; }
+    public Secrets getSecrets() { return secrets; }
+    public void setSecrets(Secrets secrets) { this.secrets = secrets; }
+    public int getWorkers() { return workers; }
+    public void setWorkers(int workers) { this.workers = workers; }
+    public Store getStore() { return store; }
+    public void setStore(Store store) { this.store = store; }
+    public Thresholds getThresholds() { return thresholds; }
+    public void setThresholds(Thresholds thresholds) { this.thresholds = thresholds; }
+}

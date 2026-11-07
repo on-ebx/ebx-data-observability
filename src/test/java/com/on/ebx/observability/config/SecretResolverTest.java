@@ -1,0 +1,82 @@
+package com.on.ebx.observability.config;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class SecretResolverTest {
+
+    @TempDir
+    Path dir;
+    private final SecretResolver r = new SecretResolver(new ObjectMapper());
+    private final ObsConfig.Secrets s = new ObsConfig.Secrets();
+    private String key;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        key = SecretCipher.generateKey();
+        Path kf = dir.resolve("master.key");
+        Files.writeString(kf, key + "\n");
+        s.setMasterKey("file:" + kf);
+        r.configure(s);
+    }
+
+    @Test
+    void plainModeUsesPlainTextAndStillReadsEncValues() {
+        assertThat(r.resolve("s3cret")).isEqualTo("s3cret");
+        assertThat(r.resolve(SecretCipher.encrypt("s3cret", key))).isEqualTo("s3cret");
+        assertThat(r.protect("typed")).isEqualTo("typed");
+    }
+
+    @Test
+    void encryptedModeRefusesPlainTextAndEncryptsWhatIsTyped() {
+        s.setMode("encrypted");
+        r.configure(s);
+        assertThat(r.resolve("s3cret")).isNull();
+        String saved = r.protect("typed");
+        assertThat(saved).startsWith("ENC(");
+        assertThat(r.resolve(saved)).isEqualTo("typed");
+        assertThat(r.protect("env:X")).isEqualTo("env:X");
+        assertThat(r.resolveLenient("https://hooks.example.com/x")).isEqualTo("https://hooks.example.com/x");
+    }
+
+    @Test
+    void aFileMayHoldAnEncValue() throws Exception {
+        Path f = dir.resolve("pw.txt");
+        Files.writeString(f, SecretCipher.encrypt("from-file", key) + "\n");
+        assertThat(r.resolve("file:" + f)).isEqualTo("from-file");
+    }
+
+    @Test
+    void withoutTheKeyEncValuesDoNotResolve() {
+        String enc = SecretCipher.encrypt("x", key);
+        s.setMasterKey("env:OBS_TEST_KEY_THAT_IS_NOT_SET");
+        r.configure(s);
+        assertThat(r.resolve(enc)).isNull();
+        assertThat(r.masterKey()).isNull();
+    }
+
+    @Test
+    void describeNeverShowsTheSecret() {
+        assertThat(SecretResolver.describe("s3cret")).isEqualTo("(plain text)");
+        assertThat(SecretResolver.describe(SecretCipher.encrypt("s3cret", key))).isEqualTo("(encrypted)");
+        assertThat(SecretResolver.describe("env:A")).isEqualTo("env:A");
+    }
+
+    @Test
+    void cachedResolutionIsFastUnderLoad() {
+        String enc = SecretCipher.encrypt("hot", key);
+        r.resolve(enc);
+        long t0 = System.nanoTime();
+        for (int i = 0; i < 200_000; i++) {
+            r.resolve(enc);
+        }
+        assertThat((System.nanoTime() - t0) / 1_000_000).isLessThan(5_000);
+    }
+}

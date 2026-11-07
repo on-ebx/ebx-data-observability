@@ -1,0 +1,112 @@
+package com.on.ebx.observability.ebx;
+
+import com.on.ebx.observability.config.ObsConfig;
+import com.on.ebx.observability.config.SecretResolver;
+import org.springframework.stereotype.Component;
+
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Base64;
+
+/**
+ * Small HTTP client for the EBX REST services. Read-only: it never
+ * changes anything in EBX and never creates tokens.
+ */
+@Component
+public class EbxClient {
+
+    public static final String HEALTH = "/ebx-dataservices/rest/health/v1/check";
+    public static final String DATA = "/ebx-dataservices/rest/data/v1/";
+    public static final String WORKFLOW_ITEMS = "/ebx-dataservices/rest/workflow/v1/workitems?pageSize=5";
+
+    public record Result(int status, String body, long millis, String error) {
+        public boolean ok() {
+            return error == null && status >= 200 && status < 300;
+        }
+
+        public boolean reachable() {
+            return error == null && status > 0;
+        }
+    }
+
+    /** A response above this size is not read: the monitor never holds large EBX pages in memory. */
+    static final int MAX_BODY = 8 * 1024 * 1024;
+
+    private final SecretResolver secrets;
+    private final HttpClient http = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5))
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .build();
+
+    public EbxClient(SecretResolver secrets) {
+        this.secrets = secrets;
+    }
+
+    public Result get(ObsConfig.Instance in, String pathAndQuery, boolean authenticated) {
+        return authenticated ? get(in, pathAndQuery, in.getUser(), in.getPassword()) : get(in, pathAndQuery, null, null);
+    }
+
+    /** GET with explicit credentials (user + password reference); no user = no login. */
+    public Result get(ObsConfig.Instance in, String pathAndQuery, String user, String passwordRef) {
+        long t0 = System.nanoTime();
+        try {
+            HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base(in) + pathAndQuery))
+                    .timeout(in.getTimeout() != null ? in.getTimeout() : Duration.ofSeconds(10))
+                    .header("Accept", "application/json")
+                    .header("User-Agent", "ebx-data-observability")
+                    .GET();
+            if (user != null && !user.isBlank()) {
+                String pwd = secrets.resolve(passwordRef);
+                String token = Base64.getEncoder().encodeToString(
+                        (user + ":" + (pwd == null ? "" : pwd)).getBytes(StandardCharsets.UTF_8));
+                b.header("Authorization", "Basic " + token);
+            }
+            HttpResponse<java.io.InputStream> rsp = http.send(b.build(), HttpResponse.BodyHandlers.ofInputStream());
+            String body;
+            try (java.io.InputStream in2 = rsp.body()) {
+                byte[] bytes = in2.readNBytes(MAX_BODY + 1);
+                if (bytes.length > MAX_BODY) {
+                    return new Result(rsp.statusCode(), null, elapsed(t0), "Response larger than " + (MAX_BODY / 1024 / 1024) + " MB; not read");
+                }
+                body = new String(bytes, StandardCharsets.UTF_8);
+            }
+            return new Result(rsp.statusCode(), body, elapsed(t0), null);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return new Result(0, null, elapsed(t0), "interrupted");
+        } catch (Exception e) {
+            String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+            return new Result(0, null, elapsed(t0), e.getClass().getSimpleName() + ": " + msg);
+        }
+    }
+
+    /** Path of a table in the data REST API: B{dataspace}/{dataset}/root/Table */
+    public static String tablePath(String dataspace, String dataset, String table) {
+        String t = table.startsWith("/") ? table.substring(1) : table;
+        StringBuilder sb = new StringBuilder(DATA).append('B').append(enc(dataspace)).append('/').append(enc(dataset));
+        for (String part : t.split("/")) {
+            if (!part.isEmpty()) {
+                sb.append('/').append(enc(part));
+            }
+        }
+        return sb.toString();
+    }
+
+    public static String enc(String s) {
+        return URLEncoder.encode(s, StandardCharsets.UTF_8).replace("+", "%20");
+    }
+
+    private static String base(ObsConfig.Instance in) {
+        String u = in.getBaseUrl();
+        return u.endsWith("/") ? u.substring(0, u.length() - 1) : u;
+    }
+
+    private static long elapsed(long t0) {
+        return (System.nanoTime() - t0) / 1_000_000;
+    }
+}

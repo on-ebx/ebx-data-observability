@@ -1,0 +1,210 @@
+/* First-run setup: four steps, then the settings file is written by the service. */
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var st = { status: null, envs: [], found: [] };
+
+  function esc(v) { return v === null || v === undefined ? '' : String(v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function ic(n) { return '<svg class="i sm"><use href="#i-' + n + '"/></svg>'; }
+  function toast(m, err) { var t = $('toast'); t.textContent = m; t.className = 'toast' + (err ? ' err' : ''); clearTimeout(toast.h); toast.h = setTimeout(function () { t.className = 'toast hidden'; }, err ? 7000 : 3500); }
+  function api(method, url, body) {
+    var o = { method: method, credentials: 'same-origin', headers: { 'Accept': 'application/json', 'X-Obs-Setup': '1' } };
+    if (body !== undefined) { o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(body); }
+    return fetch(url, o).then(function (r) {
+      return r.text().then(function (t) { var d = null; try { d = t ? JSON.parse(t) : null; } catch (e) { d = { error: t }; } if (!r.ok) throw new Error((d && d.error) || 'HTTP ' + r.status); return d; });
+    });
+  }
+
+  function step(n) {
+    document.querySelectorAll('.sstep').forEach(function (s) { s.classList.toggle('hidden', Number(s.dataset.step) !== n); });
+    document.querySelectorAll('#steps li').forEach(function (l) { var k = Number(l.dataset.s); l.className = k === n ? 'on' : k < n ? 'done' : ''; });
+    window.scrollTo(0, 0);
+  }
+  document.querySelectorAll('[data-back]').forEach(function (b) { b.onclick = function () { step(Number(b.dataset.back)); }; });
+  document.querySelectorAll('input[name="sEd"]').forEach(function (r) {
+    r.onchange = function () { document.querySelectorAll('.modes .mode').forEach(function (m) { m.classList.toggle('on', m.querySelector('input').checked); }); };
+  });
+
+  // ---------------------------------------------------------------- start
+  api('GET', 'api/v1/setup/status').then(function (s) {
+    st.status = s;
+    if (!s.allowed) {
+      $('blocked').classList.remove('hidden');
+      $('blocked').innerHTML = s.needed
+        ? '<h2>' + ic('warn') + 'Open the setup on the server</h2><p>For safety, the first setup only works in a browser on the machine where the service runs: open <code>http://localhost:' + esc(location.port || '80') + '/</code> there.</p>'
+        : '<h2>Already set up</h2><p><a href="/">Open the report</a>. To add environments, sign in to the report as admin first, then come back here.</p>';
+      document.querySelectorAll('.sstep').forEach(function (x) { x.classList.add('hidden'); });
+      $('steps').classList.add('hidden');
+      return;
+    }
+    if (s.adminConfigured) {
+      $('adminBox0').classList.add('hidden');
+      $('adminBox').classList.add('hidden');
+      $('adminBox2').classList.add('hidden');
+    }
+    step(1);
+  }).catch(function (e) { toast(e.message, true); });
+
+  $('go2').onclick = function () {
+    var p = $('sAdmin').value;
+    if (!st.status.adminConfigured) {
+      if (!$('sAdminUser').value.trim()) { toast('Choose an admin user name, for example admin', true); return; }
+      if (!p) { toast('Choose an admin password', true); return; }
+      if (p !== $('sAdmin2').value) { toast('The two passwords differ', true); return; }
+    }
+    step(2);
+    if (!st.found.length && !st.envs.length) discover();
+  };
+
+  // ---------------------------------------------------------------- step 2: find and test EBX
+  function discover() {
+    $('findMsg').textContent = 'Looking for EBX running on this machine...';
+    $('found').innerHTML = '<div class="spin"></div>';
+    api('GET', 'api/v1/setup/discover').then(function (list) {
+      st.found = list;
+      if (!list.length) {
+        $('findMsg').innerHTML = 'No running EBX was found on this machine' + (st.status.canDiscover ? '' : ' (the service runs on a Java without the attach module)') + '. Add yours by hand: you only need its address, an EBX user and its password.';
+        $('found').innerHTML = '';
+        if (!st.envs.length) addEnv({});
+        return;
+      }
+      $('findMsg').textContent = 'Found ' + list.length + ' EBX on this machine. Pick the ones to watch, then type the EBX user and password for each.';
+      renderFound();
+    }).catch(function (e) { $('found').innerHTML = ''; $('findMsg').textContent = 'Could not look for EBX (' + e.message + '). Add yours by hand.'; if (!st.envs.length) addEnv({}); });
+  }
+  function renderFound() {
+    $('found').innerHTML = st.found.map(function (f, i) {
+      var used = st.envs.some(function (e) { return e.baseUrl === f.baseUrl; });
+      return '<div class="fcard' + (used ? ' used' : '') + '"><div class="fi">' + ic('server') + '</div><div><b>' + esc(f.baseUrl || 'EBX (port unknown)') + '</b><div class="hint">' + esc(f.folder || '') + (f.javaVersion ? ' · Java ' + esc(f.javaVersion) : '') + '</div></div>' +
+        '<div class="auto">' + (used ? '<span class="chip OK">added</span>' : '<button class="small" data-use="' + i + '">' + ic('plus') + 'Watch this</button>') + '</div></div>';
+    }).join('');
+    document.querySelectorAll('[data-use]').forEach(function (b) {
+      b.onclick = function () {
+        var f = st.found[Number(b.dataset.use)];
+        addEnv({ id: f.id, environment: f.environment, baseUrl: f.baseUrl, user: 'admin', logDir: f.logDir, ebxProperties: f.ebxProperties,
+          tomcatLogDir: f.tomcatLogDir, jmxEnabled: true, jmxLocal: true, jmxLocalMatch: f.jmxLocalMatch, jmxLocalHttpPort: f.httpPort,
+          databaseEnabled: !f.databaseEmbedded, embedded: f.databaseEmbedded });
+        renderFound();
+      };
+    });
+  }
+  $('refind').onclick = discover;
+  $('addEnv').onclick = function () { addEnv({}); };
+
+  function addEnv(e) {
+    readEnvs(); // keep what was already typed in the other cards
+    e.key = 'e' + Math.random().toString(36).slice(2, 8);
+    if (!e.id) e.id = st.envs.length ? 'ebx-' + (st.envs.length + 1) : 'ebx';
+    if (!e.environment) e.environment = 'dev';
+    if (!e.user) e.user = 'admin';
+    st.envs.push(e);
+    renderEnvs();
+    var last = document.querySelector('#envList .ecard:last-child [data-f="password"]');
+    if (last) last.focus();
+  }
+  function readEnvs() {
+    document.querySelectorAll('#envList .ecard').forEach(function (card) {
+      var e = st.envs.filter(function (x) { return x.key === card.dataset.key; })[0];
+      card.querySelectorAll('[data-f]').forEach(function (inp) { e[inp.dataset.f] = inp.type === 'checkbox' ? inp.checked : inp.value.trim(); });
+    });
+  }
+  function renderEnvs() {
+    $('envList').innerHTML = st.envs.map(function (e) {
+      var f = function (name, label, val, extra) { return '<div class="field"><label>' + label + '</label><input data-f="' + name + '" value="' + esc(val || '') + '"' + (extra || '') + '></div>'; };
+      return '<div class="ecard" data-key="' + e.key + '"><div class="ehead"><b>' + ic('server') + esc(e.baseUrl || 'New EBX') + '</b><span style="flex:1"></span>' +
+        '<button class="secondary small" data-test="' + e.key + '">' + ic('zap') + 'Test</button> <button class="danger small" data-rm="' + e.key + '">' + ic('trash') + '</button></div>' +
+        '<div class="grid3">' +
+        f('id', 'Name (shown in alerts)', e.id, ' placeholder="prod"') +
+        '<div class="field"><label>Type</label><input data-f="environment" list="envTypes" value="' + esc(e.environment) + '"></div>' +
+        f('baseUrl', 'EBX address', e.baseUrl, ' placeholder="http://localhost:8080"') +
+        f('user', 'EBX user', e.user, '') +
+        f('password', 'EBX password', e.password, ' type="password" autocomplete="new-password"') +
+        '<div class="field"><label class="plain"><input type="checkbox" data-f="databaseEnabled"' + (e.databaseEnabled === false ? '' : ' checked') + '> Check its database</label>' +
+        (e.embedded ? '<div class="hint">Off: EBX keeps its embedded H2 file locked.</div>' : '') + '</div>' +
+        '</div><details><summary>Folders and memory monitoring' + (e.logDir || e.jmxLocalMatch ? ' <span class="muted">(filled in for you)</span>' : '') + '</summary><div class="grid3" style="margin-top:8px">' +
+        f('logDir', 'EBX log folder', e.logDir, ' placeholder=".../ebxLog"') +
+        f('ebxProperties', 'ebx.properties file', e.ebxProperties, '') +
+        f('tomcatLogDir', 'Tomcat log folder', e.tomcatLogDir, '') +
+        '<div class="field"><label class="plain"><input type="checkbox" data-f="jmxEnabled"' + (e.jmxEnabled ? ' checked' : '') + '> Memory and threads (JMX, this machine)</label></div>' +
+        f('jmxLocalMatch', 'Its project folder', e.jmxLocalMatch, '') +
+        f('jmxLocalHttpPort', 'Its HTTP port', e.jmxLocalHttpPort, ' inputmode="numeric"') +
+        '</div></details><div class="tres" id="t-' + e.key + '"></div></div>';
+    }).join('') + '<datalist id="envTypes"><option>dev</option><option>test</option><option>stage</option><option>uat</option><option>prod</option></datalist>';
+    document.querySelectorAll('[data-rm]').forEach(function (b) {
+      b.onclick = function () { readEnvs(); st.envs = st.envs.filter(function (x) { return x.key !== b.dataset.rm; }); renderEnvs(); renderFound(); };
+    });
+    document.querySelectorAll('[data-test]').forEach(function (b) {
+      b.onclick = function () { readEnvs(); test(st.envs.filter(function (x) { return x.key === b.dataset.test; })[0]); };
+    });
+  }
+  function form(e) {
+    return { id: e.id, environment: e.environment, baseUrl: e.baseUrl, user: e.user, password: e.password, logDir: e.logDir || null,
+      ebxProperties: e.ebxProperties || null, tomcatLogDir: e.tomcatLogDir || null, databaseEnabled: e.databaseEnabled !== false,
+      jmxEnabled: !!e.jmxEnabled, jmxLocal: !!e.jmxEnabled, jmxLocalMatch: e.jmxLocalMatch || null,
+      jmxLocalHttpPort: e.jmxLocalHttpPort ? Number(e.jmxLocalHttpPort) : null };
+  }
+  function test(e) {
+    var box = $('t-' + e.key);
+    box.innerHTML = '<span class="muted">Testing ' + esc(e.baseUrl) + '...</span>';
+    return api('POST', 'api/v1/setup/test', form(e)).then(function (r) {
+      var row = function (name, v, ok, extra) {
+        var good = v && ok(v);
+        return '<div class="trow ' + (v ? (good ? 'ok' : 'bad') : 'skip') + '">' + ic(v ? (good ? 'check' : 'warn') : 'chev') + '<span>' + name + '</span><span class="muted">' + esc(extra || (v && (v.error || v.status)) || 'skipped') + '</span></div>';
+      };
+      var up = r.health && r.health.status === 'UP';
+      e.tested = up;
+      box.innerHTML = row('EBX answers', r.health, function (v) { return v.status === 'UP'; }, up ? r.health.latencyMs + ' ms' : null) +
+        row('Sign-in with this user', r.workflow, function (v) { return v.status === 'OK' || v.status === 'UNAVAILABLE'; }) +
+        row('Database', r.database, function (v) { return v.status === 'UP' || v.status === 'OFF'; }, r.database && r.database.status === 'UP' ? r.database.product : null) +
+        row('Memory (JMX)', r.jmx, function (v) { return v.status === 'OK'; }, r.jmx && r.jmx.status === 'OK' ? Math.round(r.jmx.heapPercent) + ' % heap used' : null) +
+        '<div class="trow skip">' + ic('chev') + '<span>Log folders</span><span class="muted">' + esc(r.logs) + ' · Tomcat: ' + esc(r.tomcatLogs) + '</span></div>';
+      return up;
+    }).catch(function (err) { box.innerHTML = '<span class="pathbad">' + esc(err.message) + '</span>'; return false; });
+  }
+
+  $('go3').onclick = function () {
+    readEnvs();
+    if (!st.envs.length) { toast('Add at least one EBX', true); return; }
+    var bad = st.envs.filter(function (e) { return !e.baseUrl || !/^https?:\/\//i.test(e.baseUrl); })[0];
+    if (bad) { toast('Give each EBX its address, starting with http:// or https://', true); return; }
+    var untested = st.envs.filter(function (e) { return e.tested === undefined; });
+    Promise.all(untested.map(test)).then(function () {
+      var down = st.envs.filter(function (e) { return e.tested === false; });
+      if (down.length && !confirm(down.map(function (e) { return e.id; }).join(', ') + ' did not answer. Continue anyway? (It is watched from now on and shows as down until it answers.)')) return;
+      step(3);
+    });
+  };
+
+  // ---------------------------------------------------------------- steps 3 and 4
+  $('go4').onclick = function () {
+    var ed = document.querySelector('input[name="sEd"]:checked').value;
+    var line = function (k, v) { return '<span class="ic">' + ic('check') + '</span><span class="k">' + k + '</span><span class="v">' + v + '</span>'; };
+    $('summary').innerHTML = line('Watching', ed === 'full' ? 'EBX health and business data' : 'EBX health') +
+      st.envs.map(function (e) { return line(esc(e.id) + ' <span class="muted">(' + esc(e.environment) + ')</span>', esc(e.baseUrl)); }).join('') +
+      line('Serious problems', $('sCrit').value ? esc($('sCrit').value) : '<span class="muted">on screen only</span>') +
+      line('Warnings', $('sWarn').value ? esc($('sWarn').value) : '<span class="muted">on screen only</span>') +
+      ($('sCrit').value || $('sWarn').value ? line('Mail server', $('sHost').value ? esc($('sHost').value) : '<span class="pathbad">not set yet: email waits until it is</span>') : '') +
+      line('Sign in', st.status.adminConfigured ? 'unchanged' : esc($('sAdminUser').value.trim()) + ' + your password' + ($('sViewer').value ? '; viewer (read-only)' : ''));
+    step(4);
+  };
+  $('finish').onclick = function () {
+    $('finish').disabled = true;
+    var body = {
+      adminPassword: st.status.adminConfigured ? null : $('sAdmin').value,
+      viewerPassword: $('sViewer').value || null,
+      edition: document.querySelector('input[name="sEd"]:checked').value,
+      environments: st.envs.map(form),
+      criticalEmail: $('sCrit').value || null, warningEmail: $('sWarn').value || null,
+      mailHost: $('sHost').value || null, mailPort: $('sPort').value ? Number($('sPort').value) : null,
+      mailFrom: $('sFrom').value || null, mailUser: $('sMUser').value || null, mailPassword: $('sMPwd').value || null,
+      encrypt: $('sEnc').checked,
+      adminUser: st.status.adminConfigured ? null : $('sAdminUser').value.trim()
+    };
+    api('POST', 'api/v1/setup/complete', body).then(function (r) {
+      $('doneFile').textContent = r.saved;
+      $('doneUser').textContent = r.admin || 'admin';
+      step(5);
+      document.querySelectorAll('#steps li').forEach(function (l) { l.className = 'done'; });
+    }).catch(function (e) { toast(e.message, true); $('finish').disabled = false; });
+  };
+})();

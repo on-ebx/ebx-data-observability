@@ -3,26 +3,35 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>EBX Data Observability</title>
+  <title>EBX Observability</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
   <div class="top">
-    <div class="logo">O</div>
-    <div class="title">EBX Data Observability</div>
+    <img class="brand" src="images/on-ebx-logo.svg" alt="ON EBX">
+    <span class="divider"></span>
+    <div class="title" id="appName">EBX Observability</div>
     <span class="edition" id="edition">Lite</span>
     <div class="spacer"></div>
+    <span class="live" id="live"><span class="dot"></span><span id="liveText">Connecting...</span></span>
+    <span class="zoom" title="Zoom the page">
+      <button class="secondary small" id="zoomOut" aria-label="Zoom out">A-</button>
+      <button class="secondary small" id="zoomIn" aria-label="Zoom in">A+</button>
+    </span>
     <span class="user" id="user"></span>
   </div>
   <nav class="sub">
-    <a class="tab" href="#overview" data-tab="overview">Overview</a>
-    <a class="tab" href="#alerts" data-tab="alerts">Alerts</a>
-    <a class="tab" href="#events" data-tab="events">Events</a>
-    <a class="tab" href="#known" data-tab="known">Known issues</a>
-    <a class="tab" href="#config" data-tab="config">Configuration</a>
+    <a class="tab" href="#overview" data-tab="overview"><svg class="i"><use href="#i-grid"/></svg>Overview</a>
+    <a class="tab" href="#alerts" data-tab="alerts"><svg class="i"><use href="#i-bell"/></svg>Alerts</a>
+    <a class="tab" href="#events" data-tab="events"><svg class="i"><use href="#i-list"/></svg>Events</a>
+    <a class="tab" href="#known" data-tab="known"><svg class="i"><use href="#i-mute"/></svg>Known issues</a>
+    <a class="tab" href="#config" data-tab="config"><svg class="i"><use href="#i-gear"/></svg>Configuration</a>
     <div class="spacer"></div>
     <span class="cycle" id="cycle"></span>
-    <button id="checkNow" class="small hidden" title="Run all checks now">Check now</button>
+    <button id="checkNow" class="small hidden" title="Run all checks now"><svg class="i sm"><use href="#i-refresh"/></svg>Check now</button>
   </nav>
 
   <main>
@@ -30,9 +39,14 @@
 
     <!-- Overview -------------------------------------------------------->
     <section id="view-overview">
-      <div class="kpis" id="kpis"></div>
-      <div class="grid" id="envs"></div>
-      <div id="detail" class="panel hidden" style="margin-top:16px"></div>
+      <div class="ovbar">
+        <div><h2 style="margin:0"><svg class="i"><use href="#i-grid"/></svg>Overview</h2>
+          <div class="hint">Drag the <svg class="i sm"><use href="#i-grip"/></svg> handle on any tile, card, panel or chart to arrange the page your way. Your layout is kept in this browser.</div></div>
+        <button class="secondary small" id="resetLayout" title="Put every tile back in its default place"><svg class="i sm"><use href="#i-undo"/></svg>Reset layout</button>
+      </div>
+      <div class="kpis" id="kpis" data-sort="kpis"></div>
+      <div class="grid" id="envs" data-sort="envs"></div>
+      <div id="detail" class="hidden" style="margin-top:16px"></div>
     </section>
 
     <!-- Alerts ---------------------------------------------------------->
@@ -43,7 +57,7 @@
             <select id="alertStatus"><option value="open">Open</option><option value="resolved">Resolved</option><option value="suppressed">Suppressed by known issue</option><option value="all">All</option></select>
           </div>
           <div><label>Environment</label><select id="alertInstance"></select></div>
-          <div class="auto"><button id="aiFleet" class="secondary">AI status summary</button></div>
+          <div class="auto"><button id="aiFleet" class="secondary"><svg class="i sm"><use href="#i-spark"/></svg>AI status summary</button></div>
         </div>
         <div id="aiFleetOut" class="ai hidden" style="margin-top:12px"></div>
       </div>
@@ -58,8 +72,8 @@
           <div><label>Environment</label><select id="evInstance"></select></div>
           <div><label>Level</label><select id="evLevel"><option value="">Any</option><option>ERROR</option><option>FATAL</option><option>WARN</option><option>INFO</option><option>ALERT</option></select></div>
           <div><label>Window</label><select id="evHours"><option value="1">1 hour</option><option value="24" selected>24 hours</option><option value="168">7 days</option></select></div>
-          <div class="auto"><label>&nbsp;</label><label style="text-transform:none;font-weight:400;color:var(--text)"><input type="checkbox" id="evIgnored" style="width:auto"> include known issues</label></div>
-          <div class="auto"><button id="evSearch">Search</button></div>
+          <div class="auto"><label>&nbsp;</label><label class="plain"><input type="checkbox" id="evIgnored"> include known issues</label></div>
+          <div class="auto"><button id="evSearch"><svg class="i sm"><use href="#i-search"/></svg>Search</button></div>
         </div>
       </div>
       <div class="panel"><table><thead><tr><th>Time</th><th>Env</th><th>Level</th><th>Source</th><th>Message</th><th></th></tr></thead><tbody id="evRows"></tbody></table></div>
@@ -68,7 +82,7 @@
     <!-- Known issues ---------------------------------------------------->
     <section id="view-known" class="hidden">
       <div class="panel">
-        <h2>Known issues</h2>
+        <h2><svg class="i"><use href="#i-mute"/></svg>Known issues</h2>
         <p class="muted" style="margin-top:-8px">Messages and alerts that match a rule are still recorded and counted, but do not alert. Every rule needs an owner, a reason and an expiry date.</p>
         <div class="row"><div><input id="kSearch" placeholder="Search rules by text, scope, owner or reason"></div></div>
         <table style="margin-top:12px"><thead><tr><th>State</th><th>Match</th><th>Scope / source</th><th>Action</th><th>Owner / reason</th><th>Expires</th><th>Absorbed 24 h</th><th></th></tr></thead><tbody id="kRows"></tbody></table>
@@ -82,7 +96,7 @@
         </div>
         <div class="row">
           <div class="field"><label>Scope</label><input id="kScope" value="*"><div class="hint">* or environment ids / types, comma separated</div></div>
-          <div class="field"><label>Source</label><input id="kSource" placeholder="kernel.log, log.kernel or alert:table-stale"><div class="hint">Optional</div></div>
+          <div class="field"><label>Source</label><input id="kSource" placeholder="kernel.log, tomcat:catalina.log or alert:table-stale"><div class="hint">Optional</div></div>
           <div class="field"><label>Owner</label><input id="kOwner"></div>
           <div class="field"><label>Expires</label><input id="kExpires" type="date"></div>
         </div>
@@ -90,89 +104,371 @@
         <div class="row">
           <div style="flex:3 1 320px" class="field"><label>Try it on a message</label><input id="kTry" placeholder="Paste a log line to see whether a rule matches"></div>
           <div class="auto field"><button class="secondary" id="kTryBtn">Test</button></div>
-          <div class="auto field"><button id="kAdd">Add rule</button></div>
+          <div class="auto field"><button id="kAdd"><svg class="i sm"><use href="#i-plus"/></svg>Add rule</button></div>
         </div>
         <div id="kMsg" class="hint"></div>
       </div>
       <div class="panel admin-only">
-        <h3>Proposed by AI assistants</h3>
+        <h3><svg class="i sm"><use href="#i-spark"/></svg>Proposed by AI assistants</h3>
         <table><thead><tr><th>When</th><th>Client</th><th>Proposal</th><th></th></tr></thead><tbody id="pRows"></tbody></table>
       </div>
     </section>
 
     <!-- Configuration --------------------------------------------------->
     <section id="view-config" class="hidden">
-      <div class="panel">
-        <div class="row" style="align-items:center">
-          <div><h2 style="margin:0">EBX environments</h2><div class="hint" id="cfgFile"></div></div>
-          <div class="auto admin-only"><button id="addEnv">Add environment</button></div>
-        </div>
-        <table style="margin-top:12px"><thead><tr><th>Id</th><th>Type</th><th>EBX URL</th><th>User / password</th><th>Logs</th><th>Database</th><th></th></tr></thead><tbody id="cfgEnvs"></tbody></table>
+      <div class="cfgnav" id="cfgNav">
+        <button data-cfg="envs" class="on"><svg class="i sm"><use href="#i-server"/></svg>Environments</button>
+        <button data-cfg="data"><svg class="i sm"><use href="#i-shield"/></svg>Data health</button>
+        <button data-cfg="alerting"><svg class="i sm"><use href="#i-mail"/></svg>Alerts and email</button>
+        <button data-cfg="monitoring"><svg class="i sm"><use href="#i-pulse"/></svg>Monitoring</button>
+        <button data-cfg="failover"><svg class="i sm"><use href="#i-swap"/></svg>Failover</button>
+        <button data-cfg="ai"><svg class="i sm"><use href="#i-spark"/></svg>AI</button>
+        <button data-cfg="server" class="admin-only"><svg class="i sm"><use href="#i-db"/></svg>Server and storage</button>
+        <button data-cfg="secrets" class="admin-only"><svg class="i sm"><use href="#i-lock"/></svg>Passwords</button>
+        <button data-cfg="file" class="admin-only"><svg class="i sm"><use href="#i-file"/></svg>Properties file</button>
       </div>
 
-      <div class="panel hidden" id="wizard">
-        <div class="steps"><div class="step" data-step="1">1 &middot; Connect</div><div class="step" data-step="2">2 &middot; Test</div><div class="step" data-step="3">3 &middot; Key tables</div></div>
-        <div data-pane="1">
-          <div class="row">
-            <div class="field"><label>Id</label><input id="wId" placeholder="prod"></div>
-            <div class="field"><label>Type</label><select id="wEnv"><option>dev</option><option>test</option><option>stage</option><option>uat</option><option>prod</option><option>custom</option></select></div>
-            <div class="field" style="flex:2 1 300px"><label>EBX URL</label><input id="wUrl" placeholder="https://ebx-prod:8443"></div>
+      <!-- environments -->
+      <div data-cfgpane="envs">
+        <div class="panel">
+          <div class="row" style="align-items:center">
+            <div><h2 style="margin:0"><svg class="i"><use href="#i-server"/></svg>EBX environments</h2><div class="hint" id="cfgFile"></div></div>
+            <div class="auto admin-only"><a class="btn secondary-link" href="setup.html" title="Finds EBX running on this machine and fills everything in"><svg class="i sm"><use href="#i-search"/></svg>Guided setup</a></div>
+            <div class="auto admin-only"><button id="addEnv"><svg class="i sm"><use href="#i-plus"/></svg>Add environment</button></div>
           </div>
-          <div class="row">
-            <div class="field"><label>Read-only EBX user</label><input id="wUser" placeholder="obs-reader"></div>
-            <div class="field"><label>Password reference</label><input id="wPwd" placeholder="env:EBX_PROD_OBS_PASSWORD"><div class="hint">env:NAME, vault:path or file:/path. Leave empty to keep the current one.</div></div>
-          </div>
-          <div class="row">
-            <div class="field"><label>EBX log folder (optional)</label><input id="wLogDir" placeholder="C:/ebx/home/ebxLog"></div>
-            <div class="field"><label>ebx.properties (optional)</label><input id="wProps" placeholder="C:/ebx/home/ebx.properties"><div class="hint">Lets the module ping the same repository database EBX uses.</div></div>
-          </div>
-          <div class="row"><div class="field"><label>Or database JDBC URL</label><input id="wDbUrl" placeholder="jdbc:postgresql://db-host:5432/ebx"></div>
-            <div class="field"><label>Database user</label><input id="wDbUser"></div>
-            <div class="field"><label>Database password reference</label><input id="wDbPwd" placeholder="vault:secret/ebx/prod-db"></div></div>
-          <div class="row"><div></div><div class="auto"><button class="secondary" id="wCancel">Cancel</button></div><div class="auto"><button id="wNext1">Next: test</button></div></div>
+          <table style="margin-top:12px"><thead><tr><th>Id</th><th>Type</th><th>EBX URL</th><th>User / password</th><th>Folders</th><th>Database</th><th>JVM / Tomcat</th><th></th></tr></thead><tbody id="cfgEnvs"></tbody></table>
         </div>
-        <div data-pane="2" class="hidden">
-          <div id="wTest" class="muted">Testing...</div>
-          <div class="row" style="margin-top:12px"><div></div><div class="auto"><button class="secondary" id="wBack2">Back</button></div><div class="auto"><button class="secondary" id="wRetest">Test again</button></div><div class="auto"><button id="wNext2">Save and continue</button></div></div>
-        </div>
-        <div data-pane="3" class="hidden">
-          <p class="muted">Pick the tables the business depends on. The module alerts when they stop changing (freshness) or when their row count moves unexpectedly (volume).</p>
-          <div class="row">
-            <div class="field"><label>Dataspace</label><input id="cDs" placeholder="CustomerMaster"></div>
-            <div class="field"><label>Dataset</label><input id="cDset" placeholder="Customer"></div>
-            <div class="field"><label>Table path</label><input id="cTable" placeholder="/root/Customer"></div>
+
+        <div class="panel hidden" id="wizard">
+          <div class="steps"><div class="step" data-step="1">1 &middot; Connect</div><div class="step" data-step="2">2 &middot; Test</div><div class="step" data-step="3">3 &middot; Done</div></div>
+          <div data-pane="1">
+            <div class="row">
+              <div class="field"><label>Id</label><input id="wId" placeholder="prod"></div>
+              <div class="field"><label>Type</label><input id="wEnv" list="envTypes" placeholder="prod"><datalist id="envTypes"><option>dev</option><option>test</option><option>stage</option><option>uat</option><option>prod</option></datalist><div class="hint">dev, test, stage, uat, prod or your own label</div></div>
+              <div class="field" style="flex:2 1 300px"><label>EBX URL</label><input id="wUrl" placeholder="https://ebx-prod:8443"></div>
+            </div>
+            <div class="row">
+              <div class="field"><label>Read-only EBX user</label><input id="wUser" placeholder="obs-reader"></div>
+              <div class="field"><label>Password</label><input id="wPwd" type="password" autocomplete="new-password"><div class="hint">Plain text, ENC(...) or env:/vault:/file:. Encrypted automatically when passwords are set to Encrypted. Leave empty to keep the current one.</div></div>
+            </div>
+            <div class="row">
+              <div class="field"><label>EBX log folder (optional)</label><input id="wLogDir" placeholder="C:/ebx/home/ebxLog"></div>
+              <div class="field"><label>ebx.properties (optional)</label><input id="wProps" placeholder="C:/ebx/home/ebx.properties"><div class="hint">Lets the module ping the same repository database EBX uses.</div></div>
+            </div>
+            <div class="field"><label class="plain"><input type="checkbox" id="wDbOn" checked> Monitor the repository database (availability, response time, heartbeat)</label>
+              <div class="hint">Untick when the module must not connect to the EBX database, for example when the DBA team does not allow it.</div></div>
+            <div class="row" id="wDbRow"><div class="field"><label>Or database JDBC URL</label><input id="wDbUrl" placeholder="jdbc:postgresql://db-host:5432/ebx"></div>
+              <div class="field"><label>Database user</label><input id="wDbUser"></div>
+              <div class="field"><label>Database password</label><input id="wDbPwd" type="password" autocomplete="new-password"></div></div>
+            <h3><svg class="i sm"><use href="#i-globe"/></svg>Tomcat</h3>
+            <div class="row"><div class="field"><label>Tomcat log folder (optional)</label><input id="wTomcatLogs" placeholder="C:/tomcat/logs"><div class="hint">catalina, localhost and access logs: Tomcat errors, request rate, HTTP 5xx.</div></div></div>
+            <h3><svg class="i sm"><use href="#i-cpu"/></svg>Memory, GC and threads (JMX)</h3>
+            <div class="row" style="align-items:center">
+              <label class="plain auto"><input type="radio" name="wJmx" value="off" checked> Off</label>
+              <label class="plain auto"><input type="radio" name="wJmx" value="local"> This machine (attach, like VisualVM Local)</label>
+              <label class="plain auto"><input type="radio" name="wJmx" value="remote"> JMX port</label>
+            </div>
+            <div id="wJmxLocal" class="hidden">
+              <div class="row"><div class="field"><label>Which Java process</label><input id="wJmxMatch" placeholder="C:/on/ebx/FT  (blank = the first process running EBX)"><div class="hint">Project root or other folder, process id, or text in the process name. Needs this service on the same machine, with a JDK, under the same OS user as Tomcat.</div></div>
+                <div class="field" style="flex:0 1 140px"><label>HTTP port</label><input id="wJmxHttpPort" placeholder="8080"><div class="hint">Optional: Tomcat connector port.</div></div>
+                <div class="auto field"><button class="secondary" id="wJmxFind"><svg class="i sm"><use href="#i-search"/></svg>Find local JVMs</button></div></div>
+              <div id="wJmxList"></div>
+            </div>
+            <div id="wJmxRemote" class="hidden">
+              <div class="row">
+                <div class="field"><label>Host</label><input id="wJmxHost" placeholder="ebx-prod-01"></div>
+                <div class="field"><label>Port</label><input id="wJmxPort" placeholder="9010"><div class="hint">With "This machine", a port given here is tried first.</div></div>
+                <div class="field" style="flex:2 1 300px"><label>Or full JMX URL</label><input id="wJmxUrl" placeholder="service:jmx:rmi:///jndi/rmi://ebx-prod-01:9010/jmxrmi"></div>
+              </div>
+              <div class="row">
+                <div class="field"><label>JMX user (optional)</label><input id="wJmxUser" placeholder="monitorRole"></div>
+                <div class="field"><label>JMX password</label><input id="wJmxPwd" type="password" autocomplete="new-password"></div>
+              </div>
+            </div>
+            <div class="row"><div></div><div class="auto"><button class="secondary" id="wCancel">Cancel</button></div><div class="auto"><button id="wNext1">Next: test</button></div></div>
           </div>
-          <div class="row">
-            <div class="field"><label>Freshness</label><input id="cFresh" placeholder="24h"><div class="hint">Alert when no change for this long</div></div>
-            <div class="field"><label>Volume deviation</label><input id="cDev" placeholder="0.20"><div class="hint">0.20 = 20 % from the 24 h average</div></div>
-            <div class="field"><label>Min rows</label><input id="cMin"></div>
-            <div class="field"><label>Max rows</label><input id="cMax"></div>
-            <div class="field"><label>Environments</label><input id="cInst" value="*"></div>
+          <div data-pane="2" class="hidden">
+            <div id="wTest" class="muted">Testing...</div>
+            <div class="row" style="margin-top:12px"><div></div><div class="auto"><button class="secondary" id="wBack2">Back</button></div><div class="auto"><button class="secondary" id="wRetest">Test again</button></div><div class="auto"><button id="wNext2">Save</button></div></div>
           </div>
-          <div class="row"><div></div><div class="auto"><button class="secondary" id="wDone">Finish</button></div><div class="auto"><button id="cAdd">Add table</button></div></div>
+          <div data-pane="3" class="hidden">
+            <p>Saved. The environment is checked from the next cycle. <span class="full-only">Add its business-critical data under <b>Data health</b>.</span></p>
+            <div class="row"><div></div><div class="auto"><button class="secondary" id="wDone">Close</button></div></div>
+          </div>
         </div>
       </div>
 
-      <div class="panel">
-        <h3>Business-critical tables</h3>
-        <table><thead><tr><th>Dataspace / dataset</th><th>Table</th><th>Freshness</th><th>Volume</th><th>Environments</th><th></th></tr></thead><tbody id="cfgChecks"></tbody></table>
+      <!-- data health -->
+      <div data-cfgpane="data" class="hidden">
+        <div class="panel lite-only">
+          <h2><svg class="i"><use href="#i-shield"/></svg>Data health</h2>
+          <p>Business data health (record counts, freshness, unusual changes in your key EBX tables) is part of <b>EBX Data Observability</b>. Switch the edition under <a href="#config" data-goto="monitoring">Monitoring</a>.</p>
+        </div>
+        <div class="full-only">
+          <div class="panel">
+            <div class="row" style="align-items:center">
+              <div><h2 style="margin:0"><svg class="i"><use href="#i-shield"/></svg>Business-critical data</h2><div class="hint">Checked every <b id="dataEvery">-</b>. Alerts when data stops changing (freshness) or its record count moves unexpectedly.</div></div>
+            </div>
+            <table style="margin-top:10px"><thead><tr><th>Data</th><th>Environments</th><th>No change for longer than</th><th>Change vs 24 h average</th><th>Min records</th><th>Max records</th><th></th></tr></thead><tbody id="cfgChecks"></tbody></table>
+          </div>
+          <div class="panel admin-only">
+            <h3><svg class="i sm"><use href="#i-plus"/></svg>Choose data from EBX</h3>
+            <div class="row">
+              <div class="field"><label>Browse environment</label><select id="pkEnv"></select></div>
+              <div class="field"><label>Check it on</label><select id="pkScope"><option value="this">This environment only</option><option value="*">All environments</option></select></div>
+              <div class="field"><label>No change for longer than</label><input id="pkFresh" placeholder="24h (optional)"></div>
+              <div class="field"><label>Change vs 24 h average</label><input id="pkDev" placeholder="0.20 = 20 %" value="0.20"></div>
+            </div>
+            <div class="picker">
+              <div class="pane"><div class="ph"><svg class="i sm"><use href="#i-db"/></svg>Dataspaces</div><div id="pkSpaces"></div></div>
+              <div class="pane"><div class="ph"><svg class="i sm"><use href="#i-layers"/></svg>Datasets</div><div id="pkSets"><div class="empty">Pick a dataspace</div></div></div>
+              <div class="pane"><div class="ph"><svg class="i sm"><use href="#i-table"/></svg>Tables <span style="flex:1"></span><button class="link" id="pkAll">select all</button></div><div id="pkTables"><div class="empty">Pick a dataset</div></div></div>
+            </div>
+            <div class="basket" id="pkBasket"></div>
+            <div class="row"><div class="hint" id="pkMsg"></div><div class="auto"><button class="secondary" id="pkClear">Clear</button></div><div class="auto"><button id="pkSave"><svg class="i sm"><use href="#i-check"/></svg>Add selected data</button></div></div>
+          </div>
+        </div>
       </div>
 
-      <div class="grid">
-        <div class="panel"><h3>Alerts</h3><div id="cfgAlerts"></div><button class="secondary small admin-only" id="testNotify" style="margin-top:10px">Send test message</button></div>
-        <div class="panel"><h3>AI and MCP</h3><div id="cfgAi"></div></div>
-        <div class="panel"><h3>Metrics for existing tools</h3><div id="cfgMetrics"></div></div>
+      <!-- alerts and email -->
+      <div data-cfgpane="alerting" class="hidden">
+        <div class="panel">
+          <h2><svg class="i"><use href="#i-mail"/></svg>Who gets alerts</h2>
+          <p class="hint" style="margin-top:-8px">Critical alerts (for example EBX or its database down) go out at once; warnings are grouped into a digest. Leave an address empty to use the defaults below.</p>
+          <table><thead><tr><th>Environment type</th><th>Environments</th><th>Critical alerts</th><th>Critical to</th><th>Warnings</th><th>Warnings to</th></tr></thead><tbody id="cfgRouting"></tbody></table>
+          <div class="row admin-only" style="margin-top:10px"><div></div><div class="auto"><button class="secondary" id="testNotify"><svg class="i sm"><use href="#i-send"/></svg>Send test message</button></div><div class="auto"><button id="saveRouting"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
+        </div>
+        <div class="panel">
+          <h3><svg class="i sm"><use href="#i-mail"/></svg>Mail server and defaults</h3>
+          <div class="row">
+            <div class="field"><label>SMTP host</label><input id="mHost"></div>
+            <div class="field" style="flex:0 1 110px"><label>Port</label><input id="mPort"></div>
+            <div class="field"><label>From</label><input id="mFrom"></div>
+            <div class="field"><label>SMTP user</label><input id="mUser"></div>
+            <div class="field"><label>SMTP password</label><input id="mPwd" type="password" autocomplete="new-password"></div>
+          </div>
+          <div class="row">
+            <div class="field"><label>Default critical recipients</label><input id="mCrit"></div>
+            <div class="field"><label>Default warning recipients</label><input id="mWarn"></div>
+            <div class="field" style="flex:0 1 160px"><label>Warning digest every</label><input id="mDigest" placeholder="15m"></div>
+            <div class="auto field admin-only"><button id="saveMail"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div>
+          </div>
+        </div>
       </div>
 
-      <div class="panel admin-only">
-        <div class="row" style="align-items:center"><div><h3 style="margin:0">ebx-data-observability.properties</h3><div class="hint">Edits here and on the screens write the same file. A backup (.bak) is kept.</div></div>
-          <div class="auto"><button class="secondary" id="rawLoad">Load</button></div><div class="auto"><button id="rawSave">Validate and save</button></div></div>
-        <textarea id="raw" rows="18" style="margin-top:10px" spellcheck="false"></textarea>
-        <div id="rawMsg" class="hint"></div>
+      <!-- monitoring -->
+      <div data-cfgpane="monitoring" class="hidden">
+        <div class="panel">
+          <h2><svg class="i"><use href="#i-pulse"/></svg>Edition and frequency</h2>
+          <div class="grid3">
+            <div class="field"><label>Edition</label>
+              <select id="edSel"><option value="lite">EBX Observability (platform and application server)</option><option value="full">EBX Data Observability (adds data health)</option></select>
+              <div class="hint" id="edHint"></div></div>
+            <div class="field"><label>Platform health every</label><input id="iPlatform" placeholder="5s"><div class="hint">EBX, database ping, logs, JMX. 5s by default.</div></div>
+            <div class="field full-only"><label>Data health every</label><input id="iData" placeholder="300s"><div class="hint">Record counts and freshness. 30s to 300s.</div></div>
+          </div>
+          <h3><svg class="i sm"><use href="#i-gauge"/></svg>Limits</h3>
+          <div class="grid3">
+            <div class="field"><label>Slow check after</label><input id="tSlow" placeholder="10s"><div class="hint">Any single check slower than this is reported.</div></div>
+            <div class="field"><label>Heap warning / critical %</label><div class="row"><input id="tHeapW" placeholder="85"><input id="tHeapC" placeholder="95"></div></div>
+            <div class="field"><label>GC time %</label><input id="tGc" placeholder="10"></div>
+            <div class="field"><label>Tomcat threads busy %</label><input id="tThreads" placeholder="90"></div>
+            <div class="field"><label>HTTP 5xx %</label><input id="t5xx" placeholder="5"></div>
+            <div class="field"><label>Database slow after</label><input id="tDb" placeholder="500ms"></div>
+          </div>
+          <div class="row admin-only"><div></div><div class="auto"><button id="saveMonitoring"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
+        </div>
+        <div class="panel"><h3><svg class="i sm"><use href="#i-chart"/></svg>Metrics for existing tools</h3><div id="cfgMetrics"></div></div>
+        <div class="panel full-only"><h3><svg class="i sm"><use href="#i-star"/></svg>Data Observability features</h3><div id="cfgFull"></div></div>
+      </div>
+
+      <!-- failover -->
+      <div data-cfgpane="failover" class="hidden">
+        <div class="panel">
+          <h2><svg class="i"><use href="#i-swap"/></svg>Start a standby EBX when the main one stays down</h2>
+          <p class="hint" style="margin-top:-8px">After the set number of failed checks in a row, the service checks that the repository database answers, then runs the start command of the standby node once. It never stops or restarts anything.</p>
+          <div class="grid3">
+            <div class="field"><label class="plain"><input type="checkbox" id="foOn"> Failover enabled</label></div>
+            <div class="field"><label>Main environment</label><select id="foMain"></select></div>
+            <div class="field"><label>Standby environment</label><select id="foStandby"></select></div>
+            <div class="field"><label>Failed checks before acting</label><input id="foAfter" placeholder="5"></div>
+            <div class="field"><label>Cooldown</label><input id="foCool" placeholder="30m"></div>
+            <div class="field"><label class="plain"><input type="checkbox" id="foDb" checked> Only when the database answers</label></div>
+          </div>
+          <div class="row">
+            <div class="field" style="flex:2 1 360px"><label>Start command</label><input id="foCmd" placeholder="C:/ebx/standby/tomcat/bin/startup.bat"></div>
+            <div class="field"><label>Working folder</label><input id="foDir"><div id="foDirMsg"></div></div>
+          </div>
+          <div class="row"><div class="hint" id="foState"></div><div class="auto admin-only"><button id="saveFailover"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
+        </div>
+      </div>
+
+      <!-- AI -->
+      <div data-cfgpane="ai" class="hidden">
+        <div class="panel">
+          <h2><svg class="i"><use href="#i-spark"/></svg>Enterprise AI</h2>
+          <p class="hint" style="margin-top:-8px">Used for plain-language incident summaries. Point it at your company's approved AI provider or AI gateway; only alert and event text is sent, with emails and secrets masked.</p>
+          <div class="grid3">
+            <div class="field"><label>Provider</label><select id="aiProv"><option value="none">None (built-in summaries)</option><option value="openai-compatible">Enterprise gateway (OpenAI-compatible)</option><option value="azure-openai">Azure OpenAI</option><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option><option value="ollama">Ollama (on premises)</option></select></div>
+            <div class="field"><label>Model / deployment</label><input id="aiModel"></div>
+            <div class="field"><label>Endpoint</label><input id="aiEndpoint" placeholder="https://ai-gateway.company.com/v1"></div>
+            <div class="field"><label>API key</label><input id="aiKey" type="password" autocomplete="new-password"></div>
+            <div class="field"><label>Outbound proxy</label><input id="aiProxy" placeholder="proxy.company.com:8080"></div>
+            <div class="field"><label>Azure api-version</label><input id="aiVer" placeholder="2024-10-21"></div>
+            <div class="field"><label>Timeout</label><input id="aiTimeout" placeholder="60s"></div>
+            <div class="field"><label>Daily token budget</label><input id="aiBudget" placeholder="200000"></div>
+            <div class="field"><label class="plain"><input type="checkbox" id="aiLogs"> Allow log and alert text to be sent</label></div>
+          </div>
+          <div class="field"><label>Extra headers (one per line: Name=reference)</label><textarea id="aiHeaders" rows="3" placeholder="X-Tenant=env:AI_TENANT&#10;Ocp-Apim-Subscription-Key=vault:secret/ai/apim"></textarea><div class="hint">For gateways that authenticate with headers. Values may be plain text, ENC(...) or env:/vault:/file: references.</div></div>
+          <div class="row admin-only"><div class="hint" id="aiMsg"></div><div class="auto"><button class="secondary" id="aiTest"><svg class="i sm"><use href="#i-zap"/></svg>Test connection</button></div><div class="auto"><button id="saveAi"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
+        </div>
+        <div class="panel"><h3><svg class="i sm"><use href="#i-plug"/></svg>AI assistants (MCP)</h3><div id="cfgMcp"></div></div>
+      </div>
+
+      <!-- raw file -->
+      <div data-cfgpane="server" class="hidden">
+        <div class="panel">
+          <h2><svg class="i"><use href="#i-globe"/></svg>Web addresses of the report</h2>
+          <p class="hint" style="margin-top:-8px">Ports are read when the service starts: after saving, run <code>scripts\restart.cmd</code>. The key store holds the HTTPS certificate (PKCS12 <code>.p12</code>/<code>.pfx</code>, or JKS).</p>
+          <div class="facts" id="srvNow" style="margin-bottom:14px"></div>
+          <div class="grid3">
+            <div class="field"><label class="plain"><input type="checkbox" id="srvHttpOn"> HTTP on</label></div>
+            <div class="field"><label>HTTP port</label><input id="srvPort" inputmode="numeric" placeholder="8090"></div>
+            <div class="field"><label>Listen on address</label><input id="srvAddr" placeholder="all addresses"></div>
+            <div class="field"><label class="plain"><input type="checkbox" id="srvHttpsOn"> HTTPS on</label></div>
+            <div class="field"><label>HTTPS port</label><input id="srvHttpsPort" inputmode="numeric" placeholder="8443"></div>
+            <div class="field"><label class="plain"><input type="checkbox" id="srvRedirect"> Send HTTP visitors to HTTPS</label></div>
+            <div class="field" style="grid-column:span 2"><label>Key store file</label><input id="srvKs" placeholder="C:/on/ebx/observability/secrets/obs-https.p12"></div>
+            <div class="field"><label>Key store type</label><select id="srvKsType"><option>PKCS12</option><option>JKS</option></select></div>
+            <div class="field"><label>Key store password</label><input id="srvKsPwd" type="password" autocomplete="new-password"></div>
+            <div class="field"><label>Certificate alias (optional)</label><input id="srvAlias"></div>
+          </div>
+          <div id="srvMsg"></div>
+          <details class="hint" style="margin:8px 0 12px"><summary>Create a test certificate</summary>
+            <pre class="mono">keytool -genkeypair -alias obs -keyalg RSA -keysize 2048 -validity 825 -storetype PKCS12 ^
+  -keystore C:/on/ebx/observability/secrets/obs-https.p12 -dname "CN=localhost" -ext san=dns:localhost,ip:127.0.0.1</pre>
+            Browsers warn about a self-signed certificate; for real use, ask your PKI team for a certificate in PKCS12 format.</details>
+          <div class="row"><div></div><div class="auto"><button id="srvSave"><svg class="i sm"><use href="#i-check"/></svg>Save (applies after restart)</button></div></div>
+        </div>
+        <div class="panel">
+          <h2><svg class="i"><use href="#i-db"/></svg>Where the data is kept</h2>
+          <p class="hint" style="margin-top:-8px">Everything the service writes lives in one folder (<code>obs.home</code>), split by purpose. Deleting that folder while the service is stopped resets it completely; settings are in the properties file, not there.</p>
+          <div class="store" id="stoTree"></div>
+          <div class="grid3" style="margin-top:14px">
+            <div class="field"><label>Keep history for</label><input id="stoKeep" placeholder="30d"></div>
+            <div class="field"><label>Keep full detail for</label><input id="stoRaw" placeholder="48h"><div class="hint">then one-minute averages</div></div>
+            <div class="field"><label>Store memory limit</label><input id="stoMem" placeholder="512MB"></div>
+            <div class="field"><label>Keep log files for (days)</label><input id="logKeep" placeholder="14"></div>
+            <div class="field"><label>Log files, total size at most</label><input id="logMax" placeholder="1GB"></div>
+            <div class="field"><label>Log detail</label><select id="logLevel"><option>INFO</option><option>DEBUG</option><option>WARN</option><option>ERROR</option></select></div>
+          </div>
+          <div class="row">
+            <div class="hint">Old history and log files are removed automatically. Log settings apply after restart.</div>
+            <div class="auto"><button class="secondary" id="stoLogs"><svg class="i sm"><use href="#i-file"/></svg>Delete old log files</button></div>
+            <div class="auto"><button class="danger" id="stoClear"><svg class="i sm"><use href="#i-trash"/></svg>Clear history</button></div>
+            <div class="auto"><button id="stoSave"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div data-cfgpane="secrets" class="hidden">
+        <div class="panel">
+          <h2><svg class="i"><use href="#i-lock"/></svg>How passwords are kept</h2>
+          <p class="hint" style="margin-top:-8px">Plain text is the default so you can test quickly. For production, switch to <b>Encrypted</b>: passwords are stored as <code>ENC(...)</code> (AES-256-GCM) and decrypted with a master key that is kept outside the properties file. References (<code>env:</code>, <code>file:</code>, <code>vault:</code>) work in both modes.</p>
+          <div class="modes" id="secModes">
+            <label class="mode"><input type="radio" name="secMode" value="plain"><span><b>Plain text</b><small>Passwords are used as written. Easy testing; not for production.</small></span></label>
+            <label class="mode"><input type="radio" name="secMode" value="encrypted"><span><b>Encrypted</b><small>Passwords are stored as ENC(...) or references. Switching encrypts the plain ones already in the file; what you type later is encrypted before it is saved.</small></span></label>
+          </div>
+          <div class="facts" id="secKey" style="margin-top:14px"></div>
+          <div class="row" style="margin-top:12px">
+            <div class="hint" id="secMsg"></div>
+            <div class="auto"><button class="secondary" id="secKeyFile"><svg class="i sm"><use href="#i-key"/></svg>Create a master key file</button></div>
+            <div class="auto"><button class="secondary" id="secEncAll"><svg class="i sm"><use href="#i-lock"/></svg>Encrypt all plain passwords</button></div>
+            <div class="auto"><button id="secSave"><svg class="i sm"><use href="#i-check"/></svg>Save mode</button></div>
+          </div>
+        </div>
+        <div class="panel">
+          <h3><svg class="i sm"><use href="#i-key"/></svg>Encrypt one password</h3>
+          <div class="row">
+            <div class="field" style="flex:2 1 300px"><label>Password</label><input id="secPlain" type="password" autocomplete="new-password" placeholder="type the password"></div>
+            <div class="auto field"><button id="secEnc"><svg class="i sm"><use href="#i-lock"/></svg>Encrypt</button></div>
+          </div>
+          <div class="encout hidden" id="secOutBox"><code id="secOut"></code><button class="secondary small" id="secCopy"><svg class="i sm"><use href="#i-copy"/></svg>Copy</button></div>
+          <div class="hint">Paste the result as the value, for example <code>obs.instances[0].password=ENC(v1:...)</code>. From a command prompt: <code>scripts\encrypt.cmd</code> (asks for the password without showing it), <code>scripts\encrypt.cmd genkey C:\secure\master.key</code> to create a key file.</div>
+        </div>
+        <div class="panel">
+          <h3><svg class="i sm"><use href="#i-list"/></svg>Every password in the configuration</h3>
+          <table><thead><tr><th>Setting</th><th>Stored as</th><th>Usable here</th></tr></thead><tbody id="secRows"></tbody></table>
+        </div>
+      </div>
+
+      <div data-cfgpane="file" class="hidden">
+        <div class="panel admin-only">
+          <div class="row" style="align-items:center"><div><h3 style="margin:0">ebx-data-observability.properties</h3><div class="hint">Every screen writes this same file, keeping your comments.</div></div>
+            <div class="auto"><button class="secondary" id="rawLoad">Load</button></div><div class="auto"><button id="rawSave">Validate and save</button></div></div>
+          <textarea id="raw" rows="24" style="margin-top:10px" spellcheck="false"></textarea>
+          <div id="rawMsg" class="hint"></div>
+        </div>
       </div>
     </section>
   </main>
   <div id="toast" class="toast hidden"></div>
+  <div id="pop" class="pop hidden"></div>
+  <div id="tip" class="tip hidden"></div>
+  <div id="modal" class="modal hidden"><div class="box"><div class="row" style="align-items:center"><div><h2 id="mTitle" style="margin:0"></h2></div><div class="auto charttools" id="mRanges"></div><div class="auto"><button class="secondary small" id="mClose">Close</button></div></div><svg class="big" id="mChart"></svg></div></div>
+
+  <!-- icon set (stroke icons drawn for this page) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M2 2l20 20"/><path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5"/><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><path d="M6 7h.01M6 17h.01"/></symbol>
+    <symbol id="i-siren" viewBox="0 0 24 24"><path d="M7 18v-6a5 5 0 1 1 10 0v6"/><path d="M5 21a1 1 0 0 1-1-1v-1a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v1a1 1 0 0 1-1 1z"/><path d="M21 12h1M18.5 4.5 18 5M2 12h1M12 2v1M4.9 4.9l.7.7M12 12v6"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5"/><path d="M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+    <symbol id="i-flow" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M6 9v6a3 3 0 0 0 3 3h6"/><path d="M18 15V9a3 3 0 0 0-3-3h-3"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+    <symbol id="i-mem" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="10" rx="1"/><path d="M6 7V5M10 7V5M14 7V5M18 7V5M6 17v2M18 17v2M6 11h2v2H6zM11 11h2v2h-2zM16 11h2v2h-2z"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 0 20M12 2a15.3 15.3 0 0 0 0 20"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></symbol>
+    <symbol id="i-ext" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"/><path d="M19 3v4M17 5h4"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></symbol>
+    <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+    <symbol id="i-swap" viewBox="0 0 24 24"><path d="m16 3 4 4-4 4M20 7H4M8 21l-4-4 4-4M4 17h16"/></symbol>
+    <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></symbol>
+    <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/></symbol>
+    <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-chevd" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></symbol>
+    <symbol id="i-coffee" viewBox="0 0 24 24"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z"/><path d="M6 2v2M10 2v2M14 2v2"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+    <symbol id="i-timer" viewBox="0 0 24 24"><path d="M10 2h4M12 14l3-3"/><circle cx="12" cy="14" r="8"/></symbol>
+    <symbol id="i-hash" viewBox="0 0 24 24"><path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
+    <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.3"/><circle cx="15" cy="6" r="1.3"/><circle cx="9" cy="12" r="1.3"/><circle cx="15" cy="12" r="1.3"/><circle cx="9" cy="18" r="1.3"/><circle cx="15" cy="18" r="1.3"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M3 7v6h6"/><path d="M3 13a9 9 0 1 0 3-7.7L3 8"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 21 2M16 7l3 3M14 9l2 2"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></symbol>
+  </svg>
   <script src="app.js"></script>
 </body>
 </html>

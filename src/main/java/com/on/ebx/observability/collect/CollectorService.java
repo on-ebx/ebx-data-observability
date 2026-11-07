@@ -1,0 +1,478 @@
+package com.on.ebx.observability.collect;
+
+import com.on.ebx.observability.alert.Alert;
+import com.on.ebx.observability.alert.AlertEngine;
+import com.on.ebx.observability.alert.IgnoreRuleService;
+import com.on.ebx.observability.config.ConfigService;
+import com.on.ebx.observability.config.ObsConfig;
+import com.on.ebx.observability.failover.FailoverService;
+import com.on.ebx.observability.full.FullEdition;
+import com.on.ebx.observability.metrics.ObsMetrics;
+import com.on.ebx.observability.store.ObsStore;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Runs one collection cycle per interval: every enabled EBX environment
+ * is checked in parallel, results are stored, published as metrics, and
+ * passed to the alert engine.
+ */
+@Service
+public class CollectorService {
+
+    private static final Logger LOG = LoggerFactory.getLogger(CollectorService.class);
+
+    private final ConfigService config;
+    private final Probes probes;
+    private final LogTailer logs;
+    private final ObsStore store;
+    private final IgnoreRuleService ignore;
+    private final AlertEngine alerts;
+    private final ObsMetrics metrics;
+    private final JmxProbe jmx;
+    private final FullEdition full;
+    private final FailoverService failover;
+    private final Set<String> busy = ConcurrentHashMap.newKeySet();
+    private final Map<String, Long> lastServices = new ConcurrentHashMap<>();
+    private final Map<String, Long> lastData = new ConcurrentHashMap<>();
+    private final Map<String, Long> lastDetail = new ConcurrentHashMap<>();
+
+    private final Map<String, Snapshot> latest = new ConcurrentHashMap<>();
+    private final ScheduledExecutorService loop = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "obs-collector");
+        t.setDaemon(true);
+        return t;
+    });
+    private final ExecutorService workers;
+    private final java.util.concurrent.atomic.AtomicBoolean manualRunning = new java.util.concurrent.atomic.AtomicBoolean();
+    private volatile Instant lastPurge = Instant.EPOCH;
+    private volatile Instant lastCycle;
+
+    public CollectorService(ConfigService config, Probes probes, LogTailer logs, ObsStore store,
+                            IgnoreRuleService ignore, AlertEngine alerts, ObsMetrics metrics, JmxProbe jmx,
+                            FullEdition full, FailoverService failover) {
+        this.failover = failover;
+        int threads = Math.max(1, Math.min(64, config.get().getWorkers()));
+        java.util.concurrent.atomic.AtomicInteger n = new java.util.concurrent.atomic.AtomicInteger();
+        this.workers = Executors.newFixedThreadPool(threads, r -> {
+            Thread t = new Thread(r, "obs-probe-" + n.incrementAndGet());
+            t.setDaemon(true);
+            return t;
+        });
+        this.jmx = jmx;
+        this.full = full;
+        this.config = config;
+        this.probes = probes;
+        this.logs = logs;
+        this.store = store;
+        this.ignore = ignore;
+        this.alerts = alerts;
+        this.metrics = metrics;
+    }
+
+    @PostConstruct
+    void start() {
+        loop.schedule(this::scheduledCycle, 3, TimeUnit.SECONDS);
+    }
+
+    @PreDestroy
+    void stop() {
+        loop.shutdownNow();
+        workers.shutdownNow();
+    }
+
+    public Map<String, Snapshot> latest() {
+        Map<String, Snapshot> ordered = new LinkedHashMap<>();
+        for (ObsConfig.Instance in : config.get().getInstances()) {
+            Snapshot s = latest.get(in.getId());
+            if (s == null) {
+                s = new Snapshot();
+                s.setId(in.getId());
+                s.setEnvironment(in.getEnvironment());
+                s.setBaseUrl(in.getBaseUrl());
+                s.setOverall(in.isEnabled() ? "UNKNOWN" : "DISABLED");
+            }
+            ordered.put(in.getId(), s);
+        }
+        return ordered;
+    }
+
+    public Snapshot latest(String id) {
+        return latest.get(id);
+    }
+
+    public Instant lastCycle() {
+        return lastCycle;
+    }
+
+    private void scheduledCycle() {
+        try {
+            runCycle(false);
+        } catch (Throwable t) {
+            LOG.error("Collection cycle failed", t);
+        } finally {
+            Duration interval = config.get().getInterval();
+            long ms = interval == null ? 5000 : Math.max(1000, interval.toMillis());
+            if (!loop.isShutdown()) {
+                loop.schedule(this::scheduledCycle, ms, TimeUnit.MILLISECONDS);
+            }
+        }
+    }
+
+    /** Runs one cycle now and waits for it (the "Check now" button and the tests). */
+    public void runCycle() {
+        runCycle(true, true);
+    }
+
+    /** "Check now": runs at most one forced cycle at a time; false when one is already running. */
+    public boolean runManualCycle() {
+        if (!manualRunning.compareAndSet(false, true)) {
+            return false;
+        }
+        try {
+            runCycle(true, true);
+            return true;
+        } finally {
+            manualRunning.set(false);
+        }
+    }
+
+    public void runCycle(boolean wait) {
+        runCycle(wait, false);
+    }
+
+    /**
+     * One platform cycle. An environment whose previous collection is still running is
+     * skipped, so a slow EBX never gets overlapping checks from this service.
+     */
+    public synchronized void runCycle(boolean wait, boolean force) {
+        config.reloadIfChanged();
+        ObsConfig cfg = config.get();
+        Set<String> ids = new HashSet<>();
+        List<Future<?>> running = new ArrayList<>();
+        for (ObsConfig.Instance in : cfg.getInstances()) {
+            if (in.getId() == null || in.getBaseUrl() == null) {
+                continue;
+            }
+            ids.add(in.getId());
+            if (!in.isEnabled()) {
+                continue;
+            }
+            if (!busy.add(in.getId())) {
+                continue;
+            }
+            running.add(workers.submit(() -> {
+                try {
+                    collect(cfg, in, force);
+                } catch (Throwable t) {
+                    LOG.warn("Collection of {} failed: {}", in.getId(), t.toString());
+                } finally {
+                    busy.remove(in.getId());
+                }
+            }));
+        }
+        if (wait) {
+            long deadline = System.currentTimeMillis() + 120_000;
+            for (Future<?> f : running) {
+                try {
+                    f.get(Math.max(1, deadline - System.currentTimeMillis()), TimeUnit.MILLISECONDS);
+                } catch (Exception e) {
+                    LOG.warn("A collection task did not finish: {}", e.toString());
+                }
+            }
+        }
+        latest.keySet().retainAll(ids);
+        if (cfg.isFullEdition()) {
+            full.afterCycle(cfg, latest());
+        }
+        alerts.retire(ids);
+        lastCycle = Instant.now();
+        if (lastPurge.plus(Duration.ofHours(1)).isBefore(lastCycle)) {
+            store.purge(cfg.getStore().getRetention());
+            lastPurge = lastCycle;
+        }
+    }
+
+    private <T> T timed(Snapshot s, String name, java.util.function.Supplier<T> check) {
+        long t0 = System.nanoTime();
+        try {
+            return check.get();
+        } finally {
+            s.getTimings().put(name, (System.nanoTime() - t0) / 1_000_000);
+        }
+    }
+
+    private static boolean due(Map<String, Long> last, String id, Duration every) {
+        Long at = last.get(id);
+        return at == null || every == null || System.currentTimeMillis() - at >= every.toMillis();
+    }
+
+    void collect(ObsConfig cfg, ObsConfig.Instance in, boolean force) {
+        long t0 = System.currentTimeMillis();
+        boolean fullEdition = cfg.isFullEdition();
+        Snapshot prev = latest.get(in.getId());
+        Snapshot s = new Snapshot();
+        s.setId(in.getId());
+        s.setEnvironment(in.getEnvironment());
+        s.setBaseUrl(in.getBaseUrl());
+        s.setEbxUrl(stripSlash(in.getBaseUrl()) + "/ebx/");
+        s.setEdition(fullEdition ? "full" : "lite");
+
+        List<AlertEngine.Candidate> extra = new ArrayList<>();
+        Snapshot.Health h = timed(s, "EBX health", () -> probes.health(in));
+        s.setHealth(h);
+        store.sample(in.getId(), "health_up", null, "UP".equals(h.status()) ? 1 : 0);
+        store.sample(in.getId(), "health_latency_ms", null, h.latencyMs());
+
+        Snapshot.Database db = timed(s, "Repository database", () -> probes.database(in));
+        s.setDatabase(db);
+        if (!"OFF".equals(db.status())) {
+            store.sample(in.getId(), "db_up", null, "UP".equals(db.status()) ? 1 : 0);
+            store.sample(in.getId(), "db_latency_ms", null, db.latencyMs());
+        }
+
+        boolean up = "UP".equals(h.status());
+        // EBX workflow service: at most every 30 s, whatever the platform interval
+        Duration servicesEvery = max(cfg.getInterval(), Duration.ofSeconds(30));
+        if (up && (force || prev == null || due(lastServices, in.getId(), servicesEvery))) {
+            lastServices.put(in.getId(), System.currentTimeMillis());
+            Snapshot.Workflow wf = timed(s, "Workflow service", () -> probes.workflow(in));
+            s.setWorkflow(wf);
+            if ("OK".equals(wf.status())) {
+                store.sample(in.getId(), "workflow_latency_ms", null, wf.latencyMs());
+            }
+        } else if (prev != null) {
+            s.setWorkflow(prev.getWorkflow());
+        }
+
+        // data health (EBX Data Observability only), on its own, slower interval
+        if (fullEdition) {
+            if (up && (force || prev == null || due(lastData, in.getId(), cfg.getDataInterval()))) {
+                lastData.put(in.getId(), System.currentTimeMillis());
+                List<Snapshot.TableCheck> checks = new ArrayList<>();
+                for (ObsConfig.Check c : cfg.getChecks()) {
+                    if (c.appliesTo(in.getId()) && c.getDataspace() != null && c.getDataset() != null && c.getTable() != null) {
+                        checks.add(timed(s, "Data: " + c.getDataspace() + " " + c.getTable(), () -> probes.table(in, c)));
+                    }
+                }
+                s.setChecks(checks);
+                s.setDataCollectedAt(Instant.now());
+            } else if (prev != null) {
+                s.setChecks(prev.getChecks());
+                s.setDataCollectedAt(prev.getDataCollectedAt());
+            }
+        }
+
+        Snapshot.Logs logResult = timed(s, "EBX logs", () -> processLogs(cfg, in, extra));
+        if (!ObsConfig.databaseMonitored(in) && logResult.heartbeatMs() != null) {
+            // database monitoring is off: drop the repository heartbeat measured from persistence.log
+            logResult = new Snapshot.Logs(logResult.enabled(), logResult.errors(), logResult.warnings(), logResult.ignored(),
+                    null, logResult.lastError());
+        }
+        s.setLogs(logResult);
+        if (s.getLogs().heartbeatMs() != null) {
+            store.sample(in.getId(), "db_heartbeat_ms", null, s.getLogs().heartbeatMs());
+        }
+
+        s.setTomcat(timed(s, "Tomcat logs", () -> processTomcat(cfg, in, extra)));
+
+        Snapshot.Jvm jvm = timed(s, "JMX", () -> jmx.read(in));
+        s.setJvm(jvm);
+        if ("OK".equals(jvm.status())) {
+            sampleIf(in, "jvm_heap_percent", jvm.heapPercent());
+            sampleIf(in, "jvm_heap_used_mb", jvm.heapUsedMb());
+            sampleIf(in, "jvm_old_gen_after_gc_percent", jvm.oldGenAfterGcPercent());
+            sampleIf(in, "jvm_gc_time_percent", jvm.gcTimePercent());
+            sampleIf(in, "jvm_cpu_percent", jvm.cpuPercent());
+            sampleIf(in, "jvm_threads", jvm.threads() == null ? null : jvm.threads().doubleValue());
+            sampleIf(in, "tomcat_busy_threads", jvm.tomcatBusyThreads() == null ? null : jvm.tomcatBusyThreads().doubleValue());
+            if (Boolean.TRUE.equals(jvm.restarted())) {
+                store.event(in.getId(), "jmx", "jvm", "WARN", "The EBX JVM restarted (uptime went back to " + jvm.uptimeSeconds() + " s)", null, Instant.now());
+            }
+            s.setPlatform(jmx.platform(in, logs.ebxVersion(in.getId())));
+            if (s.getPlatform() != null) {
+                sampleIf(in, "machine_free_ram_mb", s.getPlatform().machineFreeRamMb());
+            }
+            if (fullEdition && cfg.getFull().getJmx().isEnabled()) {
+                if (prev == null || due(lastDetail, in.getId(), cfg.getFull().getJmx().getInterval())) {
+                    lastDetail.put(in.getId(), System.currentTimeMillis());
+                    s.setJvmDetail(timed(s, "JMX details", () -> jmx.detail(in)));
+                } else {
+                    s.setJvmDetail(prev.getJvmDetail());
+                }
+            }
+        } else if (logs.ebxVersion(in.getId()) != null) {
+            s.setPlatform(new Snapshot.Platform(logs.ebxVersion(in.getId()), null, null, null, null, null, null, null, null,
+                    null, null, null, null, null, null, null, null));
+        }
+
+        if (fullEdition) {
+            timed(s, "Database details", () -> {
+                full.collect(cfg, in, s, extra);
+                return null;
+            });
+        }
+
+        // report any single check that took longer than the configured limit (default 10 s)
+        Duration slow = cfg.getThresholds().getSlowCheck();
+        if (slow != null) {
+            for (Map.Entry<String, Long> t : s.getTimings().entrySet()) {
+                if (t.getValue() > slow.toMillis()) {
+                    extra.add(new AlertEngine.Candidate("slow-check:" + t.getKey(), Alert.Severity.WARNING,
+                            t.getKey() + " check on " + in.getId() + " took " + String.format("%.1f", t.getValue() / 1000d) + " s",
+                            "Limit " + slow.toSeconds() + " s (obs.thresholds.slow-check). The check gives up after the environment timeout, so EBX is never kept busy."));
+                }
+            }
+        }
+
+        s.setCollectedAt(Instant.now());
+        s.setCycleMs(System.currentTimeMillis() - t0);
+        alerts.evaluate(cfg, in, s, extra);
+        s.setAdvice(Advisor.advise(cfg, in, s));
+        latest.put(in.getId(), s);
+        metrics.publish(s);
+        if (cfg.getFailover().isEnabled() && in.getId().equalsIgnoreCase(cfg.getFailover().getInstance())) {
+            failover.evaluate(cfg, latest());
+        }
+    }
+
+    private static Duration max(Duration a, Duration b) {
+        if (a == null) {
+            return b;
+        }
+        return a.compareTo(b) >= 0 ? a : b;
+    }
+
+    private static String stripSlash(String u) {
+        return u == null ? "" : (u.endsWith("/") ? u.substring(0, u.length() - 1) : u);
+    }
+
+    private void sampleIf(ObsConfig.Instance in, String metric, Double v) {
+        if (v != null) {
+            store.sample(in.getId(), metric, null, v);
+        }
+    }
+
+    private record Counts(int errors, int warnings, int ignored, String lastError) { }
+
+    private Snapshot.Logs processLogs(ObsConfig cfg, ObsConfig.Instance in, List<AlertEngine.Candidate> extra) {
+        if (!logs.enabled(in)) {
+            return new Snapshot.Logs(false, 0, 0, 0, null, null);
+        }
+        LogTailer.Result r = logs.tail(in);
+        Counts c = handle(cfg, in, r, extra, "log-errors:", "log-fatal:");
+        return new Snapshot.Logs(true, c.errors(), c.warnings(), c.ignored(), r.maxHeartbeatMs(), c.lastError());
+    }
+
+    private Snapshot.Tomcat processTomcat(ObsConfig cfg, ObsConfig.Instance in, List<AlertEngine.Candidate> extra) {
+        if (!logs.tomcatEnabled(in)) {
+            return Snapshot.Tomcat.off();
+        }
+        LogTailer.Result r = logs.tailTomcat(in);
+        Counts c = handle(cfg, in, r, extra, "tomcat-errors:", "tomcat-fatal:");
+        LogTailer.Access a = r.access();
+        if (a == null) {
+            return new Snapshot.Tomcat(true, c.errors(), c.warnings(), 0, 0, 0, null, c.lastError());
+        }
+        double minutes = Math.max(1d / 60, (cfg.getInterval() == null ? 30 : cfg.getInterval().getSeconds()) / 60d);
+        store.sample(in.getId(), "http_requests_per_min", null, a.requests() / minutes);
+        store.sample(in.getId(), "http_5xx_per_min", null, a.errors5xx() / minutes);
+        if (a.avgResponseMs() != null) {
+            store.sample(in.getId(), "http_avg_response_ms", null, a.avgResponseMs());
+        }
+        int min = Math.max(1, cfg.getThresholds().getHttpMinRequests());
+        if (a.requests() >= min && 100d * a.errors5xx() / a.requests() > cfg.getThresholds().getHttp5xxPercent()) {
+            extra.add(new AlertEngine.Candidate("http-5xx", Alert.Severity.WARNING,
+                    "EBX " + in.getId() + " returns server errors",
+                    a.errors5xx() + " of " + a.requests() + " requests answered with HTTP 5xx since the last check"));
+        }
+        return new Snapshot.Tomcat(true, c.errors(), c.warnings(), a.requests(), a.errors5xx(), a.errors4xx(), a.avgResponseMs(), c.lastError());
+    }
+
+    private Counts handle(ObsConfig cfg, ObsConfig.Instance in, LogTailer.Result r, List<AlertEngine.Candidate> extra,
+                          String errorsKey, String fatalKey) {
+        int errors = 0;
+        int warnings = 0;
+        int ignored = 0;
+        String lastError = null;
+        Map<String, Integer> errorsByFile = new LinkedHashMap<>();
+        Map<String, String> sampleByFile = new LinkedHashMap<>();
+        for (String note : r.notes()) {
+            store.event(in.getId(), "log-tailer", "service", "WARN", note, null, Instant.now());
+        }
+        for (LogTailer.Entry e : r.entries()) {
+            String level = e.level();
+            IgnoreRuleService.Match m = ignore.match(in.getId(), in.getEnvironment(), e.file(), e.category(), e.message());
+            String ignoredBy = null;
+            boolean alertable = true;
+            if (m != null) {
+                if (m.downgrade()) {
+                    level = "ERROR".equals(level) || "FATAL".equals(level) ? "WARN" : level;
+                } else {
+                    ignoredBy = m.ruleId();
+                    alertable = false;
+                    if (m.ignore()) {
+                        ignored++;
+                    }
+                }
+            }
+            store.event(in.getId(), e.file(), e.category(), level, e.message(), ignoredBy, e.ts());
+            if (m != null && m.ignore()) {
+                continue;
+            }
+            if ("ERROR".equals(level) || "FATAL".equals(level)) {
+                errors++;
+                lastError = e.message();
+                if (alertable) {
+                    errorsByFile.merge(e.file(), 1, Integer::sum);
+                    sampleByFile.putIfAbsent(e.file(), firstLine(e.message()));
+                    if (e.message() != null && e.message().contains("OutOfMemoryError")) {
+                        extra.add(new AlertEngine.Candidate("ebx-memory", Alert.Severity.CRITICAL,
+                                "EBX " + in.getId() + " ran out of memory", firstLine(e.message())));
+                    } else if ("FATAL".equals(level)) {
+                        extra.add(new AlertEngine.Candidate(fatalKey + e.file(), Alert.Severity.CRITICAL,
+                                "Fatal error in " + e.file() + " on " + in.getId(), firstLine(e.message())));
+                    }
+                }
+            } else if ("WARN".equals(level)) {
+                warnings++;
+            }
+        }
+        int limit = Math.max(1, cfg.getThresholds().getLogErrors());
+        for (Map.Entry<String, Integer> fe : errorsByFile.entrySet()) {
+            if (fe.getValue() >= limit) {
+                extra.add(new AlertEngine.Candidate(errorsKey + fe.getKey(), Alert.Severity.WARNING,
+                        fe.getValue() + " errors in " + fe.getKey() + " on " + in.getId(),
+                        "Example: " + sampleByFile.get(fe.getKey())));
+            }
+        }
+        return new Counts(errors, warnings, ignored, lastError == null ? null : firstLine(lastError));
+    }
+
+    private static String firstLine(String s) {
+        if (s == null) {
+            return null;
+        }
+        int nl = s.indexOf('\n');
+        String l = nl >= 0 ? s.substring(0, nl) : s;
+        return l.length() > 300 ? l.substring(0, 300) + "..." : l;
+    }
+}

@@ -1,21 +1,24 @@
-/* ebx-data-observability live report and configuration screens (no build step, no external libraries) */
+/* EBX Observability / EBX Data Observability - live report and configuration (no build step, no external libraries) */
 (function () {
   'use strict';
 
-  var state = { fleet: null, me: { admin: false }, selected: null, tab: 'overview', editingId: null };
+  var state = { cache: {}, fleet: null, me: { admin: false }, selected: null, tab: 'overview', range: 5, cfg: null, editingId: null, timer: null,
+    pick: { env: null, space: null, set: null, chosen: {} } };
   var $ = function (id) { return document.getElementById(id); };
+  var RANGES = [[5, '5 min'], [60, '1 h'], [120, '2 h'], [300, '5 h'], [720, '12 h'], [1440, '1 day'], [10080, '7 days'], [43200, '1 month']];
 
+  // ------------------------------------------------------------------ helpers
   function esc(v) {
     if (v === null || v === undefined) return '';
-    return String(v).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
+    return String(v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
   }
+  function ic(name, cls) { return '<svg class="i ' + (cls || '') + '"><use href="#i-' + name + '"/></svg>'; }
+  function grip() { return '<span class="grip" role="button" tabindex="0" title="Drag to move (or focus and use the arrow keys)" aria-label="Move">' + ic('grip', 'sm') + '</span>'; }
   function chip(v, cls) { return '<span class="chip ' + esc(cls || v) + '">' + esc(v) + '</span>'; }
   function ago(ts) {
     if (!ts) return '-';
     var s = Math.round((Date.now() - new Date(ts).getTime()) / 1000);
-    if (s < 60) return s + ' s ago';
+    if (s < 60) return Math.max(s, 0) + ' s ago';
     if (s < 3600) return Math.round(s / 60) + ' min ago';
     if (s < 172800) return Math.round(s / 3600) + ' h ago';
     return Math.round(s / 86400) + ' days ago';
@@ -28,6 +31,11 @@
     return Math.round(sec / 86400) + ' d';
   }
   function time(ts) { return ts ? new Date(ts).toLocaleString() : '-'; }
+  function pct(v) { return v === null || v === undefined ? '-' : Math.round(v) + ' %'; }
+  function gb(mb) { return mb === null || mb === undefined ? '-' : (mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : Math.round(mb) + ' MB'); }
+  function num(v) { return v === null || v === undefined ? '-' : Number(v).toLocaleString(); }
+  function level(p, w, c) { return p === null || p === undefined ? '' : p >= (c || 95) ? 'crit' : p >= (w || 85) ? 'warn' : ''; }
+  function meter(p, w, c) { return '<span class="meter ' + level(p, w, c) + '"><i style="width:' + Math.min(100, Math.max(0, p || 0)) + '%"></i></span>'; }
   function toast(msg, err) {
     var t = $('toast');
     t.textContent = msg;
@@ -35,13 +43,9 @@
     clearTimeout(toast.h);
     toast.h = setTimeout(function () { t.className = 'toast hidden'; }, err ? 7000 : 3500);
   }
-
   function api(method, url, body) {
     var opts = { method: method, headers: { 'Accept': 'application/json' }, credentials: 'same-origin' };
-    if (body !== undefined) {
-      opts.headers['Content-Type'] = 'application/json';
-      opts.body = JSON.stringify(body);
-    }
+    if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
     return fetch(url, opts).then(function (r) {
       return r.text().then(function (t) {
         var data = null;
@@ -51,6 +55,110 @@
       });
     });
   }
+  function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } return null; }
+  var isFull = function () { return state.fleet && state.fleet.edition === 'full'; };
+
+  // ------------------------------------------------------------------ drag-and-drop layout (pointer events: mouse, pen and touch)
+  var drag = null;
+  function orderKey(c) { return 'obs.order.' + c.dataset.sort; }
+  function keyed(c) { return Array.prototype.filter.call(c.children, function (el) { return el.dataset && el.dataset.key; }); }
+  function applyOrder(c) {
+    if (!c || !c.dataset.sort) return;
+    var saved = null;
+    try { saved = JSON.parse(store(orderKey(c)) || 'null'); } catch (e) { saved = null; }
+    if (!saved || !saved.length) return;
+    var items = {};
+    keyed(c).forEach(function (el) { items[el.dataset.key] = el; });
+    var rank = {};
+    saved.forEach(function (k, i) { rank[k] = i; });
+    // unknown (new) items keep their default neighbours: place them after the item that precedes them by default
+    var defaults = keyed(c).map(function (el) { return el.dataset.key; });
+    var ordered = saved.filter(function (k) { return items[k]; });
+    defaults.forEach(function (k, i) {
+      if (k in rank) return;
+      var prev = i > 0 ? ordered.indexOf(defaults[i - 1]) : -1;
+      ordered.splice(prev + 1, 0, k);
+    });
+    ordered.forEach(function (k) { c.appendChild(items[k]); });
+  }
+  function saveOrder(c) { store(orderKey(c), JSON.stringify(keyed(c).map(function (el) { return el.dataset.key; }))); }
+  function endDrag(cancel) {
+    if (!drag) return;
+    var d = drag;
+    drag = null;
+    if (!cancel) d.c.insertBefore(d.el, d.ph);
+    d.ph.remove();
+    d.el.classList.remove('dragging');
+    d.el.removeAttribute('style');
+    document.body.classList.remove('is-dragging');
+    if (!cancel) { saveOrder(d.c); d.el.classList.add('dropped'); setTimeout(function () { d.el.classList.remove('dropped'); }, 400); }
+    if (d.c.dataset.sort === 'charts' || d.c.dataset.sort.indexOf('detail') === 0) redrawCharts();
+  }
+  document.addEventListener('pointerdown', function (e) {
+    var g = e.target.closest('.grip');
+    if (!g || e.button > 0) return;
+    var el = g.closest('[data-key]'), c = el && el.parentElement;
+    if (!c || !c.dataset.sort) return;
+    e.preventDefault();
+    var r = el.getBoundingClientRect(), z = zoom || 1;
+    var ph = document.createElement('div');
+    ph.className = 'ph ' + el.className.replace(/\b(selected|dragging)\b/g, '');
+    ph.style.height = (r.height / z) + 'px';
+    c.insertBefore(ph, el);
+    el.classList.add('dragging');
+    el.style.width = (r.width / z) + 'px';
+    el.style.height = (r.height / z) + 'px';
+    el.style.left = (r.left / z) + 'px';
+    el.style.top = (r.top / z) + 'px';
+    document.body.classList.add('is-dragging');
+    drag = { el: el, c: c, ph: ph, dx: e.clientX - r.left, dy: e.clientY - r.top, z: z };
+  });
+  document.addEventListener('pointermove', function (e) {
+    if (!drag) return;
+    var d = drag;
+    d.el.style.left = ((e.clientX - d.dx) / d.z) + 'px';
+    d.el.style.top = ((e.clientY - d.dy) / d.z) + 'px';
+    if (e.clientY < 70) window.scrollBy(0, -14);
+    else if (e.clientY > window.innerHeight - 70) window.scrollBy(0, 14);
+    var over = document.elementFromPoint(e.clientX, e.clientY);
+    var t = over && over.closest('[data-key]');
+    while (t && t.parentElement !== d.c) t = t.parentElement && t.parentElement.closest('[data-key]');
+    if (!t || t === d.el) return;
+    var after = d.ph.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING;
+    d.c.insertBefore(d.ph, after ? t.nextSibling : t);
+  });
+  document.addEventListener('pointerup', function () { endDrag(false); });
+  document.addEventListener('pointercancel', function () { endDrag(true); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && drag) { endDrag(true); return; }
+    var g = e.target.closest && e.target.closest('.grip');
+    if (!g) return;
+    var el = g.closest('[data-key]'), c = el && el.parentElement;
+    if (!c || !c.dataset.sort) return;
+    var back = e.key === 'ArrowLeft' || e.key === 'ArrowUp', fwd = e.key === 'ArrowRight' || e.key === 'ArrowDown';
+    if (!back && !fwd) return;
+    e.preventDefault();
+    var sib = back ? el.previousElementSibling : el.nextElementSibling;
+    while (sib && !sib.dataset.key) sib = back ? sib.previousElementSibling : sib.nextElementSibling;
+    if (!sib) return;
+    c.insertBefore(el, back ? sib : sib.nextSibling);
+    saveOrder(c);
+    el.querySelector('.grip').focus();
+  });
+  window.addEventListener('resize', function () { clearTimeout(redrawCharts.h); redrawCharts.h = setTimeout(redrawCharts, 150); });
+  function resetLayout() {
+    try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf('obs.order.') === 0) localStorage.removeItem(k); }); } catch (e) { }
+    toast('Layout reset');
+    if (state.fleet) { renderKpis(state.fleet); renderEnvs(state.fleet.instances || []); if (state.selected) renderDetail(state.selected, false); }
+  }
+
+  // ------------------------------------------------------------------ zoom
+  var zoom = Number(store('obs.zoom')) || 1;
+  function applyZoom() { document.documentElement.style.setProperty('--zoom', zoom); store('obs.zoom', String(zoom)); }
+  $('resetLayout').onclick = function () { resetLayout(); };
+  $('zoomIn').onclick = function () { zoom = Math.min(1.6, +(zoom + 0.1).toFixed(2)); applyZoom(); };
+  $('zoomOut').onclick = function () { zoom = Math.max(0.7, +(zoom - 0.1).toFixed(2)); applyZoom(); };
+  applyZoom();
 
   // ------------------------------------------------------------------ theme
   api('GET', 'api/v1/theme').then(function (t) {
@@ -59,7 +167,7 @@
     root.setProperty('--sub', t.subHeader);
     root.setProperty('--btn', t.button);
     root.setProperty('--btn-border', t.buttonBorder);
-  }).catch(function () { /* defaults in css */ });
+  }).catch(function () { });
 
   // ------------------------------------------------------------------ navigation
   function show(tab) {
@@ -73,42 +181,95 @@
   }
   window.addEventListener('hashchange', function () { show(location.hash.replace('#', '') || 'overview'); });
 
+  // ------------------------------------------------------------------ advice: why is it not OK, and what to do
+  function adviceFor(s, comp) {
+    return (s.advice || []).filter(function (a) { return a.component === comp || (comp === 'data' && a.component.indexOf('data:') === 0); });
+  }
+  function why(s, comp) {
+    var list = adviceFor(s, comp);
+    if (!list.length) return '';
+    var lvl = list.some(function (a) { return a.level === 'ERROR'; }) ? 'crit' : list.some(function (a) { return a.level === 'WARNING'; }) ? '' : 'info';
+    return ' <span class="why ' + lvl + '" data-why="' + esc(s.id) + '|' + esc(comp) + '" title="' + esc(list[0].reason) + '">' + ic(lvl === 'info' ? 'info' : 'alert', 'sm') + '</span>';
+  }
+  function statusChip(status, s, comp) {
+    var list = adviceFor(s, comp);
+    return '<span class="chip ' + esc(status) + '"' + (list.length ? ' title="' + esc(list[0].reason + (list[0].fix ? '\nFix: ' + list[0].fix : '')) + '"' : '') + '>' + esc(status) + '</span>' + why(s, comp);
+  }
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest('[data-why]');
+    var pop = $('pop');
+    if (!el) { if (!e.target.closest('#pop')) pop.classList.add('hidden'); return; }
+    e.stopPropagation();
+    var parts = el.dataset.why.split('|');
+    var s = (state.fleet.instances || []).filter(function (x) { return x.id === parts[0]; })[0];
+    if (!s) return;
+    var list = adviceFor(s, parts[1]);
+    pop.innerHTML = list.map(function (a) {
+      return '<div class="t">' + ic(a.level === 'INFO' ? 'info' : 'alert', 'sm') + esc(a.level === 'ERROR' ? 'Problem' : a.level === 'WARNING' ? 'Needs attention' : 'For information') + '</div><div>' + esc(a.reason) + '</div>' +
+        (a.fix ? '<div class="fix"><b>Suggested fix</b>' + esc(a.fix) + '</div>' : '');
+    }).join('<hr style="border:none;border-top:1px solid #eee;margin:10px 0">');
+    var r = el.getBoundingClientRect();
+    pop.classList.remove('hidden');
+    pop.style.left = Math.min(window.innerWidth - 440, r.left) + 'px';
+    pop.style.top = (r.bottom + 6) + 'px';
+  }, true);
+
   // ------------------------------------------------------------------ fleet
   function loadFleet() {
     return api('GET', 'api/v1/fleet').then(function (f) {
       state.fleet = f;
-      $('edition').textContent = (f.edition || 'lite');
-      $('cycle').textContent = f.lastCycle ? 'Checked ' + ago(f.lastCycle) + ' · every ' + f.interval + ' s' : 'Waiting for first check';
+      document.title = f.appName;
+      $('appName').textContent = f.appName;
+      $('edition').textContent = f.edition === 'full' ? 'Data' : 'Platform';
+      document.querySelectorAll('.full-only').forEach(function (el) { el.classList.toggle('hidden', f.edition !== 'full'); });
+      document.querySelectorAll('.lite-only').forEach(function (el) { el.classList.toggle('hidden', f.edition === 'full'); });
+      var stale = !f.lastCycle || (Date.now() - new Date(f.lastCycle).getTime()) > Math.max(30000, (f.interval || 5) * 3000);
+      $('live').classList.toggle('stale', stale);
+      $('liveText').textContent = stale ? 'Waiting for checks' : 'Live · every ' + f.interval + ' s' + (f.edition === 'full' ? ' · data every ' + dur(f.dataInterval) : '');
+      $('cycle').textContent = f.lastCycle ? 'Checked ' + ago(f.lastCycle) : '';
       renderWarnings(f.warnings || []);
-      renderKpis(f);
-      renderEnvs(f.instances || []);
+      if (state.tab === 'overview' && !drag) {
+        renderKpis(f);
+        renderEnvs(f.instances || []);
+        if (state.selected) renderDetail(state.selected, false);
+      }
       fillInstanceSelects(f.instances || []);
-      if (state.selected) renderDetail(state.selected);
-    }).catch(function (e) { $('cycle').textContent = 'Report unavailable: ' + e.message; });
+      schedule((f.interval || 5) * 1000);
+    }).catch(function (e) { $('liveText').textContent = 'Report unavailable: ' + e.message; $('live').classList.add('stale'); schedule(10000); });
   }
+  function schedule(ms) { clearTimeout(state.timer); state.timer = setTimeout(loadFleet, Math.max(3000, ms)); }
 
   function renderWarnings(ws) {
     var important = ws.filter(function (w) { return w.level !== 'INFO'; });
     if (!important.length) { $('warnings').innerHTML = ''; return; }
     var lvl = important.some(function (w) { return w.level === 'ERROR'; }) ? 'ERROR' : 'WARNING';
-    $('warnings').innerHTML = '<div class="banner ' + lvl + '"><b>Configuration needs attention (' + important.length + ')</b><ul>' +
-      important.slice(0, 8).map(function (w) { return '<li><code>' + esc(w.key) + '</code> ' + esc(w.message) + '</li>'; }).join('') +
-      (important.length > 8 ? '<li>... see Configuration</li>' : '') + '</ul></div>';
+    $('warnings').innerHTML = '<details class="banner ' + lvl + '"' + (lvl === 'ERROR' ? ' open' : '') + '><summary>' + ic('warn', 'sm') + ' Configuration needs attention (' + important.length + ')</summary><ul>' +
+      important.map(function (w) { return '<li><code>' + esc(w.key) + '</code> ' + esc(w.message) + '</li>'; }).join('') + '</ul></details>';
   }
 
   function renderKpis(f) {
-    var inst = f.instances || [];
+    var inst = (f.instances || []).filter(function (s) { return s.overall !== 'DISABLED'; });
     var up = inst.filter(function (s) { return s.health && s.health.status === 'UP'; }).length;
     var crit = 0, warn = 0;
     (f.openAlerts || []).forEach(function (a) { if (a.severity === 'CRITICAL') crit++; else warn++; });
-    var tables = 0, tablesOk = 0;
-    inst.forEach(function (s) { (s.checks || []).forEach(function (c) { tables++; if (c.status === 'OK') tablesOk++; }); });
-    $('kpis').innerHTML = [
-      ['EBX environments up', up + ' / ' + inst.length],
-      ['Critical alerts', crit],
-      ['Warnings', warn],
-      ['Key tables healthy', tables ? tablesOk + ' / ' + tables : '-']
-    ].map(function (k) { return '<div class="kpi"><div class="l">' + esc(k[0]) + '</div><div class="v">' + esc(k[1]) + '</div></div>'; }).join('');
+    var tiles = [
+      { icon: 'server', tone: up === inst.length && inst.length ? 'ok' : (up === 0 ? 'crit' : 'warn'), v: up + ' / ' + inst.length, l: 'EBX environments up', s: inst.length - up ? (inst.length - up) + ' not answering' : 'all answering', go: '#overview' },
+      { icon: 'siren', tone: crit ? 'crit' : 'ok', v: crit, l: 'Critical alerts', s: crit ? 'action needed now' : 'none open', go: '#alerts' },
+      { icon: 'warn', tone: warn ? 'warn' : 'ok', v: warn, l: 'Warnings', s: warn ? 'worth a look' : 'none open', go: '#alerts' }
+    ];
+    if (f.edition === 'full') {
+      var t = 0, ok = 0;
+      inst.forEach(function (s) { (s.checks || []).forEach(function (c) { t++; if (c.status === 'OK') ok++; }); });
+      tiles.push({ icon: 'shield', tone: !t ? 'off' : ok === t ? 'ok' : 'warn', v: t ? ok + ' / ' + t : '-', l: 'Business data health', s: t ? (t - ok ? (t - ok) + ' data sets need attention' : 'all as expected') : 'no data chosen yet', go: '#config' });
+    } else {
+      var jmx = inst.filter(function (s) { return s.jvm && s.jvm.status === 'OK'; }).length;
+      tiles.push({ icon: 'cpu', tone: jmx === inst.length && inst.length ? 'main' : 'off', v: jmx + ' / ' + inst.length, l: 'JVMs monitored', s: 'heap, GC, threads over JMX', go: '#overview' });
+    }
+    $('kpis').innerHTML = tiles.map(function (k) {
+      return '<div class="kpi tone-' + k.tone + '" data-key="' + k.icon + '" data-go="' + k.go + '">' + grip() + '<div class="badge">' + ic(k.icon, 'lg') + '</div><div><div class="v">' + esc(k.v) + '</div><div class="l">' + esc(k.l) + '</div><div class="s">' + esc(k.s) + '</div></div></div>';
+    }).join('');
+    document.querySelectorAll('.kpi[data-go]').forEach(function (el) { el.onclick = function (e) { if (!e.target.closest('.grip')) location.hash = el.dataset.go; }; });
+    applyOrder($('kpis'));
   }
 
   function renderEnvs(list) {
@@ -116,74 +277,226 @@
       $('envs').innerHTML = '<div class="panel empty">No EBX environment yet. Open <a href="#config">Configuration</a> and add one.</div>';
       return;
     }
-    var order = { prod: 0, uat: 1, stage: 2, test: 3, dev: 4, custom: 5 };
-    var rank = function (e) { return e in order ? order[e] : 9; };
+    var order = { prod: 0, uat: 1, stage: 2, test: 3, dev: 4 };
+    var rank = function (e) { e = (e || '').toLowerCase(); return e in order ? order[e] : 9; };
     list = list.slice().sort(function (a, b) { return rank(a.environment) - rank(b.environment); });
     $('envs').innerHTML = list.map(function (s) {
-      var h = s.health || {}, d = s.database || {}, sc = s.scheduler || {}, wf = s.workflow || {}, lg = s.logs || {};
-      var tables = (s.checks || []).map(function (c) { return chip(c.status === 'OK' ? 'OK' : c.status); }).join(' ');
-      return '<div class="env ' + esc(s.overall) + (state.selected === s.id ? ' selected' : '') + '" data-id="' + esc(s.id) + '">' +
-        '<div class="head"><span class="name">' + esc(s.id) + '</span>' + chip(s.environment, 'envtag') + '<span style="flex:1"></span>' + chip(s.overall) + '</div>' +
-        '<div class="url">' + esc(s.baseUrl) + '</div><div style="height:8px"></div>' +
-        '<div class="lines">' +
-        '<span class="k">EBX</span><span>' + chip(h.status) + ' ' + (h.status === 'UP' ? esc(h.latencyMs) + ' ms' : esc(h.error || '')) + '</span>' +
-        '<span class="k">Database</span><span>' + chip(d.status) + ' ' + (d.status === 'UP' ? esc(d.product) + ' · ' + esc(d.latencyMs) + ' ms' : '') + '</span>' +
-        '<span class="k">Scheduler</span><span>' + chip(sc.state || sc.status) + (sc.failedExecutions ? ' ' + esc(sc.failedExecutions) + ' failed runs' : '') + '</span>' +
-        '<span class="k">Workflow</span><span>' + chip(wf.status) + '</span>' +
-        (lg.enabled ? '<span class="k">Logs</span><span>' + esc(lg.errors) + ' errors · ' + esc(lg.warnings) + ' warnings · ' + esc(lg.ignored) + ' known</span>' : '') +
-        (tables ? '<span class="k">Key tables</span><span>' + tables + '</span>' : '') +
-        '<span class="k">Alerts</span><span>' + esc(s.openCritical || 0) + ' critical · ' + esc(s.openWarning || 0) + ' warning</span>' +
-        '</div></div>';
+      var h = s.health || {}, d = s.database || {}, wf = s.workflow || {}, lg = s.logs || {}, jv = s.jvm || {}, tc = s.tomcat || {}, p = s.platform || {};
+      var heap = jv.oldGenAfterGcPercent !== null && jv.oldGenAfterGcPercent !== undefined ? jv.oldGenAfterGcPercent : jv.heapPercent;
+      var rows = [
+        ['globe', 'EBX', statusChip(h.status, s, 'ebx') + (h.status === 'UP' ? ' <span class="muted">' + esc(h.latencyMs) + ' ms</span>' : '') + (p.ebxVersion ? ' <span class="muted">v' + esc(p.ebxVersion) + '</span>' : '')],
+        ['db', 'Database', statusChip(d.status, s, 'database') + (d.status === 'UP' ? ' <span class="muted">' + esc(d.product) + ' · ' + esc(d.latencyMs) + ' ms</span>' : '')],
+        ['flow', 'Workflow', statusChip(wf.status, s, 'workflow')]
+      ];
+      if (jv.status === 'OK') rows.push(['mem', 'Heap', '<span class="inline">' + meter(heap) + '<span>' + pct(heap) + ' of ' + gb(jv.heapMaxMb) + '</span></span>' + why(s, 'jvm')]);
+      else if (jv.status && jv.status !== 'OFF') rows.push(['mem', 'JVM', statusChip('ERROR', s, 'jvm')]);
+      if (tc.enabled) rows.push(['server', 'Tomcat', esc(tc.requests) + ' req · ' + (tc.errors5xx ? '<b style="color:var(--crit)">' + esc(tc.errors5xx) + ' 5xx</b>' : '0 5xx') + (jv.tomcatMaxThreads ? ' · threads ' + esc(jv.tomcatBusyThreads) + '/' + esc(jv.tomcatMaxThreads) : '') + why(s, 'tomcat')]);
+      if (lg.enabled) rows.push(['file', 'Logs', esc(lg.errors) + ' errors · ' + esc(lg.warnings) + ' warnings · ' + esc(lg.ignored) + ' known' + why(s, 'logs')]);
+      if (s.edition === 'full' && (s.checks || []).length) {
+        var bad = s.checks.filter(function (c) { return c.status !== 'OK'; }).length;
+        rows.push(['shield', 'Data', (bad ? chip(bad + ' to check', 'WARNING') : chip('OK')) + ' <span class="muted">' + s.checks.length + ' data sets</span>' + why(s, 'data')]);
+      }
+      return '<div class="env ' + esc(s.overall) + (state.selected === s.id ? ' selected' : '') + '" data-id="' + esc(s.id) + '" data-key="' + esc(s.id) + '">' +
+        '<div class="head"><a class="name" href="' + esc(s.ebxUrl || s.baseUrl) + '" target="_blank" rel="noopener" title="Open EBX in a new tab">' + esc(s.id) + ic('ext', 'sm') + '</a>' + chip(s.environment, 'envtag') + '<span style="flex:1"></span>' + chip(s.overall) + grip() + '</div>' +
+        '<div class="url">' + esc(s.baseUrl) + '</div>' +
+        '<div class="lines">' + rows.map(function (r) { return '<span class="ic">' + ic(r[0], 'sm') + '</span><span class="k">' + r[1] + '</span><span>' + r[2] + '</span>'; }).join('') + '</div>' +
+        '<div class="hint" style="margin-top:8px">' + esc(s.openCritical || 0) + ' critical · ' + esc(s.openWarning || 0) + ' warning · checked ' + ago(s.collectedAt) + '</div></div>';
     }).join('');
     document.querySelectorAll('.env').forEach(function (el) {
-      el.addEventListener('click', function () { state.selected = el.dataset.id; renderEnvs(state.fleet.instances); renderDetail(el.dataset.id); });
+      el.addEventListener('click', function (e) {
+        if (e.target.closest('a') || e.target.closest('[data-why]') || e.target.closest('.grip')) return;
+        state.selected = state.selected === el.dataset.id ? null : el.dataset.id;
+        renderEnvs(state.fleet.instances);
+        renderDetail(state.selected, true);
+      });
     });
+    applyOrder($('envs'));
   }
 
-  function renderDetail(id) {
-    var s = (state.fleet.instances || []).filter(function (x) { return x.id === id; })[0];
+  // ------------------------------------------------------------------ drill-down for one environment
+  function fact(icon, k, v) { return '<span class="ic">' + ic(icon, 'sm') + '</span><span class="k">' + esc(k) + '</span><span class="v">' + (v === null || v === undefined || v === '' ? '<span class="muted">-</span>' : esc(v)) + '</span>'; }
+  function ring(p, label, sub) {
+    var r = 32, c = 2 * Math.PI * r, v = Math.min(100, Math.max(0, p || 0));
+    var col = level(p) === 'crit' ? 'var(--crit)' : level(p) === 'warn' ? '#E3A008' : 'var(--main)';
+    return '<div class="gauge"><svg viewBox="0 0 84 84"><circle cx="42" cy="42" r="' + r + '" fill="none" stroke="#EEEEF2" stroke-width="10"/>' +
+      '<circle cx="42" cy="42" r="' + r + '" fill="none" stroke="' + col + '" stroke-width="10" stroke-linecap="round" stroke-dasharray="' + (c * v / 100).toFixed(1) + ' ' + c.toFixed(1) + '" transform="rotate(-90 42 42)"/>' +
+      '<text x="42" y="47" text-anchor="middle" font-size="15" font-weight="700" fill="var(--text)">' + (p === null || p === undefined ? '-' : Math.round(p) + '%') + '</text></svg>' +
+      '<div><div class="gv">' + esc(label) + '</div><div class="gl">' + sub + '</div></div></div>';
+  }
+
+  var CHARTS = [
+    ['EBX response', 'health_latency_ms', ' ms'], ['Database response', 'db_latency_ms', ' ms'], ['Heap used', 'jvm_heap_percent', ' %'],
+    ['GC time', 'jvm_gc_time_percent', ' %'], ['JVM CPU', 'jvm_cpu_percent', ' %'], ['Tomcat busy threads', 'tomcat_busy_threads', ''],
+    ['Requests per minute', 'http_requests_per_min', ''], ['HTTP 5xx per minute', 'http_5xx_per_min', ''], ['Repository heartbeat', 'db_heartbeat_ms', ' ms'],
+    ['Workflow service', 'workflow_latency_ms', ' ms'], ['Free machine RAM', 'machine_free_ram_mb', ' MB']
+  ];
+
+  function renderDetail(id, scroll) {
     var box = $('detail');
+    var s = id && (state.fleet.instances || []).filter(function (x) { return x.id === id; })[0];
     if (!s) { box.classList.add('hidden'); return; }
     box.classList.remove('hidden');
-    var checks = (s.checks || []).map(function (c) {
-      return '<tr><td>' + esc(c.dataspace) + ' / ' + esc(c.dataset) + '</td><td>' + esc(c.table) + '</td><td>' + chip(c.status) + (c.error ? ' <span class="muted">' + esc(c.error) + '</span>' : '') + '</td>' +
-        '<td class="right">' + (c.rows === null ? '-' : esc(Number(c.rows).toLocaleString())) + '</td>' +
-        '<td>' + (c.ageSeconds === null ? '-' : dur(c.ageSeconds) + (c.ageApproximate ? ' (est.)' : '')) + (c.freshnessLimitSeconds ? ' / ' + dur(c.freshnessLimitSeconds) : '') + '</td>' +
-        '<td class="right">' + (c.baseline ? Math.round(c.baseline).toLocaleString() : '-') + '</td></tr>';
-    }).join('');
-    box.innerHTML = '<div class="row" style="align-items:center"><div><h2 style="margin:0">' + esc(s.id) + ' ' + chip(s.environment, 'envtag') + '</h2>' +
-      '<div class="hint">Last check ' + ago(s.collectedAt) + ' · took ' + esc(s.cycleMs) + ' ms</div></div>' +
-      '<div class="auto"><button class="secondary" id="aiOne">AI summary</button></div></div>' +
-      '<div id="aiOneOut" class="ai hidden" style="margin-top:12px"></div>' +
-      '<h3>Last 6 hours</h3><div class="charts">' +
-      chartBox('EBX response', 'health_latency_ms', ' ms') + chartBox('Database response', 'db_latency_ms', ' ms') +
-      chartBox('Workflow service', 'workflow_latency_ms', ' ms') + chartBox('Repository heartbeat', 'db_heartbeat_ms', ' ms') + '</div>' +
-      (checks ? '<h3>Business-critical tables</h3><table><thead><tr><th>Dataspace / dataset</th><th>Table</th><th>Status</th><th class="right">Rows</th><th>Last change / limit</th><th class="right">24 h average</th></tr></thead><tbody>' + checks + '</tbody></table>' : '') +
-      (s.logs && s.logs.lastError ? '<h3>Last error in the logs</h3><div class="mono" style="white-space:pre-wrap">' + esc(s.logs.lastError) + '</div>' : '');
+    var p = s.platform || {}, j = s.jvm || {}, t = s.tomcat || {}, d = s.jvmDetail;
+    var heapMax = p.maxHeapMb || j.heapMaxMb, heapUsed = p.usedHeapMb || j.heapUsedMb;
+    var ramUsedPct = p.machineRamMb && p.machineFreeRamMb !== null && p.machineFreeRamMb !== undefined ? 100 * (p.machineRamMb - p.machineFreeRamMb) / p.machineRamMb : null;
+    var adv = s.advice || [];
+    var html = '<div class="panel"><div class="row" style="align-items:center"><div><h2 style="margin:0">' + ic('monitor') +
+      '<a href="' + esc(s.ebxUrl) + '" target="_blank" rel="noopener" style="color:inherit">' + esc(s.id) + '</a> ' + chip(s.environment, 'envtag') + ' ' + chip(s.overall) + '</h2>' +
+      '<div class="hint">Checked ' + ago(s.collectedAt) + ' · took ' + esc(s.cycleMs) + ' ms' + (s.dataCollectedAt ? ' · data checked ' + ago(s.dataCollectedAt) : '') + '</div></div>' +
+      '<div class="auto"><button class="secondary" id="aiOne">' + ic('spark', 'sm') + 'AI summary</button></div><div class="auto"><button class="secondary" id="closeDetail">Close</button></div></div>' +
+      '<div id="aiOneOut" class="ai hidden" style="margin-top:12px"></div></div>';
+
+    var secs = [];
+    function sec(key, span, icon, title, body, extra) {
+      secs.push('<section class="panel tile span-' + span + '" data-key="' + key + '"><div class="th"><h3>' + ic(icon, 'sm') + esc(title) + '</h3>' + (extra || '') + grip() + '</div>' + body + '</section>');
+    }
+    sec('platform', 4, 'box', 'Platform', '<div class="facts">' +
+      fact('layers', 'EBX version', p.ebxVersion) + fact('globe', 'Application server', p.tomcatVersion) + fact('coffee', 'Java', p.javaVersion ? p.javaVersion + (p.javaVendor ? ' (' + p.javaVendor + ')' : '') : null) +
+      fact('monitor', 'Operating system', p.os) + fact('cpu', 'Processors', p.cpus) + fact('clock', 'Running since', p.startTime ? time(p.startTime) : null) +
+      fact('timer', 'Uptime', p.uptimeSeconds ? dur(p.uptimeSeconds) : null) + fact('hash', 'Process id', p.pid) + '</div>');
+    sec('memory', 4, 'mem', 'Memory',
+      ring(heapMax ? 100 * heapUsed / heapMax : null, 'Heap ' + gb(heapUsed) + ' of ' + gb(heapMax), 'Allocated max heap (-Xmx) ' + gb(heapMax) + (p.committedHeapMb ? ' · committed ' + gb(p.committedHeapMb) : '')) +
+      ring(j.oldGenAfterGcPercent, 'After garbage collection', 'Old generation still in use after the last GC: the real memory pressure') +
+      ring(ramUsedPct, 'Machine RAM ' + gb(p.machineRamMb), p.machineFreeRamMb ? gb(p.machineFreeRamMb) + ' free' + (p.systemLoad ? ' · load ' + p.systemLoad.toFixed(2) : '') : 'not available'));
+    sec('activity', 4, 'pulse', 'Activity', '<div class="facts">' +
+      fact('cpu', 'JVM CPU', pct(j.cpuPercent)) + fact('refresh', 'GC time (last interval)', pct(j.gcTimePercent)) + fact('flow', 'Threads', j.threads) +
+      fact('alert', 'Deadlocked threads', j.deadlocked) + fact('server', 'Tomcat threads busy', j.tomcatMaxThreads ? j.tomcatBusyThreads + ' of ' + j.tomcatMaxThreads : null) +
+      fact('globe', 'Requests (last interval)', t.enabled ? t.requests : null) + fact('warn', 'HTTP 5xx / 4xx', t.enabled ? t.errors5xx + ' / ' + t.errors4xx : null) +
+      fact('file', 'Log errors (last interval)', s.logs && s.logs.enabled ? s.logs.errors : null) + '</div>');
+    sec('attention', 12, 'alert', 'What needs attention', adv.length ? adv.map(function (a) {
+      return '<div class="adv"><span class="ic ' + esc(a.level) + '">' + ic(a.level === 'INFO' ? 'info' : 'alert') + '</span><div><b>' + esc(a.reason) + '</b>' + (a.fix ? '<div class="fix">' + ic('check', 'sm') + ' ' + esc(a.fix) + '</div>' : '') + '</div></div>';
+    }).join('') : '<div class="allgood">' + ic('check') + ' Nothing to fix. Everything on this environment looks as expected.</div>');
+    sec('trends', 12, 'chart', 'Live trends', '<div class="hint" style="margin:-4px 0 10px">Moves with every check. Click a chart to enlarge it; drag its handle to reorder.</div><div class="charts" data-sort="charts">' +
+      CHARTS.map(function (c) { return '<div class="chart" data-key="' + c[1] + '" data-metric="' + c[1] + '" data-title="' + esc(c[0]) + '" data-unit="' + esc(c[2]) + '"><div class="t"><span>' + esc(c[0]) + '</span><span class="tv"><b id="v-' + c[1] + '">-</b>' + grip() + '</span></div><svg id="c-' + c[1] + '"></svg></div>'; }).join('') + '</div>',
+      '<div class="charttools" id="ranges">' + RANGES.map(function (r) { return '<button data-range="' + r[0] + '" class="' + (state.range === r[0] ? 'on' : '') + '">' + r[1] + '</button>'; }).join('') + '</div>');
+
+    if (s.edition === 'full') {
+      var rowsHtml = (s.checks || []).map(function (c) {
+        return '<tr><td><b>' + esc(c.table.replace('/root/', '')) + '</b><div class="hint">' + esc(c.dataspace) + ' / ' + esc(c.dataset) + ' · ' + esc(c.table) + '</div></td>' +
+          '<td>' + statusChip(c.status === 'OK' ? 'OK' : c.status, s, 'data:' + c.subject) + (c.error ? '<div class="hint">' + esc(c.error) + '</div>' : '') + '</td>' +
+          '<td class="right">' + num(c.rows) + '</td><td>' + (c.ageSeconds === null ? '-' : dur(c.ageSeconds) + (c.ageApproximate ? ' (est.)' : '')) + (c.freshnessLimitSeconds ? ' <span class="muted">/ ' + dur(c.freshnessLimitSeconds) + '</span>' : '') + '</td>' +
+          '<td class="right">' + (c.baseline ? num(Math.round(c.baseline)) : '-') + '</td></tr>';
+      }).join('');
+      sec('data', 12, 'shield', 'Business data health', rowsHtml ? '<div class="scrollx"><table><thead><tr><th>Data</th><th>Status</th><th class="right">Records</th><th>Last change / limit</th><th class="right">24 h average</th></tr></thead><tbody>' + rowsHtml + '</tbody></table></div>'
+        : '<div class="muted">No data chosen yet. <a href="#config" data-goto="data">Choose data</a>.</div>');
+      if (d) {
+        sec('pools', 4, 'mem', 'Memory pools', '<table><tbody>' + (d.pools || []).map(function (m) {
+          return '<tr><td>' + esc(m.name) + '<div class="hint">' + esc(m.type) + '</div></td><td style="width:40%">' + (m.percent !== null ? '<span class="inline">' + meter(m.percent) + pct(m.percent) + '</span>' : '') + '</td><td class="right">' + gb(m.usedMb) + (m.maxMb ? ' / ' + gb(m.maxMb) : '') + '</td></tr>';
+        }).join('') + '</tbody></table>');
+        sec('gc', 4, 'refresh', 'Garbage collectors and classes', '<div class="facts">' + (d.collectors || []).map(function (g) { return fact('refresh', g.name, num(g.count) + ' runs · ' + num(g.timeMs) + ' ms'); }).join('') +
+          fact('box', 'Classes loaded', num(d.classesLoaded)) + fact('flow', 'Peak / daemon threads', (d.peakThreads || '-') + ' / ' + (d.daemonThreads || '-')) +
+          fact('file', 'Open files', d.openFiles !== null ? num(d.openFiles) + (d.maxFiles ? ' of ' + num(d.maxFiles) : '') : null) + fact('server', 'Active web sessions', d.activeSessions) + '</div>');
+        sec('requests', 4, 'globe', 'Tomcat requests and pools', '<div class="scrollx"><table><tbody>' + (d.requests || []).map(function (r) {
+          return '<tr><td>' + esc(r.connector) + '</td><td class="right">' + num(r.requestCount) + ' req</td><td class="right">' + num(r.errorCount) + ' errors</td><td class="right">max ' + num(r.maxTimeMs) + ' ms</td></tr>';
+        }).join('') + (d.connectionPools || []).map(function (c) {
+          return '<tr><td>' + ic('db', 'sm') + ' ' + esc(c.name) + '</td><td class="right">' + esc(c.active) + ' active</td><td class="right">' + esc(c.idle) + ' idle</td><td class="right">max ' + esc(c.max) + '</td></tr>';
+        }).join('') + '</tbody></table></div>');
+      }
+    }
+
+    var timings = s.timings || {};
+    var slowMs = (state.fleet && state.fleet.slowCheckMs) || 10000;
+    var maxMs = Math.max.apply(null, Object.keys(timings).map(function (k) { return timings[k]; }).concat([1]));
+    sec('timings', 6, 'timer', 'How long each check took', '<div class="timings">' + Object.keys(timings).map(function (k) {
+      var ms = timings[k], slow = ms > slowMs;
+      return '<span class="k">' + (slow ? ic('warn', 'sm') + ' ' : '') + esc(k) + '</span><span class="bar' + (slow ? ' slow' : '') + '"><i style="width:' + Math.max(2, 100 * ms / maxMs).toFixed(1) + '%"></i></span><span class="v' + (slow ? ' slow' : '') + '">' + (ms >= 1000 ? (ms / 1000).toFixed(1) + ' s' : ms + ' ms') + '</span>';
+    }).join('') + '</div><div class="hint" style="margin-top:8px">Every call has a time limit, so EBX is never kept busy. Anything slower than ' + Math.round(slowMs / 1000) + ' s raises a warning.</div>');
+
+    if (s.logs && s.logs.lastError) sec('lasterror', 6, 'file', 'Last error in the EBX logs', '<div class="mono logline">' + esc(s.logs.lastError) + '</div>');
+    html += '<div class="dgrid" data-sort="detail-' + (s.edition === 'full' ? 'full' : 'lite') + '">' + secs.join('') + '</div>';
+
+
+    var aiOpen = $('aiOneOut') && !$('aiOneOut').classList.contains('hidden') ? $('aiOneOut').textContent : null;
+    box.innerHTML = html;
+    if (aiOpen) { $('aiOneOut').classList.remove('hidden'); $('aiOneOut').textContent = aiOpen; }
     $('aiOne').onclick = function () { aiSummary(s.id, $('aiOneOut')); };
-    ['health_latency_ms', 'db_latency_ms', 'workflow_latency_ms', 'db_heartbeat_ms'].forEach(function (m) { loadChart(s.id, m); });
+    $('closeDetail').onclick = function () { state.selected = null; renderEnvs(state.fleet.instances); renderDetail(null); };
+    document.querySelectorAll('#ranges [data-range]').forEach(function (b) { b.onclick = function () { state.range = Number(b.dataset.range); renderDetail(s.id, false); }; });
+    document.querySelectorAll('.chart').forEach(function (c) { c.onclick = function (e) { if (!e.target.closest('.grip')) openModal(s.id, c.dataset.metric, c.dataset.title, c.dataset.unit); }; });
+    box.querySelectorAll('[data-sort]').forEach(applyOrder);
+    document.querySelectorAll('[data-goto]').forEach(function (a) { a.onclick = function () { state.cfgPane = a.dataset.goto; }; });
+    CHARTS.forEach(function (c) { loadChart(s.id, c[1], c[2]); });
+    if (scroll) box.scrollIntoView({ behavior: 'smooth' });
   }
 
-  function chartBox(title, metric, unit) {
-    return '<div class="chart"><div class="t">' + esc(title) + '<b id="v-' + metric + '">-</b></div><svg id="c-' + metric + '" data-unit="' + esc(unit) + '" viewBox="0 0 300 70" preserveAspectRatio="none"></svg></div>';
+  // ------------------------------------------------------------------ charts: time axis always ends at "now", so the line scrolls
+  function drawChart(svg, pts, minutes, unit, big) {
+    var W = svg.clientWidth || 300, H = svg.clientHeight || 76;
+    var padL = big ? 52 : 4, padB = big ? 26 : 4, padT = 6, padR = big ? 14 : 4;
+    var now = Date.now(), x0 = now - minutes * 60000;
+    var main = getComputedStyle(document.documentElement).getPropertyValue('--main').trim() || '#7F17FF';
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    if (!pts || !pts.length) { svg.innerHTML = '<text x="' + W / 2 + '" y="' + H / 2 + '" text-anchor="middle" fill="#909090" font-size="11">no data in this window</text>'; return; }
+    var ys = pts.map(function (p) { return p[1]; });
+    var yMax = Math.max.apply(null, ys) * 1.15 || 1;
+    var X = function (t) { return padL + (t - x0) / (now - x0) * (W - padL - padR); };
+    var Y = function (v) { return H - padB - v / yMax * (H - padB - padT); };
+    var line = pts.filter(function (p) { return p[0] >= x0; }).map(function (p, i) { return (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1); }).join(' ');
+    var first = pts.filter(function (p) { return p[0] >= x0; })[0];
+    var last = pts[pts.length - 1];
+    var g = '';
+    if (big) {
+      for (var k = 0; k <= 4; k++) {
+        var v = yMax * k / 4, y = Y(v);
+        g += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + y + '" y2="' + y + '" stroke="#EEEEF2"/><text x="' + (padL - 6) + '" y="' + (y + 4) + '" text-anchor="end" font-size="11" fill="#909090">' + (v >= 100 ? Math.round(v) : v.toFixed(1)) + '</text>';
+      }
+      for (var m = 0; m <= 6; m++) {
+        var tt = x0 + (now - x0) * m / 6, xx = X(tt), dt = new Date(tt);
+        var lab = minutes > 1440 ? dt.toLocaleDateString() : dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        g += '<text x="' + xx + '" y="' + (H - 6) + '" text-anchor="middle" font-size="11" fill="#909090">' + lab + '</text>';
+      }
+    }
+    svg.innerHTML = g + (first ? '<path d="' + line + ' L' + X(last[0]).toFixed(1) + ' ' + (H - padB) + ' L' + X(first[0]).toFixed(1) + ' ' + (H - padB) + ' Z" fill="' + main + '" fill-opacity=".10"/>' : '') +
+      '<path d="' + line + '" fill="none" stroke="' + main + '" stroke-width="' + (big ? 2 : 1.6) + '"/>' +
+      '<circle cx="' + X(last[0]).toFixed(1) + '" cy="' + Y(last[1]).toFixed(1) + '" r="3" fill="' + main + '"/>';
+    svg._pts = pts; svg._X = X; svg._Y = Y; svg._unit = unit;
   }
-
-  function loadChart(id, metric) {
-    api('GET', 'api/v1/instances/' + encodeURIComponent(id) + '/series?hours=6&metric=' + metric).then(function (pts) {
-      var svg = $('c-' + metric);
-      if (!svg) return;
-      if (!pts || pts.length < 2) { svg.innerHTML = '<text x="150" y="40" text-anchor="middle" fill="#909090" font-size="11">no data yet</text>'; return; }
-      var xs = pts.map(function (p) { return p[0]; }), ys = pts.map(function (p) { return p[1]; });
-      var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), y1 = Math.max.apply(null, ys) * 1.15 || 1;
-      var path = pts.map(function (p, i) {
-        var x = (p[0] - x0) / ((x1 - x0) || 1) * 296 + 2, y = 66 - p[1] / y1 * 60;
-        return (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1);
-      }).join(' ');
-      var main = getComputedStyle(document.documentElement).getPropertyValue('--main').trim() || '#7F17FF';
-      svg.innerHTML = '<path d="' + path + ' L298 68 L2 68 Z" fill="' + main + '" fill-opacity=".10"></path><path d="' + path + '" fill="none" stroke="' + main + '" stroke-width="1.6" vector-effect="non-scaling-stroke"></path>';
-      $('v-' + metric).textContent = Math.round(ys[ys.length - 1]) + svg.dataset.unit;
+  function paintChart(metric, pts, unit) {
+    var svg = $('c-' + metric);
+    if (!svg) return;
+    drawChart(svg, pts, state.range, unit, false);
+    if (pts && pts.length) $('v-' + metric).textContent = (Math.round(pts[pts.length - 1][1] * 10) / 10) + unit;
+  }
+  function redrawCharts() {
+    CHARTS.forEach(function (c) { var hit = state.cache[state.selected + '|' + c[1] + '|' + state.range]; if (hit) paintChart(c[1], hit, c[2]); });
+  }
+  function loadChart(id, metric, unit) {
+    var ck = id + '|' + metric + '|' + state.range;
+    if (state.cache[ck]) paintChart(metric, state.cache[ck], unit);
+    api('GET', 'api/v1/instances/' + encodeURIComponent(id) + '/series?minutes=' + state.range + '&metric=' + metric).then(function (pts) {
+      state.cache[ck] = pts;
+      if (!drag) paintChart(metric, pts, unit);
     }).catch(function () { });
   }
+  function openModal(id, metric, title, unit) {
+    var m = $('modal');
+    m.classList.remove('hidden');
+    $('mTitle').textContent = title + ' · ' + id;
+    var draw = function () {
+      api('GET', 'api/v1/instances/' + encodeURIComponent(id) + '/series?minutes=' + state.range + '&metric=' + metric).then(function (pts) { drawChart($('mChart'), pts, state.range, unit, true); });
+    };
+    $('mRanges').innerHTML = RANGES.map(function (r) { return '<button data-r="' + r[0] + '" class="' + (state.range === r[0] ? 'on' : '') + '">' + r[1] + '</button>'; }).join('');
+    document.querySelectorAll('#mRanges [data-r]').forEach(function (b) {
+      b.onclick = function () { state.range = Number(b.dataset.r); document.querySelectorAll('#mRanges button').forEach(function (x) { x.classList.toggle('on', x === b); }); draw(); };
+    });
+    draw();
+    clearInterval(state.modalTimer);
+    state.modalTimer = setInterval(draw, Math.max(3000, ((state.fleet && state.fleet.interval) || 5) * 1000));
+  }
+  $('mClose').onclick = function () { $('modal').classList.add('hidden'); clearInterval(state.modalTimer); $('tip').classList.add('hidden'); if (state.selected) renderDetail(state.selected, false); };
+  $('mChart').addEventListener('mousemove', function (e) {
+    var svg = $('mChart'), pts = svg._pts;
+    if (!pts || !pts.length) return;
+    var r = svg.getBoundingClientRect(), x = (e.clientX - r.left) * (svg.viewBox.baseVal.width / r.width);
+    var best = pts[0];
+    pts.forEach(function (p) { if (Math.abs(svg._X(p[0]) - x) < Math.abs(svg._X(best[0]) - x)) best = p; });
+    var tip = $('tip');
+    tip.classList.remove('hidden');
+    tip.textContent = new Date(best[0]).toLocaleString() + '  ·  ' + (Math.round(best[1] * 10) / 10) + svg._unit;
+    tip.style.left = (e.clientX + 12) + 'px';
+    tip.style.top = (e.clientY - 30) + 'px';
+  });
+  $('mChart').addEventListener('mouseleave', function () { $('tip').classList.add('hidden'); });
 
   function aiSummary(instance, out) {
     out.classList.remove('hidden');
@@ -210,15 +523,14 @@
           '<td><b>' + esc(a.title) + '</b><div class="muted">' + esc(a.detail) + '</div><div class="hint">' + esc(a.ruleKey) + ' · ' + esc(a.id) + (a.suppressedBy ? ' · known issue ' + esc(a.suppressedBy) : '') + '</div>' +
           '<div class="ai hidden" id="ex-' + esc(a.id) + '" style="margin-top:8px"></div></td>' +
           '<td>' + time(a.firstSeen) + '</td><td>' + ago(a.lastSeen) + '</td><td>' + esc(a.occurrences) + '</td>' +
-          '<td><button class="secondary small" data-explain="' + esc(a.id) + '">Explain</button></td></tr>';
-      }).join('') : '<tr><td colspan="7" class="empty">No alerts</td></tr>';
+          '<td><button class="secondary small" data-explain="' + esc(a.id) + '">' + ic('spark', 'sm') + 'Explain</button></td></tr>';
+      }).join('') : '<tr><td colspan="7" class="empty">' + ic('check') + ' No alerts</td></tr>';
       document.querySelectorAll('[data-explain]').forEach(function (b) {
         b.onclick = function () {
           var out = $('ex-' + b.dataset.explain);
           out.classList.remove('hidden');
           out.textContent = 'Explaining...';
-          api('GET', 'api/v1/ai/explain/' + encodeURIComponent(b.dataset.explain)).then(function (r) { out.textContent = r.summary || r.error; })
-            .catch(function (e) { out.textContent = e.message; });
+          api('GET', 'api/v1/ai/explain/' + encodeURIComponent(b.dataset.explain)).then(function (r) { out.textContent = r.summary || r.error; }).catch(function (e) { out.textContent = e.message; });
         };
       });
     }).catch(function (e) { toast(e.message, true); });
@@ -241,7 +553,7 @@
           var ev = rows.filter(function (r) { return String(r.id) === b.dataset.known; })[0];
           var first = (ev.message || '').split('\n')[0];
           $('kText').value = first.length > 120 ? first.substring(0, 120) : first;
-          $('kSource').value = ev.source && ev.source.indexOf('alert:') === 0 ? ev.source : (ev.source || '');
+          $('kSource').value = ev.source || '';
           $('kScope').value = ev.instance || '*';
           location.hash = '#known';
         };
@@ -259,13 +571,10 @@
         return '<tr><td>' + chip(k.state) + '</td><td class="msg">' + esc(k.text) + '<div class="hint">' + esc(k.type) + ' · ' + esc(k.id) + '</div></td>' +
           '<td>' + esc(k.scope) + '<div class="hint">' + esc(k.source || 'any source') + '</div></td><td>' + esc(k.action) + '</td>' +
           '<td>' + esc(k.owner) + '<div class="hint">' + esc(k.reason) + '</div></td><td>' + esc(k.expires) + '</td><td class="right">' + esc(counts[k.id] || 0) + '</td>' +
-          '<td>' + (state.me.admin ? '<button class="danger small" data-rm="' + esc(k.id) + '">Remove</button>' : '') + '</td></tr>';
+          '<td>' + (state.me.admin ? '<button class="danger small" data-rm="' + esc(k.id) + '">' + ic('trash', 'sm') + '</button>' : '') + '</td></tr>';
       }).join('') : '<tr><td colspan="8" class="empty">No known-issue rules</td></tr>';
       document.querySelectorAll('[data-rm]').forEach(function (b) {
-        b.onclick = function () {
-          api('DELETE', 'api/v1/ignore-rules/' + encodeURIComponent(b.dataset.rm)).then(function () { toast('Rule removed'); loadKnown(); })
-            .catch(function (e) { toast(e.message, true); });
-        };
+        b.onclick = function () { api('DELETE', 'api/v1/ignore-rules/' + encodeURIComponent(b.dataset.rm)).then(function () { toast('Rule removed'); loadKnown(); }).catch(function (e) { toast(e.message, true); }); };
       });
     }).catch(function (e) { toast(e.message, true); });
     if (state.me.admin) loadProposals();
@@ -276,17 +585,15 @@
   }
   $('kSearch').addEventListener('input', function () { clearTimeout(loadKnown.h); loadKnown.h = setTimeout(loadKnown, 250); });
   $('kAdd').onclick = function () {
-    api('POST', 'api/v1/ignore-rules', ruleForm()).then(function (r) {
-      toast('Rule ' + r.id + ' added'); $('kText').value = ''; $('kReason').value = ''; $('kMsg').textContent = ''; loadKnown();
-    }).catch(function (e) { $('kMsg').textContent = e.message; toast('Rule not added', true); });
+    api('POST', 'api/v1/ignore-rules', ruleForm()).then(function (r) { toast('Rule ' + r.id + ' added'); $('kText').value = ''; $('kReason').value = ''; $('kMsg').textContent = ''; loadKnown(); })
+      .catch(function (e) { $('kMsg').textContent = e.message; toast('Rule not added', true); });
   };
   $('kTryBtn').onclick = function () {
     api('POST', 'api/v1/ignore-rules/test', { text: $('kTry').value, source: $('kSource').value, instance: $('kScope').value === '*' ? '' : $('kScope').value })
       .then(function (r) { $('kMsg').textContent = r.matched ? 'Matched by rule ' + r.rule + ' (' + r.action + ')' : 'No active rule matches this text.'; })
       .catch(function (e) { $('kMsg').textContent = e.message; });
   };
-  (function defaultExpiry() { var d = new Date(); d.setDate(d.getDate() + 90); $('kExpires').value = d.toISOString().substring(0, 10); })();
-
+  (function () { var d = new Date(); d.setDate(d.getDate() + 90); $('kExpires').value = d.toISOString().substring(0, 10); })();
   function loadProposals() {
     api('GET', 'api/v1/proposals').then(function (rows) {
       $('pRows').innerHTML = rows.length ? rows.map(function (p) {
@@ -300,30 +607,39 @@
   }
 
   // ------------------------------------------------------------------ configuration
+  function cfgPane(name) {
+    state.cfgPane = name;
+    document.querySelectorAll('#cfgNav [data-cfg]').forEach(function (b) { b.classList.toggle('on', b.dataset.cfg === name); });
+    document.querySelectorAll('[data-cfgpane]').forEach(function (p) { p.classList.toggle('hidden', p.dataset.cfgpane !== name); });
+    if (name === 'data' && state.cfg && state.cfg.edition === 'full') pickerInit();
+    if (name === 'file' && !$('raw').value) $('rawLoad').click();
+    if (name === 'secrets') loadSecrets();
+    if (name === 'server') loadServer();
+  }
+  document.querySelectorAll('#cfgNav [data-cfg]').forEach(function (b) { b.onclick = function () { cfgPane(b.dataset.cfg); }; });
+  document.addEventListener('click', function (e) { var a = e.target.closest('[data-goto]'); if (a) { state.cfgPane = a.dataset.goto; if (state.tab === 'config') cfgPane(a.dataset.goto); } });
+
+  function val(id) { return $(id).value.trim(); }
+  function saveValues(values, msg) {
+    return api('PUT', 'api/v1/config/values', values).then(function (r) { toast(msg || 'Saved'); renderWarnings(r.warnings || []); loadConfig(); loadFleet(); })
+      .catch(function (e) { toast(e.message, true); });
+  }
+
   function loadConfig() {
     api('GET', 'api/v1/config').then(function (c) {
-      state.config = c;
+      state.cfg = c;
       $('cfgFile').textContent = 'File: ' + c.file + ' · store: ' + c.store;
+      // environments
       $('cfgEnvs').innerHTML = c.instances.length ? c.instances.map(function (i) {
-        return '<tr><td><b>' + esc(i.id) + '</b>' + (i.enabled ? '' : ' ' + chip('disabled')) + '</td><td>' + chip(i.environment, 'envtag') + '</td><td>' + esc(i.baseUrl) + '</td>' +
-          '<td>' + esc(i.user || '-') + '<div class="hint">' + esc(i.password) + '</div></td><td>' + esc(i.logs) + '<div class="hint">' + esc(i.logDir || '') + '</div></td>' +
-          '<td>' + esc(i.databaseSource) + '<div class="hint">' + esc(i.databaseUrl || i.ebxProperties || '') + '</div></td>' +
-          '<td style="white-space:nowrap">' + (state.me.admin ? '<button class="secondary small" data-edit="' + esc(i.id) + '">Edit</button> <button class="danger small" data-del="' + esc(i.id) + '">Remove</button>' : '') + '</td></tr>';
-      }).join('') : '<tr><td colspan="7" class="empty">No environments configured</td></tr>';
-      $('cfgChecks').innerHTML = c.checks.length ? c.checks.map(function (k) {
-        var vol = [k.volumeDeviation ? '±' + Math.round(k.volumeDeviation * 100) + ' %' : '', k.minRows ? 'min ' + k.minRows : '', k.maxRows ? 'max ' + k.maxRows : ''].filter(Boolean).join(', ');
-        return '<tr><td>' + esc(k.dataspace) + ' / ' + esc(k.dataset) + '</td><td>' + esc(k.table) + '</td><td>' + esc(k.freshness || '-') + '</td><td>' + esc(vol || '-') + '</td><td>' + esc(k.instances) + '</td>' +
-          '<td>' + (state.me.admin ? '<button class="danger small" data-delcheck="' + k.index + '">Remove</button>' : '') + '</td></tr>';
-      }).join('') : '<tr><td colspan="6" class="empty">No table checks yet</td></tr>';
-      var envs = Object.keys(c.alerts.environments || {}).map(function (k) { var e = c.alerts.environments[k]; return '<div>' + chip(k, 'envtag') + ' critical: ' + esc(e.critical) + ' · warning: ' + esc(e.warning) + '</div>'; }).join('');
-      $('cfgAlerts').innerHTML = '<div>Critical to <b>' + esc(c.alerts.criticalEmail || 'not set') + '</b></div><div>Warnings to <b>' + esc(c.alerts.warningEmail || c.alerts.criticalEmail || 'not set') + '</b></div>' +
-        '<div>SMTP: ' + esc(c.alerts.smtpHost || 'not set') + '</div><div>Webhook: ' + esc(c.alerts.webhook) + '</div><div style="margin-top:8px">' + envs + '</div>';
-      var mcpUrl = location.origin + (c.ai.mcpPath || '/mcp');
-      $('cfgAi').innerHTML = '<div>MCP server: ' + (c.ai.mcpEnabled ? chip('on', 'OK') + ' <code>' + esc(mcpUrl) + '</code>' : chip('off')) + '</div>' +
-        '<div>Clients: ' + esc((c.ai.mcpClients || []).join(', ') || 'none') + '</div><div>Assistants may propose known issues: ' + (c.ai.writeTools ? 'yes (admin approves)' : 'no') + '</div>' +
-        '<div>AI summaries: ' + esc(c.ai.provider || 'none') + (c.ai.model ? ' · ' + esc(c.ai.model) : '') + '</div>';
-      $('cfgMetrics').innerHTML = '<div>Prometheus: ' + (c.metrics.prometheus ? chip('on', 'OK') + ' <code>' + esc(location.origin) + '/actuator/prometheus</code>' : chip('off')) + '</div>' +
-        '<div>OTLP push: ' + (c.metrics.otlp ? chip('on', 'OK') : chip('off')) + '</div><div class="hint">Works with Grafana, Datadog, Dynatrace, Splunk and Elastic.</div>';
+        var paths = (i.paths || []).map(function (p) {
+          return '<div class="' + (p.reachable ? 'pathok' : 'pathbad') + '" title="' + esc(p.path) + '">' + ic(p.reachable ? 'check' : 'warn', 'sm') + esc(p.what) + (p.reachable ? '' : ': not reachable') + '</div>';
+        }).join('');
+        return '<tr><td><b>' + esc(i.id) + '</b>' + (i.enabled ? '' : ' ' + chip('disabled')) + '</td><td>' + chip(i.environment, 'envtag') + '</td><td><a href="' + esc(i.baseUrl) + '/ebx/" target="_blank" rel="noopener">' + esc(i.baseUrl) + '</a></td>' +
+          '<td>' + esc(i.user || '-') + '<div class="hint">' + esc(i.password) + '</div></td><td>' + (paths || '<span class="muted">none</span>') + '</td>' +
+          '<td>' + (i.databaseMonitored ? esc(i.databaseSource) + '<div class="hint">' + esc(i.databaseUrl || i.ebxProperties || '') + '</div>' : chip('not monitored')) + '</td>' +
+          '<td>' + (i.jmxEnabled ? 'JMX ' + (i.jmxLocal ? 'local' + (i.jmxLocalMatch ? ' (' + esc(i.jmxLocalMatch) + (i.jmxLocalHttpPort ? ', http ' + esc(i.jmxLocalHttpPort) : '') + ')' : '') : esc(i.jmxUrl || ((i.jmxHost || 'localhost') + ':' + (i.jmxPort || '')))) : '<span class="muted">JMX off</span>') + '</td>' +
+          '<td style="white-space:nowrap">' + (state.me.admin ? '<button class="secondary small" data-edit="' + esc(i.id) + '">' + ic('edit', 'sm') + 'Edit</button> <button class="danger small" data-del="' + esc(i.id) + '">' + ic('trash', 'sm') + '</button>' : '') + '</td></tr>';
+      }).join('') : '<tr><td colspan="8" class="empty">No environments configured</td></tr>';
       document.querySelectorAll('[data-edit]').forEach(function (b) { b.onclick = function () { openWizard(c.instances.filter(function (i) { return i.id === b.dataset.edit; })[0]); }; });
       document.querySelectorAll('[data-del]').forEach(function (b) {
         b.onclick = function () {
@@ -331,19 +647,298 @@
           api('DELETE', 'api/v1/config/instances/' + encodeURIComponent(b.dataset.del)).then(function () { toast('Removed'); loadConfig(); loadFleet(); }).catch(function (e) { toast(e.message, true); });
         };
       });
-      document.querySelectorAll('[data-delcheck]').forEach(function (b) {
-        b.onclick = function () { api('DELETE', 'api/v1/config/checks/' + b.dataset.delcheck).then(function () { toast('Removed'); loadConfig(); }).catch(function (e) { toast(e.message, true); }); };
-      });
+      renderChecks(c);
+      // alerts
+      var a = c.alerts;
+      $('cfgRouting').innerHTML = (a.routing || []).map(function (r, n) {
+        var sel = function (k, v) { return '<select data-r="' + n + '" data-k="' + k + '">' + ['email', 'email,webhook', 'webhook', 'none'].map(function (o) { return '<option' + (o === (v || 'email') ? ' selected' : '') + '>' + o + '</option>'; }).join('') + '</select>'; };
+        return '<tr data-env="' + esc(r.environment) + '"><td>' + chip(r.environment, 'envtag') + '</td><td>' + esc((r.instances || []).join(', ') || '-') + '</td>' +
+          '<td>' + sel('critical', r.critical) + '</td><td><input data-r="' + n + '" data-k="critical-email" value="' + esc(r.criticalEmail || '') + '" placeholder="' + esc(a.criticalEmail || 'default') + '"></td>' +
+          '<td>' + sel('warning', r.warning) + '</td><td><input data-r="' + n + '" data-k="warning-email" value="' + esc(r.warningEmail || '') + '" placeholder="' + esc(a.warningEmail || 'default') + '"></td></tr>';
+      }).join('');
+      $('mHost').value = a.smtpHost || ''; $('mPort').value = a.smtpPort || ''; $('mFrom').value = a.smtpFrom || ''; $('mUser').value = a.smtpUser || '';
+      $('mPwd').value = ''; $('mPwd').placeholder = a.smtpPassword && a.smtpPassword !== '(not set)' ? 'keep ' + a.smtpPassword : 'not set';
+      $('mCrit').value = a.criticalEmail || ''; $('mWarn').value = a.warningEmail || ''; $('mDigest').value = a.digest || '';
+      // monitoring
+      $('edSel').value = c.edition === 'full' ? 'full' : 'lite';
+      $('edHint').textContent = c.edition === 'full' ? 'Platform, application server and business data.' : 'Platform and application server: EBX, database ping, logs, JMX, failover.';
+      $('iPlatform').value = c.interval || ''; $('iData').value = c.dataInterval || '';
+      var t = c.thresholds || {};
+      $('tSlow').value = t.slowCheck || ''; $('tHeapW').value = t.heapWarningPercent || ''; $('tHeapC').value = t.heapCriticalPercent || ''; $('tGc').value = t.gcTimePercent || '';
+      $('tThreads').value = t.tomcatThreadsPercent || ''; $('t5xx').value = t.http5xxPercent || ''; $('tDb').value = t.dbSlow || '';
+      $('dataEvery').textContent = c.dataInterval || '300s';
+      $('cfgMetrics').innerHTML = '<div>Prometheus: ' + (c.metrics.prometheus ? chip('on', 'OK') + ' <code>' + esc(location.origin) + '/actuator/prometheus</code>' : chip('off')) + '</div>' +
+        '<div>OTLP push: ' + (c.metrics.otlp ? chip('on', 'OK') : chip('off')) + '</div><div class="hint">Works with Grafana, Datadog, Dynatrace, Splunk and Elastic.</div>';
+      var fs = c.full || {};
+      $('cfgFull').innerHTML = '<div class="facts">' + [['db', 'Deeper database checks', fs.deepDatabaseChecks], ['box', 'Archive to a database', fs.archive],
+        ['bell', 'On-call (critical alerts)', fs.oncall], ['plug', 'Companion tools', fs.integrations]].map(function (r) { return fact(r[0], r[1], r[2]); }).join('') + '</div><div class="hint">Settings under obs.full.* in the properties file.</div>';
+      // failover
+      var fo = c.failover || {};
+      var opts = '<option value="">-</option>' + c.instances.map(function (i) { return '<option>' + esc(i.id) + '</option>'; }).join('');
+      $('foMain').innerHTML = opts; $('foStandby').innerHTML = opts;
+      $('foOn').checked = !!fo.enabled; $('foMain').value = fo.instance || ''; $('foStandby').value = fo.standby || ''; $('foAfter').value = fo.afterFailures || 5;
+      $('foCool').value = fo.cooldown || ''; $('foDb').checked = fo.requireDatabaseUp !== false; $('foCmd').value = fo.startCommand || ''; $('foDir').value = fo.workingDir || '';
+      $('foDirMsg').innerHTML = fo.workingDir ? (fo.workingDirReachable ? '<span class="pathok">' + ic('check', 'sm') + 'folder found</span>' : '<span class="pathbad">' + ic('warn', 'sm') + 'folder not reachable</span>') : '';
+      $('foState').textContent = 'State: ' + (fo.state || 'off');
+      // AI
+      var ai = c.ai;
+      $('aiProv').value = ai.provider || 'none'; $('aiModel').value = ai.model || ''; $('aiEndpoint').value = ai.endpoint || '';
+      $('aiKey').value = ''; $('aiKey').placeholder = ai.apiKey && ai.apiKey !== '(not set)' ? 'keep ' + ai.apiKey : 'not set';
+      $('aiProxy').value = ai.proxy || ''; $('aiVer').value = ai.apiVersion || ''; $('aiTimeout').value = ai.timeout || ''; $('aiBudget').value = ai.dailyTokenBudget || '';
+      $('aiLogs').checked = ai.allowLogText !== false; $('aiHeaders').value = ''; $('aiHeaders').placeholder = (ai.headers || []).length ? 'configured: ' + ai.headers.join(', ') + ' (type to replace)' : $('aiHeaders').placeholder;
+      $('cfgMcp').innerHTML = '<div class="facts">' + fact('plug', 'MCP server', ai.mcpEnabled ? location.origin + (ai.mcpPath || '/mcp') : 'off') + fact('server', 'Clients', (ai.mcpClients || []).join(', ') || 'none') +
+        fact('edit', 'Assistants may propose known issues', ai.writeTools ? 'yes (admin approves)' : 'no') + '</div>';
       renderWarnings(c.warnings || []);
+      cfgPane(state.cfgPane || 'envs');
     }).catch(function (e) { toast(e.message, true); });
   }
 
-  // wizard
-  function step(n) {
-    document.querySelectorAll('#wizard .step').forEach(function (s) {
-      var k = Number(s.dataset.step);
-      s.className = 'step' + (k === n ? ' active' : k < n ? ' done' : '');
+  // data-health checks: inline edit
+  function renderChecks(c) {
+    $('cfgChecks').innerHTML = c.checks.length ? c.checks.map(function (k) {
+      var ro = !state.me.admin ? ' disabled' : '';
+      return '<tr data-idx="' + k.index + '"><td><b>' + esc((k.table || '').replace('/root/', '')) + '</b><div class="hint">' + esc(k.dataspace) + ' / ' + esc(k.dataset) + ' · ' + esc(k.table) + '</div></td>' +
+        '<td><input data-f="instances" value="' + esc(k.instances) + '"' + ro + '></td><td><input data-f="freshness" value="' + esc(k.freshness || '') + '" placeholder="off"' + ro + '></td>' +
+        '<td><input data-f="volumeDeviation" value="' + esc(k.volumeDeviation === null || k.volumeDeviation === undefined ? '' : k.volumeDeviation) + '" placeholder="off"' + ro + '></td>' +
+        '<td><input data-f="minRows" value="' + esc(k.minRows || '') + '"' + ro + '></td><td><input data-f="maxRows" value="' + esc(k.maxRows || '') + '"' + ro + '></td>' +
+        '<td style="white-space:nowrap">' + (state.me.admin ? '<button class="small" data-savecheck="' + k.index + '">' + ic('check', 'sm') + '</button> <button class="danger small" data-delcheck="' + k.index + '">' + ic('trash', 'sm') + '</button>' : '') + '</td></tr>';
+    }).join('') : '<tr><td colspan="7" class="empty">No data chosen yet. Use "Choose data from EBX" below.</td></tr>';
+    document.querySelectorAll('[data-savecheck]').forEach(function (b) {
+      b.onclick = function () {
+        var tr = b.closest('tr'), k = c.checks.filter(function (x) { return String(x.index) === b.dataset.savecheck; })[0];
+        var g = function (f) { return tr.querySelector('[data-f="' + f + '"]').value.trim(); };
+        api('POST', 'api/v1/config/checks?index=' + k.index, { dataspace: k.dataspace, dataset: k.dataset, table: k.table, instances: g('instances') || '*', freshness: g('freshness') || null,
+          volumeDeviation: g('volumeDeviation') ? Number(g('volumeDeviation')) : null, minRows: g('minRows') ? Number(g('minRows')) : null, maxRows: g('maxRows') ? Number(g('maxRows')) : null, dateField: k.dateField })
+          .then(function () { toast('Saved'); loadConfig(); }).catch(function (e) { toast(e.message, true); });
+      };
     });
+    document.querySelectorAll('[data-delcheck]').forEach(function (b) {
+      b.onclick = function () { api('DELETE', 'api/v1/config/checks/' + b.dataset.delcheck).then(function () { toast('Removed'); loadConfig(); }).catch(function (e) { toast(e.message, true); }); };
+    });
+  }
+
+  // data-health picker: dataspace tree -> datasets -> tables (multi-select)
+  function pickerInit() {
+    var envs = state.cfg.instances.filter(function (i) { return i.enabled; });
+    var sel = $('pkEnv'), cur = sel.value;
+    sel.innerHTML = envs.map(function (i) { return '<option>' + esc(i.id) + '</option>'; }).join('');
+    if (cur) sel.value = cur;
+    if (state.pick.env !== sel.value) { state.pick.env = sel.value; loadSpaces(null, $('pkSpaces'), 0); }
+    renderBasket();
+  }
+  $('pkEnv').onchange = function () { state.pick = { env: $('pkEnv').value, space: null, set: null, chosen: state.pick.chosen }; $('pkSets').innerHTML = '<div class="empty">Pick a dataspace</div>'; $('pkTables').innerHTML = '<div class="empty">Pick a dataset</div>'; loadSpaces(null, $('pkSpaces'), 0); };
+  function catalog(path) { return api('GET', 'api/v1/admin/catalog/' + encodeURIComponent(state.pick.env) + '/' + path); }
+  function loadSpaces(parent, container, depth) {
+    container.innerHTML = '<div class="empty">Loading...</div>';
+    catalog('dataspaces' + (parent ? '?parent=' + encodeURIComponent(parent) : '')).then(function (list) {
+      container.innerHTML = list.length ? '' : '<div class="empty">No dataspace</div>';
+      list.forEach(function (n) {
+        var row = document.createElement('div');
+        row.className = 'node';
+        row.style.paddingLeft = (10 + depth * 16) + 'px';
+        row.innerHTML = '<span class="tw">' + (n.hasChildren ? ic('chev', 'sm') : '') + '</span>' + ic('db', 'sm') + '<span>' + esc(n.label) + '</span><small>' + esc(n.name) + '</small>';
+        var kids = document.createElement('div');
+        row.onclick = function (e) {
+          document.querySelectorAll('#pkSpaces .node').forEach(function (x) { x.classList.remove('on'); });
+          row.classList.add('on');
+          state.pick.space = n.name;
+          loadSets(n.name);
+          if (n.hasChildren) {
+            if (kids.childNodes.length) { kids.innerHTML = ''; row.querySelector('.tw').innerHTML = ic('chev', 'sm'); }
+            else { row.querySelector('.tw').innerHTML = ic('chevd', 'sm'); loadSpaces(n.name, kids, depth + 1); }
+          }
+          e.stopPropagation();
+        };
+        container.appendChild(row);
+        container.appendChild(kids);
+      });
+    }).catch(function (e) { container.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }
+  function loadSets(space) {
+    $('pkSets').innerHTML = '<div class="empty">Loading...</div>';
+    $('pkTables').innerHTML = '<div class="empty">Pick a dataset</div>';
+    catalog('datasets?dataspace=' + encodeURIComponent(space)).then(function (list) {
+      $('pkSets').innerHTML = list.length ? list.map(function (n) { return '<div class="node" data-set="' + esc(n.name) + '">' + ic('layers', 'sm') + '<span>' + esc(n.label) + '</span><small>' + esc(n.name) + '</small></div>'; }).join('') : '<div class="empty">No dataset in this dataspace</div>';
+      document.querySelectorAll('#pkSets [data-set]').forEach(function (el) {
+        el.onclick = function () { document.querySelectorAll('#pkSets .node').forEach(function (x) { x.classList.remove('on'); }); el.classList.add('on'); state.pick.set = el.dataset.set; loadTables(space, el.dataset.set); };
+      });
+    }).catch(function (e) { $('pkSets').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }
+  function key(space, set, table) { return space + '|' + set + '|' + table; }
+  function loadTables(space, set) {
+    $('pkTables').innerHTML = '<div class="empty">Loading...</div>';
+    catalog('tables?dataspace=' + encodeURIComponent(space) + '&dataset=' + encodeURIComponent(set)).then(function (list) {
+      var existing = {};
+      (state.cfg.checks || []).forEach(function (c) { existing[key(c.dataspace, c.dataset, c.table)] = true; });
+      $('pkTables').innerHTML = list.length ? list.map(function (t) {
+        var k = key(space, set, t.path), on = !!state.pick.chosen[k], already = existing[k];
+        return '<label class="node" style="cursor:pointer"><input type="checkbox" data-k="' + esc(k) + '"' + (on || already ? ' checked' : '') + (already ? ' disabled' : '') + '>' + ic('table', 'sm') + '<span>' + esc(t.label) + (already ? ' <span class="chip OK">watched</span>' : '') + '</span><small>' + esc(t.path) + '</small></label>';
+      }).join('') : '<div class="empty">No table found</div>';
+      document.querySelectorAll('#pkTables input[data-k]').forEach(function (cb) {
+        cb.onchange = function () { if (cb.checked) state.pick.chosen[cb.dataset.k] = true; else delete state.pick.chosen[cb.dataset.k]; renderBasket(); };
+      });
+    }).catch(function (e) { $('pkTables').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }
+  $('pkAll').onclick = function () { document.querySelectorAll('#pkTables input[data-k]:not(:disabled)').forEach(function (cb) { cb.checked = true; state.pick.chosen[cb.dataset.k] = true; }); renderBasket(); };
+  function renderBasket() {
+    var ks = Object.keys(state.pick.chosen);
+    $('pkBasket').innerHTML = ks.map(function (k) { var p = k.split('|'); return '<span class="chip">' + ic('table', 'sm') + esc(p[0] + ' / ' + p[2]) + '<button data-unpick="' + esc(k) + '" title="Remove">×</button></span>'; }).join('');
+    $('pkMsg').textContent = ks.length ? ks.length + ' table(s) selected' : 'Select tables on the right; you can pick from several dataspaces before saving.';
+    document.querySelectorAll('[data-unpick]').forEach(function (b) { b.onclick = function () { delete state.pick.chosen[b.dataset.unpick]; renderBasket(); var cb = document.querySelector('#pkTables input[data-k="' + b.dataset.unpick.replace(/"/g, '\\"') + '"]'); if (cb) cb.checked = false; }; });
+  }
+  $('pkClear').onclick = function () { state.pick.chosen = {}; renderBasket(); document.querySelectorAll('#pkTables input[data-k]:not(:disabled)').forEach(function (cb) { cb.checked = false; }); };
+  $('pkSave').onclick = function () {
+    var ks = Object.keys(state.pick.chosen);
+    if (!ks.length) { toast('Select at least one table', true); return; }
+    var scope = $('pkScope').value === 'this' ? state.pick.env : '*';
+    var items = ks.map(function (k) { var p = k.split('|'); return { dataspace: p[0], dataset: p[1], table: p[2], instances: scope, freshness: val('pkFresh') || null, volumeDeviation: val('pkDev') ? Number(val('pkDev')) : null }; });
+    api('POST', 'api/v1/config/checks/bulk', { items: items, mode: 'append' }).then(function (r) { toast(r.added + ' data set(s) added; checked from the next data cycle'); state.pick.chosen = {}; renderBasket(); loadConfig(); })
+      .catch(function (e) { toast(e.message, true); });
+  };
+
+  // alert routing, mail, monitoring, failover, AI
+  $('saveRouting').onclick = function () {
+    var v = {};
+    document.querySelectorAll('#cfgRouting tr').forEach(function (tr) {
+      var env = tr.dataset.env;
+      tr.querySelectorAll('[data-k]').forEach(function (el) { v['obs.environments.' + env + '.alerts.' + el.dataset.k] = el.value.trim(); });
+    });
+    saveValues(v, 'Alert routing saved');
+  };
+  $('saveMail').onclick = function () {
+    var v = { 'obs.mail.host': val('mHost'), 'obs.mail.port': val('mPort'), 'obs.mail.from': val('mFrom'), 'obs.mail.user': val('mUser'),
+      'obs.alerts.critical.email': val('mCrit'), 'obs.alerts.warning.email': val('mWarn'), 'obs.alerts.warning.digest': val('mDigest') };
+    if (val('mPwd')) v['obs.mail.password'] = val('mPwd');
+    saveValues(v, 'Mail settings saved');
+  };
+  $('testNotify').onclick = function () { api('POST', 'api/v1/notify/test').then(function (r) { toast(r.results.join(' | ')); }).catch(function (e) { toast(e.message, true); }); };
+  $('saveMonitoring').onclick = function () {
+    saveValues({ 'obs.edition': $('edSel').value, 'obs.interval': val('iPlatform'), 'obs.data-interval': val('iData'), 'obs.thresholds.slow-check': val('tSlow'),
+      'obs.thresholds.heap-warning-percent': val('tHeapW'), 'obs.thresholds.heap-critical-percent': val('tHeapC'), 'obs.thresholds.gc-time-percent': val('tGc'),
+      'obs.thresholds.tomcat-threads-percent': val('tThreads'), 'obs.thresholds.http-5xx-percent': val('t5xx'), 'obs.thresholds.db-slow': val('tDb') }, 'Monitoring settings saved');
+  };
+  $('saveFailover').onclick = function () {
+    saveValues({ 'obs.failover.enabled': String($('foOn').checked), 'obs.failover.instance': $('foMain').value, 'obs.failover.standby': $('foStandby').value,
+      'obs.failover.after-failures': val('foAfter'), 'obs.failover.cooldown': val('foCool'), 'obs.failover.require-database-up': String($('foDb').checked),
+      'obs.failover.start-command': val('foCmd'), 'obs.failover.working-dir': val('foDir') }, 'Failover settings saved');
+  };
+  $('saveAi').onclick = function () {
+    var v = { 'obs.ai.llm.provider': $('aiProv').value, 'obs.ai.llm.model': val('aiModel'), 'obs.ai.llm.endpoint': val('aiEndpoint'), 'obs.ai.llm.proxy': val('aiProxy'),
+      'obs.ai.llm.api-version': val('aiVer'), 'obs.ai.llm.timeout': val('aiTimeout'), 'obs.ai.summary.daily-token-budget': val('aiBudget'), 'obs.ai.llm.allow-log-text': String($('aiLogs').checked) };
+    if (val('aiKey')) v['obs.ai.llm.api-key'] = val('aiKey');
+    $('aiHeaders').value.split('\n').forEach(function (l) { var i = l.indexOf('='); if (i > 0) v['obs.ai.llm.headers.' + l.substring(0, i).trim()] = l.substring(i + 1).trim(); });
+    saveValues(v, 'AI settings saved');
+  };
+  $('aiTest').onclick = function () {
+    $('aiMsg').textContent = 'Testing...';
+    api('POST', 'api/v1/admin/ai/test').then(function (r) { $('aiMsg').innerHTML = (r.ok ? '<span class="pathok">' + ic('check', 'sm') : '<span class="pathbad">' + ic('warn', 'sm')) + esc(r.message) + '</span>'; })
+      .catch(function (e) { $('aiMsg').textContent = e.message; });
+  };
+
+  // server ports and storage
+  function size(b) { return b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : (b || 0) + ' B'; }
+  function loadServer() {
+    api('GET', 'api/v1/admin/server').then(function (r) {
+      var now = [];
+      if (r.runningHttp) now.push('<a href="http://' + location.hostname + ':' + r.runningHttp + '/">http://' + esc(location.hostname) + ':' + esc(r.runningHttp) + '</a>');
+      if (r.runningHttps) now.push('<a href="https://' + location.hostname + ':' + r.runningHttps + '/">https://' + esc(location.hostname) + ':' + esc(r.runningHttps) + '</a>');
+      $('srvNow').innerHTML = '<span class="ic">' + ic('globe', 'sm') + '</span><span class="k">Running now</span><span class="v">' + (now.join(' · ') || '-') + '</span>';
+      $('srvHttpOn').checked = r.httpEnabled; $('srvPort').value = r.port; $('srvAddr').value = r.address || '';
+      $('srvHttpsOn').checked = r.httpsEnabled; $('srvHttpsPort').value = r.httpsPort; $('srvRedirect').checked = r.redirectHttp;
+      $('srvKs').value = r.keyStore || ''; $('srvKsType').value = r.keyStoreType || 'PKCS12'; $('srvAlias').value = r.keyAlias || '';
+      $('srvKsPwd').value = ''; $('srvKsPwd').placeholder = r.keyStorePassword !== '(not set)' ? 'keep ' + r.keyStorePassword : 'not set';
+      var p = r.runningProblem || r.keyStoreProblem;
+      $('srvMsg').innerHTML = p ? '<div class="pathbad" style="margin:6px 0">' + ic('warn', 'sm') + esc(p) + '</div>' : (r.httpsEnabled ? '<div class="pathok" style="margin:6px 0">' + ic('check', 'sm') + 'Certificate opens with this password.</div>' : '');
+    }).catch(function (e) { toast(e.message, true); });
+    api('GET', 'api/v1/admin/storage').then(function (r) {
+      var d = r.data, l = r.logs, rows = d.rows || {};
+      var line = function (icon, name, path, what) { return '<div class="sline">' + ic(icon, 'sm') + '<b>' + esc(name) + '</b><code>' + esc(path) + '</code><span>' + what + '</span></div>'; };
+      $('stoTree').innerHTML = line('box', 'Service folder', r.home, 'obs.home') +
+        '<div class="ssub">' + line('db', 'data', d.file, size(d.bytes) + ' · ' + num((rows.samples || 0) + (rows.samples_1m || 0)) + ' readings · ' + num(rows.events) + ' events · ' + num(rows.alerts) + ' alerts' + (d.oldest ? ' · since ' + new Date(d.oldest).toLocaleDateString() : '')) +
+        line('file', 'logs', l.dir, l.files + ' files · ' + size(l.bytes)) +
+        line('key', 'secrets', r.secretsDir, 'master key, certificates') + '</div>' +
+        line('gear', 'Settings', r.configFile, 'kept outside the service folder');
+      $('stoKeep').value = d.retention || ''; $('stoRaw').value = d.rawRetention || ''; $('stoMem').value = d.memoryLimit || '';
+      $('logKeep').value = l.keepDays; $('logMax').value = l.maxTotalSize || ''; $('logLevel').value = (l.level || 'INFO').toUpperCase();
+    }).catch(function (e) { toast(e.message, true); });
+  }
+  $('srvSave').onclick = function () {
+    var v = { 'obs.server.port': val('srvPort'), 'obs.server.address': val('srvAddr'), 'obs.server.http.enabled': String($('srvHttpOn').checked),
+      'obs.server.https.enabled': String($('srvHttpsOn').checked), 'obs.server.https.port': val('srvHttpsPort'), 'obs.server.https.redirect-http': String($('srvRedirect').checked),
+      'obs.server.https.key-store': val('srvKs'), 'obs.server.https.key-store-type': $('srvKsType').value, 'obs.server.https.key-alias': val('srvAlias') };
+    if (!$('srvHttpOn').checked && !$('srvHttpsOn').checked) { toast('Keep HTTP or HTTPS on, or the report cannot be reached', true); return; }
+    if ($('srvKsPwd').value) v['obs.server.https.key-store-password'] = $('srvKsPwd').value;
+    api('PUT', 'api/v1/config/values', v).then(function (r) { toast('Saved. Restart the service (scripts\\restart.cmd) to use the new ports.'); renderWarnings(r.warnings || []); loadServer(); })
+      .catch(function (e) { toast(e.message, true); });
+  };
+  $('stoSave').onclick = function () {
+    saveValues({ 'obs.store.retention': val('stoKeep'), 'obs.store.raw-retention': val('stoRaw'), 'obs.store.memory-limit': val('stoMem'),
+      'obs.logging.keep-days': val('logKeep'), 'obs.logging.max-total-size': val('logMax'), 'obs.logging.level': $('logLevel').value }, 'Storage settings saved');
+  };
+  $('stoLogs').onclick = function () {
+    api('POST', 'api/v1/admin/storage/clear-logs').then(function (r) { toast(r.deleted + ' old log file(s) deleted, ' + size(r.bytes) + ' freed'); loadServer(); }).catch(function (e) { toast(e.message, true); });
+  };
+  $('stoClear').onclick = function () {
+    if (!confirm('Delete all monitoring history (charts, events, closed alerts)? Settings, open alerts and known-issue rules are kept. This cannot be undone.')) return;
+    api('POST', 'api/v1/admin/storage/clear-history').then(function (r) { toast('History cleared (' + num(r.rows) + ' rows)'); state.cache = {}; loadServer(); }).catch(function (e) { toast(e.message, true); });
+  };
+
+  // passwords: plain or encrypted
+  function loadSecrets() {
+    api('GET', 'api/v1/admin/secrets').then(function (r) {
+      document.querySelectorAll('input[name="secMode"]').forEach(function (x) { x.checked = x.value === r.mode; x.closest('.mode').classList.toggle('on', x.checked); });
+      $('secKey').innerHTML = fact('key', 'Master key', r.masterKey) +
+        '<span class="ic">' + ic(r.keyAvailable ? 'check' : 'warn', 'sm') + '</span><span class="k">Available on this server</span><span class="v">' +
+        (r.keyAvailable ? '<span class="pathok">yes · fingerprint ' + esc(r.fingerprint) + '</span>' : '<span class="pathbad">no</span>') + '</span>';
+      $('secKeyFile').classList.toggle('hidden', !!r.keyAvailable);
+      var plain = r.secrets.filter(function (x) { return x.kind === 'plain' && x.key !== 'obs.alerts.webhook.url'; }).length;
+      $('secEncAll').disabled = !plain || !r.keyAvailable;
+      $('secEncAll').title = !r.keyAvailable ? 'Needs a master key first' : plain ? 'Rewrites ' + plain + ' plain password(s) as ENC(...)' : 'No plain passwords left';
+      $('secMsg').textContent = plain ? plain + ' password(s) in plain text.' : 'No plain-text passwords.';
+      $('secRows').innerHTML = r.secrets.length ? r.secrets.map(function (x) {
+        var cls = x.kind === 'encrypted' ? 'OK' : x.kind === 'reference' ? 'INFO' : (r.mode === 'encrypted' ? 'CRITICAL' : 'WARNING');
+        return '<tr><td><code>' + esc(x.key) + '</code></td><td>' + chip(x.kind, cls) + ' <span class="muted">' + esc(x.kind === 'reference' ? x.value : '') + '</span></td>' +
+          '<td>' + (x.resolves ? '<span class="pathok">' + ic('check', 'sm') + 'yes</span>' : '<span class="pathbad">' + ic('warn', 'sm') + 'no</span>') + '</td></tr>';
+      }).join('') : '<tr><td colspan="3" class="empty">No passwords configured</td></tr>';
+    }).catch(function (e) { toast(e.message, true); });
+  }
+  document.querySelectorAll('input[name="secMode"]').forEach(function (x) {
+    x.onchange = function () { document.querySelectorAll('#secModes .mode').forEach(function (m) { m.classList.toggle('on', m.querySelector('input').checked); }); };
+  });
+  $('secSave').onclick = function () {
+    var m = document.querySelector('input[name="secMode"]:checked');
+    if (!m) return;
+    api('PUT', 'api/v1/config/values', { 'obs.secrets.mode': m.value }).then(function (r) {
+      toast(m.value === 'encrypted' ? 'Passwords set to Encrypted' + (r.encrypted ? '; ' + r.encrypted + ' plain password(s) encrypted in the file.' : '.') : 'Passwords set to Plain text. Existing ENC(...) values keep working.');
+      renderWarnings(r.warnings || []); loadSecrets(); loadFleet();
+    }).catch(function (e) { toast(e.message, true); });
+  };
+  $('secKeyFile').onclick = function () {
+    api('POST', 'api/v1/admin/secrets/key-file').then(function (r) { toast((r.created ? 'Master key created: ' : 'Using existing key: ') + r.file + '. Back it up.'); loadSecrets(); })
+      .catch(function (e) { toast(e.message, true); });
+  };
+  $('secEncAll').onclick = function () {
+    if (!confirm('Rewrite every plain-text password in the properties file as ENC(...)?')) return;
+    $('secEncAll').disabled = true;
+    api('POST', 'api/v1/admin/secrets/encrypt-all').then(function (r) { toast(r.encrypted + ' password(s) encrypted'); loadSecrets(); loadConfig(); })
+      .catch(function (e) { toast(e.message, true); loadSecrets(); });
+  };
+  $('secEnc').onclick = function () {
+    if (!$('secPlain').value) { toast('Type the password first', true); return; }
+    api('POST', 'api/v1/admin/secrets/encrypt', { value: $('secPlain').value }).then(function (r) {
+      $('secPlain').value = '';
+      $('secOut').textContent = r.encrypted;
+      $('secOutBox').classList.remove('hidden');
+    }).catch(function (e) { toast(e.message, true); });
+  };
+  $('secCopy').onclick = function () {
+    var t = $('secOut').textContent;
+    try { navigator.clipboard.writeText(t).then(function () { toast('Copied'); }, function () { toast('Select the text and copy it', true); }); } catch (e) { toast('Select the text and copy it', true); }
+  };
+
+  // environment wizard
+  function step(n) {
+    document.querySelectorAll('#wizard .step').forEach(function (s) { var k = Number(s.dataset.step); s.className = 'step' + (k === n ? ' active' : k < n ? ' done' : ''); });
     document.querySelectorAll('#wizard [data-pane]').forEach(function (p) { p.classList.toggle('hidden', Number(p.dataset.pane) !== n); });
   }
   function openWizard(i) {
@@ -354,52 +949,76 @@
     $('wUrl').value = i.baseUrl || '';
     $('wUser').value = i.user || '';
     $('wPwd').value = '';
-    $('wPwd').placeholder = i.password && i.password !== '(not set)' ? 'keep ' + i.password : 'env:EBX_PROD_OBS_PASSWORD';
+    $('wPwd').placeholder = i.password && i.password !== '(not set)' ? 'keep ' + i.password : 'not set';
     $('wLogDir').value = i.logDir || '';
     $('wProps').value = i.ebxProperties || '';
     $('wDbUrl').value = i.databaseUrl || '';
     $('wDbUser').value = ''; $('wDbPwd').value = '';
-    $('cInst').value = i.id || '*';
+    $('wDbOn').checked = i.databaseMonitored !== false;
+    $('wDbRow').classList.toggle('hidden', !$('wDbOn').checked);
+    $('wTomcatLogs').value = i.tomcatLogDir || '';
+    setJmxMode(i.jmxEnabled ? (i.jmxLocal ? 'local' : 'remote') : 'off');
+    $('wJmxMatch').value = i.jmxLocalMatch || '';
+    $('wJmxHttpPort').value = i.jmxLocalHttpPort || '';
+    $('wJmxHost').value = i.jmxHost || ''; $('wJmxPort').value = i.jmxPort || ''; $('wJmxUrl').value = i.jmxUrl || '';
+    $('wJmxUser').value = i.jmxUser || ''; $('wJmxPwd').value = '';
+    $('wJmxList').innerHTML = '';
     $('wizard').classList.remove('hidden');
     step(1);
     $('wizard').scrollIntoView({ behavior: 'smooth' });
   }
   function instanceForm() {
-    return { id: $('wId').value, environment: $('wEnv').value, baseUrl: $('wUrl').value, user: $('wUser').value, password: $('wPwd').value,
-      logDir: $('wLogDir').value, ebxProperties: $('wProps').value, databaseSource: $('wDbUrl').value ? 'url' : 'auto',
-      databaseUrl: $('wDbUrl').value, databaseUser: $('wDbUser').value, databasePassword: $('wDbPwd').value };
+    return { id: val('wId'), environment: val('wEnv'), baseUrl: val('wUrl'), user: val('wUser'), password: val('wPwd'),
+      logDir: val('wLogDir'), ebxProperties: val('wProps'), databaseEnabled: $('wDbOn').checked,
+      databaseSource: val('wDbUrl') ? 'url' : 'auto', tomcatLogDir: val('wTomcatLogs'),
+      jmxEnabled: jmxMode() !== 'off', jmxLocal: jmxMode() === 'local', jmxLocalMatch: val('wJmxMatch'),
+      jmxLocalHttpPort: val('wJmxHttpPort') ? Number(val('wJmxHttpPort')) : null,
+      jmxHost: val('wJmxHost'), jmxPort: val('wJmxPort') ? Number(val('wJmxPort')) : null, jmxUrl: val('wJmxUrl'),
+      jmxUser: val('wJmxUser'), jmxPassword: val('wJmxPwd'),
+      databaseUrl: val('wDbUrl'), databaseUser: val('wDbUser'), databasePassword: val('wDbPwd') };
   }
   function runTest() {
-    $('wTest').innerHTML = '<span class="muted">Testing ' + esc($('wUrl').value) + '...</span>';
+    $('wTest').innerHTML = '<span class="muted">Testing ' + esc(val('wUrl')) + '...</span>';
     api('POST', 'api/v1/config/instances/test', instanceForm()).then(function (r) {
       function line(name, v, extra) { return '<tr><td>' + esc(name) + '</td><td>' + (v ? chip(v.status) : chip('skipped')) + '</td><td>' + esc(extra || (v && v.error) || '') + '</td></tr>'; }
       $('wTest').innerHTML = '<table><tbody>' +
         line('EBX health check (no login needed)', r.health, r.health && r.health.status === 'UP' ? r.health.latencyMs + ' ms' : null) +
         line('Login with the monitoring user (workflow service)', r.workflow) +
-        line('Scheduler', r.scheduler, r.scheduler && r.scheduler.state ? 'state ' + r.scheduler.state : null) +
         line('Repository database', r.database, r.database && r.database.status === 'UP' ? r.database.product + ', ' + r.database.latencyMs + ' ms' : null) +
-        '<tr><td>Log folder</td><td colspan="2">' + esc(r.logs) + '</td></tr></tbody></table>';
+        line('JVM over JMX', r.jmx, r.jmx && r.jmx.status === 'OK' ? 'heap ' + pct(r.jmx.heapPercent) + ' of ' + gb(r.jmx.heapMaxMb) + ', ' + r.jmx.threads + ' threads' : null) +
+        '<tr><td>EBX log folder</td><td colspan="2">' + esc(r.logs) + '</td></tr><tr><td>Tomcat log folder</td><td colspan="2">' + esc(r.tomcatLogs) + '</td></tr></tbody></table>';
     }).catch(function (e) { $('wTest').textContent = e.message; });
   }
+  function jmxMode() { var r = document.querySelector('input[name="wJmx"]:checked'); return r ? r.value : 'off'; }
+  function setJmxMode(m) {
+    document.querySelectorAll('input[name="wJmx"]').forEach(function (r) { r.checked = r.value === m; });
+    $('wJmxLocal').classList.toggle('hidden', m !== 'local');
+    $('wJmxRemote').classList.toggle('hidden', m === 'off');
+  }
+  document.querySelectorAll('input[name="wJmx"]').forEach(function (r) { r.onchange = function () { setJmxMode(jmxMode()); }; });
+  $('wDbOn').onchange = function () { $('wDbRow').classList.toggle('hidden', !$('wDbOn').checked); };
+  $('wJmxFind').onclick = function () {
+    $('wJmxList').innerHTML = '<span class="muted">Looking for Java processes on this machine...</span>';
+    api('GET', 'api/v1/jmx/local').then(function (list) {
+      $('wJmxList').innerHTML = list.length ? '<table><thead><tr><th>PID</th><th>Process</th><th>EBX</th><th></th></tr></thead><tbody>' + list.map(function (j) {
+        return '<tr><td>' + esc(j.pid || '-') + '</td><td>' + esc(j.displayName || '') + '<div class="hint">' + esc(j.error || j.ebxHome || j.catalinaBase || j.workingDir || '') +
+          (j.httpPorts && j.httpPorts.length ? ' · HTTP ' + j.httpPorts.join(', ') : '') + '</div></td><td>' + (j.ebx ? chip('EBX', 'OK') : '') + '</td>' +
+          '<td>' + (j.pid && !j.error ? '<button class="secondary small" data-pick="' + esc(j.ebxHome || j.catalinaBase || j.pid) + '" data-port="' + esc((j.httpPorts || [])[0] || '') + '">Use</button>' : '') + '</td></tr>';
+      }).join('') + '</tbody></table>' : '<span class="muted">No other Java process found.</span>';
+      document.querySelectorAll('[data-pick]').forEach(function (b) { b.onclick = function () { $('wJmxMatch').value = b.dataset.pick; $('wJmxHttpPort').value = b.dataset.port || ''; }; });
+    }).catch(function (e) { $('wJmxList').textContent = e.message; });
+  };
   $('addEnv').onclick = function () { openWizard(null); };
   $('wCancel').onclick = function () { $('wizard').classList.add('hidden'); };
-  $('wNext1').onclick = function () { if (!$('wId').value || !$('wUrl').value) { toast('Id and EBX URL are required', true); return; } step(2); runTest(); };
+  $('wNext1').onclick = function () { if (!val('wId') || !val('wUrl')) { toast('Id and EBX URL are required', true); return; } step(2); runTest(); };
   $('wBack2').onclick = function () { step(1); };
   $('wRetest').onclick = runTest;
   $('wNext2').onclick = function () {
-    api('POST', 'api/v1/config/instances', instanceForm()).then(function (r) { toast('Environment ' + r.saved + ' saved'); step(3); loadConfig(); loadFleet(); })
-      .catch(function (e) { toast(e.message, true); });
+    api('POST', 'api/v1/config/instances', instanceForm()).then(function (r) { toast('Environment ' + r.saved + ' saved'); step(3); loadConfig(); loadFleet(); }).catch(function (e) { toast(e.message, true); });
   };
-  $('cAdd').onclick = function () {
-    var body = { dataspace: $('cDs').value, dataset: $('cDset').value, table: $('cTable').value, freshness: $('cFresh').value || null,
-      volumeDeviation: $('cDev').value ? Number($('cDev').value) : null, minRows: $('cMin').value ? Number($('cMin').value) : null,
-      maxRows: $('cMax').value ? Number($('cMax').value) : null, instances: $('cInst').value || '*' };
-    api('POST', 'api/v1/config/checks', body).then(function (r) {
-      toast('Table ' + r.saved + ' added'); ['cDs', 'cDset', 'cTable', 'cFresh', 'cDev', 'cMin', 'cMax'].forEach(function (k) { $(k).value = ''; }); loadConfig();
-    }).catch(function (e) { toast(e.message, true); });
-  };
-  $('wDone').onclick = function () { $('wizard').classList.add('hidden'); loadConfig(); };
-  $('testNotify').onclick = function () { api('POST', 'api/v1/notify/test').then(function (r) { toast(r.results.join(' | ')); }).catch(function (e) { toast(e.message, true); }); };
+  $('wDone').onclick = function () { $('wizard').classList.add('hidden'); };
+
+  // raw file
   $('rawLoad').onclick = function () { api('GET', 'api/v1/admin/config-file').then(function (r) { $('raw').value = r.text; $('rawMsg').textContent = r.file; }).catch(function (e) { toast(e.message, true); }); };
   $('rawSave').onclick = function () {
     api('PUT', 'api/v1/admin/config-file', { text: $('raw').value }).then(function (r) {
@@ -411,8 +1030,7 @@
 
   $('checkNow').onclick = function () {
     $('checkNow').disabled = true;
-    api('POST', 'api/v1/collect').then(function () { toast('Checks finished'); return loadFleet(); })
-      .catch(function (e) { toast(e.message, true); }).then(function () { $('checkNow').disabled = false; });
+    api('POST', 'api/v1/collect').then(function () { toast('Checks finished'); return loadFleet(); }).catch(function (e) { toast(e.message, true); }).then(function () { $('checkNow').disabled = false; });
   };
 
   // ------------------------------------------------------------------ start
@@ -422,8 +1040,6 @@
     $('checkNow').classList.toggle('hidden', !me.admin);
     document.querySelectorAll('.admin-only').forEach(function (el) { el.classList.toggle('hidden', !me.admin); });
   }).catch(function () { }).then(function () {
-    show(location.hash.replace('#', '') || 'overview');
-    loadFleet();
-    setInterval(function () { if (state.tab === 'overview') loadFleet(); }, 10000);
+    loadFleet().then(function () { show(location.hash.replace('#', '') || 'overview'); });
   });
 })();

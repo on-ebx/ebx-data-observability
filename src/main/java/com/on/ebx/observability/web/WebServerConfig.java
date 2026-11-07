@@ -1,0 +1,178 @@
+package com.on.ebx.observability.web;
+
+import com.on.ebx.observability.config.ConfigService;
+import com.on.ebx.observability.config.ObsConfig;
+import com.on.ebx.observability.config.SecretResolver;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.apache.catalina.connector.Connector;
+import org.apache.coyote.http11.AbstractHttp11Protocol;
+import org.apache.tomcat.util.net.SSLHostConfig;
+import org.apache.tomcat.util.net.SSLHostConfigCertificate;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.web.embedded.tomcat.TomcatServletWebServerFactory;
+import org.springframework.boot.web.server.WebServerFactoryCustomizer;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.InetAddress;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyStore;
+
+/**
+ * Ports of the report, from ebx-data-observability.properties (read at start):
+ * <pre>
+ *   obs.server.port=8090                 HTTP
+ *   obs.server.https.enabled=true        adds HTTPS on obs.server.https.port (8443)
+ *   obs.server.http.enabled=false        HTTPS only
+ *   obs.server.https.redirect-http=true  HTTP requests are sent to the HTTPS address
+ * </pre>
+ * The certificate is a PKCS12 (or JKS) key store; its password may be plain text,
+ * ENC(...) or a reference like every other password. A key store that cannot be
+ * opened never stops the service: HTTPS is left off, an error is logged and shown
+ * on the Configuration screen, and the report stays reachable over HTTP.
+ */
+@Configuration
+public class WebServerConfig {
+
+    private static final Logger LOG = LoggerFactory.getLogger(WebServerConfig.class);
+
+    /** What was actually started, for the Configuration screen. */
+    public record Ports(Integer http, Integer https, String problem) { }
+
+    private volatile Ports ports = new Ports(null, null, null);
+
+    public Ports ports() {
+        return ports;
+    }
+
+    /** Runs after Spring Boot's own customizers, so these ports win over server.port. */
+    private interface LastCustomizer extends WebServerFactoryCustomizer<TomcatServletWebServerFactory>, Ordered {
+        @Override
+        default int getOrder() {
+            return Ordered.LOWEST_PRECEDENCE;
+        }
+    }
+
+    @Bean
+    WebServerFactoryCustomizer<TomcatServletWebServerFactory> obsPorts(ConfigService config, SecretResolver secrets) {
+        return (LastCustomizer) factory -> {
+            ObsConfig.Server srv = config.get().getServer();
+            ObsConfig.Https https = srv.getHttps();
+            if (srv.getAddress() != null && !srv.getAddress().isBlank()) {
+                try {
+                    factory.setAddress(InetAddress.getByName(srv.getAddress().trim()));
+                } catch (Exception e) {
+                    LOG.error("obs.server.address '{}' is not a valid address; listening on all addresses.", srv.getAddress());
+                }
+            }
+            int httpPort = srv.getPort();
+            if (!https.isEnabled()) {
+                factory.setPort(httpPort);
+                ports = new Ports(httpPort, null, null);
+                return;
+            }
+            String problem = checkKeyStore(https, secrets);
+            if (problem != null) {
+                LOG.error("HTTPS is not started: {} The report stays on HTTP port {}.", problem, httpPort);
+                factory.setPort(httpPort);
+                ports = new Ports(httpPort, null, problem);
+                return;
+            }
+            String password = secrets.resolve(https.getKeyStorePassword());
+            if (srv.getHttp().isEnabled()) {
+                factory.setPort(httpPort);
+                Connector c = new Connector(TomcatServletWebServerFactory.DEFAULT_PROTOCOL);
+                c.setPort(https.getPort());
+                applySsl(c, https, password);
+                factory.addAdditionalTomcatConnectors(c);
+                ports = new Ports(httpPort, https.getPort(), null);
+                LOG.info("Report on http port {} and https port {}", httpPort, https.getPort());
+            } else {
+                factory.setPort(https.getPort());
+                factory.addConnectorCustomizers(c -> applySsl(c, https, password));
+                ports = new Ports(null, https.getPort(), null);
+                LOG.info("Report on https port {} only", https.getPort());
+            }
+        };
+    }
+
+    /** Sends plain-HTTP browsers to HTTPS when obs.server.https.redirect-http=true (health probes excepted). */
+    @Bean
+    FilterRegistrationBean<OncePerRequestFilter> httpsRedirect(ConfigService config) {
+        OncePerRequestFilter f = new OncePerRequestFilter() {
+            @Override
+            protected void doFilterInternal(HttpServletRequest req, HttpServletResponse rsp, FilterChain chain) throws ServletException, IOException {
+                Ports p = ports;
+                ObsConfig.Https https = config.get().getServer().getHttps();
+                if (!req.isSecure() && p.https() != null && https.isRedirectHttp() && !req.getRequestURI().startsWith("/actuator/health")) {
+                    String query = req.getQueryString() == null ? "" : "?" + req.getQueryString();
+                    String port = p.https() == 443 ? "" : ":" + p.https();
+                    rsp.setStatus(308);
+                    rsp.setHeader("Location", "https://" + req.getServerName() + port + req.getRequestURI() + query);
+                    return;
+                }
+                chain.doFilter(req, rsp);
+            }
+        };
+        FilterRegistrationBean<OncePerRequestFilter> reg = new FilterRegistrationBean<>(f);
+        reg.setOrder(Ordered.HIGHEST_PRECEDENCE);
+        return reg;
+    }
+
+    private static void applySsl(Connector c, ObsConfig.Https https, String password) {
+        c.setScheme("https");
+        c.setSecure(true);
+        if (c.getProtocolHandler() instanceof AbstractHttp11Protocol<?> proto) {
+            proto.setSSLEnabled(true);
+        }
+        SSLHostConfig host = new SSLHostConfig();
+        SSLHostConfigCertificate cert = new SSLHostConfigCertificate(host, SSLHostConfigCertificate.Type.UNDEFINED);
+        cert.setCertificateKeystoreFile(Path.of(https.getKeyStore().trim()).toAbsolutePath().toString());
+        cert.setCertificateKeystorePassword(password);
+        cert.setCertificateKeystoreType(type(https));
+        if (https.getKeyAlias() != null && !https.getKeyAlias().isBlank()) {
+            cert.setCertificateKeyAlias(https.getKeyAlias().trim());
+        }
+        host.addCertificate(cert);
+        c.addSslHostConfig(host);
+    }
+
+    private static String type(ObsConfig.Https https) {
+        return https.getKeyStoreType() == null || https.getKeyStoreType().isBlank() ? "PKCS12" : https.getKeyStoreType().trim();
+    }
+
+    /** Null when the key store opens with its password (and holds the alias, when one is set); otherwise why not. */
+    public static String checkKeyStore(ObsConfig.Https https, SecretResolver secrets) {
+        if (https.getKeyStore() == null || https.getKeyStore().isBlank()) {
+            return "obs.server.https.key-store is not set.";
+        }
+        Path ks = Path.of(https.getKeyStore().trim());
+        if (!Files.isReadable(ks)) {
+            return "Key store not found or not readable: " + ks + ".";
+        }
+        String password = secrets.resolve(https.getKeyStorePassword());
+        if (password == null) {
+            return "obs.server.https.key-store-password is missing or cannot be resolved.";
+        }
+        try (InputStream in = Files.newInputStream(ks)) {
+            KeyStore store = KeyStore.getInstance(type(https));
+            store.load(in, password.toCharArray());
+            if (https.getKeyAlias() != null && !https.getKeyAlias().isBlank() && !store.containsAlias(https.getKeyAlias().trim())) {
+                return "Key store has no entry named '" + https.getKeyAlias().trim() + "'.";
+            }
+            return null;
+        } catch (Exception e) {
+            return "Key store " + ks + " cannot be opened (" + e.getMessage() + "); check the password and key-store-type.";
+        }
+    }
+}

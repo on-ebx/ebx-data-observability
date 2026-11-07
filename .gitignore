@@ -10,3 +10,16 @@ observability-data/
 *.iml
 .vscode/
 .DS_Store
+/bin/
+
+# local secret files referenced as file: in the properties
+secrets/
+
+# Eclipse workspace files
+.classpath
+.project
+.settings/
+
+# local copies of the settings file
+*-old.properties
+*.properties.bak

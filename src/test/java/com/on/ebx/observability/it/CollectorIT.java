@@ -1,0 +1,225 @@
+package com.on.ebx.observability.it;
+
+import com.on.ebx.observability.alert.Alert;
+import com.on.ebx.observability.collect.CollectorService;
+import com.on.ebx.observability.collect.JmxProbe;
+import com.on.ebx.observability.collect.LocalJvmLocator;
+import com.on.ebx.observability.collect.LogTailer;
+import com.on.ebx.observability.collect.Probes;
+import com.on.ebx.observability.collect.Snapshot;
+import com.on.ebx.observability.ebx.EbxClient;
+import com.on.ebx.observability.full.ArchiveService;
+import com.on.ebx.observability.full.DeepDatabaseProbe;
+import com.on.ebx.observability.failover.FailoverService;
+import com.on.ebx.observability.full.FullEdition;
+import com.on.ebx.observability.harness.FakeEbx;
+import com.on.ebx.observability.harness.TestEnv;
+import com.on.ebx.observability.metrics.ObsMetrics;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * End-to-end collection cycles against the fake EBX, without Spring:
+ * Lite checks, Tomcat logs, then the Full features (deeper database
+ * checks on H2, archive to H2) and failover.
+ */
+class CollectorIT {
+
+    @TempDir
+    Path dir;
+    FakeEbx ebx;
+    TestEnv env;
+    CollectorService collector;
+    SimpleMeterRegistry registry;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        ebx = new FakeEbx();
+    }
+
+    @AfterEach
+    void tearDown() {
+        if (env != null) {
+            env.close();
+        }
+        ebx.close();
+    }
+
+    private void start(String extra) throws Exception {
+        env = new TestEnv(dir, TestEnv.instance("prod", "prod", ebx.baseUrl(), dir) + extra);
+        EbxClient client = new EbxClient(env.secrets);
+        Probes probes = new Probes(client, env.secrets, env.store);
+        JmxProbe jmx = new JmxProbe(env.secrets, new LocalJvmLocator());
+        FullEdition full = new FullEdition(new DeepDatabaseProbe(probes), new ArchiveService(env.store, env.secrets),
+                env.store);
+        registry = new SimpleMeterRegistry();
+        collector = new CollectorService(env.config, probes, new LogTailer(), env.store, env.ignore, env.alerts,
+                new ObsMetrics(registry), jmx, full, new FailoverService(env.store, env.notifier));
+    }
+
+    private Snapshot prod() {
+        return collector.latest("prod");
+    }
+
+    private List<String> openKeys() {
+        return env.alerts.open().stream().map(Alert::getRuleKey).sorted().toList();
+    }
+
+    @Test
+    void fullHealthyEnvironment() throws Exception {
+        start("obs.edition=full\nobs.full.database.enabled=false\n");
+        collector.runCycle();
+        Snapshot s = prod();
+        assertThat(s.getHealth().status()).isEqualTo("UP");
+        assertThat(s.getWorkflow().status()).isEqualTo("OK");
+        assertThat(s.getDatabase().status()).isEqualTo("OFF");
+        assertThat(s.getChecks()).singleElement().satisfies(c -> {
+            assertThat(c.rows()).isEqualTo(1250L);
+            assertThat(c.status()).isEqualTo("OK");
+            assertThat(c.ageSeconds()).isLessThan(3600L);
+        });
+        assertThat(s.getOverall()).isEqualTo("OK");
+        assertThat(s.getEdition()).isEqualTo("full");
+        assertThat(registry.get("ebx.obs.up").tag("instance", "prod").gauge().value()).isEqualTo(1.0);
+        assertThat(ebx.requests()).noneMatch(r -> r.contains("PUT") || r.contains("POST") || r.contains("DELETE"));
+    }
+
+    @Test
+    void liteMonitorsPlatformOnlyNoDataChecks() throws Exception {
+        start("");
+        collector.runCycle();
+        Snapshot s = prod();
+        assertThat(s.getEdition()).isEqualTo("lite");
+        assertThat(s.getChecks()).isEmpty();
+        assertThat(s.getTimings()).containsKey("EBX health");
+        assertThat(ebx.requests()).noneMatch(r -> r.contains("/data/v1/"));
+    }
+
+    @Test
+    void fullDetectsDownStaleAndAuthProblems() throws Exception {
+        start("obs.edition=full\nobs.full.database.enabled=false\n");
+        ebx.route("/ebx-dataservices/rest/data/v1/BCustomerMaster/Customer/root/Customer?", 200,
+                "{\"rows\":[{\"ebx-metadata\":{\"system\":{\"update_time\":\"" + LocalDateTime.now().minusDays(3) + "\"}}}]}");
+        collector.runCycle();
+        assertThat(openKeys()).contains("table-stale:CustomerMaster/Customer/root/Customer");
+
+        ebx.route("/ebx-dataservices/rest/workflow/v1/workitems", 401, "{}");
+        collector.runCycle();
+        assertThat(openKeys()).contains("ebx-auth");
+
+        ebx.route("/ebx-dataservices/rest/health/v1/check", 503, "");
+        collector.runCycle();
+        assertThat(prod().getHealth().status()).isEqualTo("DOWN");
+        assertThat(openKeys()).contains("ebx-down");
+        assertThat(prod().getOverall()).isEqualTo("CRITICAL");
+    }
+
+    @Test
+    void servicesMissingInOlderEbxVersionsDoNotAlert() throws Exception {
+        start("");
+        ebx.route("/ebx-dataservices/rest/workflow/v1/workitems", 404, "{}");
+        collector.runCycle();
+        assertThat(prod().getWorkflow().status()).isEqualTo("UNAVAILABLE");
+        assertThat(openKeys()).doesNotContain("workflow-api", "ebx-auth");
+    }
+
+    @Test
+    void tomcatLogsAndHttp5xx() throws Exception {
+        Path logs = Files.createDirectories(dir.resolve("tomcat-logs"));
+        start("obs.instances[0].tomcat.log-dir=" + logs.toString().replace('\\', '/') + "\n");
+        collector.runCycle();
+        StringBuilder access = new StringBuilder();
+        for (int i = 0; i < 30; i++) {
+            access.append("127.0.0.1 - - [07/Nov/2026:10:00:00 -0500] \"GET /ebx/ HTTP/1.1\" ").append(i < 10 ? 500 : 200).append(" 64\n");
+        }
+        Files.writeString(logs.resolve("localhost_access_log.2026-11-07.txt"), access);
+        Files.writeString(logs.resolve("catalina.2026-11-07.log"),
+                "07-Nov-2026 10:00:00.000 SEVERE [main] org.apache.catalina.core.StandardContext.startInternal Context failed\n");
+        collector.runCycle();
+        Snapshot.Tomcat t = prod().getTomcat();
+        assertThat(t.enabled()).isTrue();
+        assertThat(t.requests()).isEqualTo(30);
+        assertThat(t.errors5xx()).isEqualTo(10);
+        assertThat(t.errors()).isEqualTo(1);
+        assertThat(openKeys()).contains("http-5xx");
+        assertThat(env.store.searchEvents("Context failed", "prod", null, 100000, 10, true))
+                .singleElement().satisfies(e -> assertThat(e.source()).isEqualTo("tomcat:catalina.log"));
+    }
+
+    @Test
+    void fullDeepDatabaseChecksAndArchiveOnH2() throws Exception {
+        String db = "jdbc:h2:mem:obsrepo;DB_CLOSE_DELAY=-1";
+        String archive = "jdbc:h2:file:" + dir.resolve("archive").toString().replace('\\', '/');
+        start(String.join("\n",
+                "obs.instances[0].database.enabled=true",
+                "obs.instances[0].database.url=" + db,
+                "obs.instances[0].database.user=sa",
+                "obs.edition=full",
+                "obs.full.archive.enabled=true",
+                "obs.full.archive.url=" + archive,
+                "obs.full.archive.user=sa", ""));
+        collector.runCycle();
+        Snapshot s = prod();
+        assertThat(s.getDatabase().status()).isEqualTo("UP");
+        assertThat(s.getDeepDatabase()).isNotNull();
+        assertThat(s.getDeepDatabase().status()).isEqualTo("OK");
+        assertThat(s.getDeepDatabase().connections()).isNotNull().isPositive();
+        try (Connection c = DriverManager.getConnection(archive, "sa", "");
+             ResultSet rs = c.createStatement().executeQuery("SELECT COUNT(*) FROM OBS_SAMPLES")) {
+            rs.next();
+            assertThat(rs.getLong(1)).isPositive();
+        }
+    }
+
+    @Test
+    void liteIgnoresFullSettings() throws Exception {
+        start("obs.edition=lite\nobs.full.archive.enabled=true\nobs.full.archive.url=jdbc:h2:mem:never\n");
+        collector.runCycle();
+        assertThat(prod().getDeepDatabase()).isNull();
+        assertThat(ebx.requests()).noneMatch(r -> r.contains("/scheduler/"));
+    }
+
+    @Test
+    void liteFailoverStartsTheStandbyOnce() throws Exception {
+        Path marker = dir.resolve("standby-started.txt");
+        try (FakeEbx standby = new FakeEbx()) {
+            standby.route("/ebx-dataservices/rest/health/v1/check", 503, "");
+            start(String.join("\n",
+                    "obs.instances[1].id=prod-standby",
+                    "obs.instances[1].environment=prod",
+                    "obs.instances[1].base-url=" + standby.baseUrl(),
+                    "obs.instances[1].database.enabled=false",
+                    "obs.edition=lite",
+                    "obs.failover.enabled=true",
+                    "obs.failover.instance=prod",
+                    "obs.failover.standby=prod-standby",
+                    "obs.failover.after-failures=2",
+                    "obs.failover.require-database-up=false",
+                    "obs.failover.start-command=echo started > standby-started.txt",
+                    "obs.failover.working-dir=" + dir.toString().replace('\\', '/'), ""));
+            ebx.route("/ebx-dataservices/rest/health/v1/check", 503, "");
+            collector.runCycle();
+            assertThat(marker).doesNotExist();
+            collector.runCycle();
+            for (int i = 0; i < 50 && !Files.exists(marker); i++) {
+                Thread.sleep(100);
+            }
+            assertThat(marker).exists();
+            collector.runCycle();
+            assertThat(env.store.searchEvents("Standby start command launched", "prod", null, 1, 10, true)).hasSize(1);
+        }
+    }
+}

@@ -1,0 +1,873 @@
+package com.on.ebx.observability.api;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.on.ebx.observability.alert.IgnoreRuleService;
+import com.on.ebx.observability.collect.JmxProbe;
+import com.on.ebx.observability.collect.LocalJvmLocator;
+import com.on.ebx.observability.collect.LogTailer;
+import com.on.ebx.observability.collect.Probes;
+import com.on.ebx.observability.collect.Snapshot;
+import com.on.ebx.observability.config.ConfigService;
+import com.on.ebx.observability.config.ConfigValidator;
+import com.on.ebx.observability.config.ObsConfig;
+import com.on.ebx.observability.config.SecretCipher;
+import com.on.ebx.observability.config.SecretResolver;
+import com.on.ebx.observability.ebx.EbxCatalog;
+import com.on.ebx.observability.failover.FailoverService;
+import com.on.ebx.observability.full.FullEdition;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import com.on.ebx.observability.store.ObsStore;
+import org.springframework.boot.convert.DurationStyle;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.io.IOException;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Configuration screens: environments (3-step wizard), table checks,
+ * known-issue rules, AI proposals and the raw properties file.
+ * Every change is written to ebx-data-observability.properties.
+ */
+@RestController
+@RequestMapping("/api/v1")
+public class ConfigController {
+
+    public record InstanceForm(String id, String environment, String baseUrl, String user, String password, String logs,
+                               String logDir, String ebxProperties, Boolean enabled, Boolean databaseEnabled, String databaseSource,
+                               String databaseUrl, String databaseUser, String databasePassword, String tomcatLogDir,
+                               Boolean jmxEnabled, Boolean jmxLocal, String jmxLocalMatch, Integer jmxLocalHttpPort, String jmxUrl, String jmxHost,
+                               Integer jmxPort, String jmxUser, String jmxPassword) {
+
+        public ObsConfig.Instance toInstance() {
+            ObsConfig.Instance in = new ObsConfig.Instance();
+            in.setId(trim(id));
+            in.setEnvironment(trim(environment) == null ? "custom" : trim(environment).toLowerCase());
+            in.setBaseUrl(trim(baseUrl));
+            in.setUser(trim(user));
+            in.setPassword(trim(password));
+            in.setLogs(trim(logDir) != null ? "shared-folder" : (trim(logs) == null ? "none" : trim(logs)));
+            in.setLogDir(trim(logDir));
+            in.setEbxProperties(trim(ebxProperties));
+            in.setEnabled(enabled == null || enabled);
+            ObsConfig.Database db = new ObsConfig.Database();
+            db.setEnabled(databaseEnabled == null || databaseEnabled);
+            db.setSource(trim(databaseSource) == null ? "auto" : trim(databaseSource));
+            db.setUrl(trim(databaseUrl));
+            db.setUser(trim(databaseUser));
+            db.setPassword(trim(databasePassword));
+            in.setDatabase(db);
+            in.getTomcat().setLogDir(trim(tomcatLogDir));
+            ObsConfig.Jmx j = in.getJmx();
+            j.setEnabled(Boolean.TRUE.equals(jmxEnabled));
+            j.setLocal(Boolean.TRUE.equals(jmxLocal));
+            j.setLocalMatch(trim(jmxLocalMatch));
+            j.setLocalHttpPort(jmxLocalHttpPort);
+            j.setUrl(trim(jmxUrl));
+            j.setHost(trim(jmxHost));
+            j.setPort(jmxPort);
+            j.setUser(trim(jmxUser));
+            j.setPassword(trim(jmxPassword));
+            return in;
+        }
+    }
+
+    public record CheckForm(String instances, String dataspace, String dataset, String table, String freshness,
+                            Double volumeDeviation, Long minRows, Long maxRows, String dateField) {
+
+        ObsConfig.Check toCheck() {
+            ObsConfig.Check c = new ObsConfig.Check();
+            c.setInstances(trim(instances) == null ? "*" : trim(instances));
+            c.setDataspace(trim(dataspace));
+            c.setDataset(trim(dataset));
+            String t = trim(table);
+            c.setTable(t == null ? null : (t.startsWith("/") ? t : "/root/" + t));
+            c.setFreshness(trim(freshness) == null ? null : DurationStyle.detectAndParse(trim(freshness)));
+            c.setVolumeDeviation(volumeDeviation);
+            c.setMinRows(minRows);
+            c.setMaxRows(maxRows);
+            c.setDateField(trim(dateField));
+            return c;
+        }
+    }
+
+    public record IgnoreForm(String scope, String text, String type, String source, String action, String owner,
+                             String reason, String expires) {
+
+        ObsConfig.IgnoreRule toRule() {
+            ObsConfig.IgnoreRule r = new ObsConfig.IgnoreRule();
+            r.setScope(trim(scope) == null ? "*" : trim(scope));
+            r.getMatch().setText(text == null ? null : text.trim());
+            r.getMatch().setType(trim(type) == null ? "contains" : trim(type));
+            r.setSource(trim(source));
+            r.setAction(trim(action) == null ? "ignore" : trim(action));
+            r.setOwner(trim(owner));
+            r.setReason(trim(reason));
+            r.setExpires(trim(expires));
+            return r;
+        }
+    }
+
+    private final ConfigService config;
+    private final ConfigValidator validator;
+    private final IgnoreRuleService ignore;
+    private final Probes probes;
+    private final LogTailer logs;
+    private final ObsStore store;
+    private final ObjectMapper mapper;
+    private final JmxProbe jmx;
+    private final LocalJvmLocator locator;
+    private final FullEdition full;
+    private final EbxCatalog catalog;
+    private final FailoverService failover;
+    private final SecretResolver secrets;
+    private final com.on.ebx.observability.web.WebServerConfig web;
+
+    public ConfigController(ConfigService config, ConfigValidator validator, IgnoreRuleService ignore, Probes probes,
+                            LogTailer logs, ObsStore store, ObjectMapper mapper, JmxProbe jmx, FullEdition full,
+                            LocalJvmLocator locator, EbxCatalog catalog, FailoverService failover, SecretResolver secrets,
+                            com.on.ebx.observability.web.WebServerConfig web) {
+        this.secrets = secrets;
+        this.web = web;
+        this.catalog = catalog;
+        this.failover = failover;
+        this.locator = locator;
+        this.jmx = jmx;
+        this.full = full;
+        this.config = config;
+        this.validator = validator;
+        this.ignore = ignore;
+        this.probes = probes;
+        this.logs = logs;
+        this.store = store;
+        this.mapper = mapper;
+    }
+
+    // ---------------------------------------------------------------- overview
+    @GetMapping("/config")
+    public Map<String, Object> overview() {
+        ObsConfig c = config.get();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("file", config.file().toString());
+        out.put("store", store.file().toString());
+        out.put("edition", c.getEdition());
+        out.put("interval", ConfigServiceDurations.text(c.getInterval()));
+        out.put("dataInterval", ConfigServiceDurations.text(c.getDataInterval()));
+        out.put("appName", c.isFullEdition() ? "EBX Data Observability" : "EBX Observability");
+        Map<String, Object> th = new LinkedHashMap<>();
+        th.put("slowCheck", ConfigServiceDurations.text(c.getThresholds().getSlowCheck()));
+        th.put("dbSlow", c.getThresholds().getDbSlow() == null ? null : c.getThresholds().getDbSlow().toMillis() + "ms");
+        th.put("heapWarningPercent", c.getThresholds().getHeapWarningPercent());
+        th.put("heapCriticalPercent", c.getThresholds().getHeapCriticalPercent());
+        th.put("gcTimePercent", c.getThresholds().getGcTimePercent());
+        th.put("tomcatThreadsPercent", c.getThresholds().getTomcatThreadsPercent());
+        th.put("http5xxPercent", c.getThresholds().getHttp5xxPercent());
+        th.put("logErrors", c.getThresholds().getLogErrors());
+        out.put("thresholds", th);
+        ObsConfig.Failover fo = c.getFailover();
+        Map<String, Object> fm = new LinkedHashMap<>();
+        fm.put("enabled", fo.isEnabled());
+        fm.put("instance", fo.getInstance());
+        fm.put("standby", fo.getStandby());
+        fm.put("afterFailures", fo.getAfterFailures());
+        fm.put("startCommand", fo.getStartCommand());
+        fm.put("workingDir", fo.getWorkingDir());
+        fm.put("workingDirReachable", fo.getWorkingDir() == null || fo.getWorkingDir().isBlank() || Files.isDirectory(Path.of(fo.getWorkingDir())));
+        fm.put("cooldown", ConfigServiceDurations.text(fo.getCooldown()));
+        fm.put("requireDatabaseUp", fo.isRequireDatabaseUp());
+        fm.put("state", failover.state());
+        out.put("failover", fm);
+        List<Map<String, Object>> instances = new ArrayList<>();
+        for (ObsConfig.Instance in : c.getInstances()) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", in.getId());
+            m.put("environment", in.getEnvironment());
+            m.put("baseUrl", in.getBaseUrl());
+            m.put("user", in.getUser());
+            m.put("password", SecretResolver.describe(in.getPassword()));
+            m.put("logs", in.getLogs());
+            m.put("logDir", in.getLogDir());
+            m.put("ebxProperties", in.getEbxProperties());
+            m.put("enabled", in.isEnabled());
+            m.put("databaseMonitored", ObsConfig.databaseMonitored(in));
+            m.put("tomcatLogDir", in.getTomcat() == null ? null : in.getTomcat().getLogDir());
+            m.put("jmxEnabled", in.getJmx() != null && in.getJmx().isEnabled());
+            m.put("jmxLocal", in.getJmx() != null && in.getJmx().isLocal());
+            m.put("jmxLocalMatch", in.getJmx() == null ? null : in.getJmx().getLocalMatch());
+            m.put("jmxLocalHttpPort", in.getJmx() == null ? null : in.getJmx().getLocalHttpPort());
+            m.put("jmxUrl", in.getJmx() == null ? null : in.getJmx().getUrl());
+            m.put("jmxHost", in.getJmx() == null ? null : in.getJmx().getHost());
+            m.put("jmxPort", in.getJmx() == null ? null : in.getJmx().getPort());
+            m.put("jmxUser", in.getJmx() == null ? null : in.getJmx().getUser());
+            m.put("jmxPassword", in.getJmx() == null ? null : SecretResolver.describe(in.getJmx().getPassword()));
+            m.put("databaseSource", in.getDatabase() == null ? "auto" : in.getDatabase().getSource());
+            m.put("databaseUrl", in.getDatabase() == null ? null : in.getDatabase().getUrl());
+            List<Map<String, Object>> paths = new ArrayList<>();
+            path(paths, "EBX log folder", in.getLogDir(), true);
+            path(paths, "ebx.properties", in.getEbxProperties(), false);
+            path(paths, "Tomcat log folder", in.getTomcat() == null ? null : in.getTomcat().getLogDir(), true);
+            m.put("paths", paths);
+            instances.add(m);
+        }
+        out.put("instances", instances);
+        List<Map<String, Object>> checks = new ArrayList<>();
+        for (int i = 0; i < c.getChecks().size(); i++) {
+            ObsConfig.Check ch = c.getChecks().get(i);
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("index", i);
+            m.put("instances", ch.getInstances());
+            m.put("dataspace", ch.getDataspace());
+            m.put("dataset", ch.getDataset());
+            m.put("table", ch.getTable());
+            m.put("freshness", ConfigServiceDurations.text(ch.getFreshness()));
+            m.put("volumeDeviation", ch.getVolumeDeviation());
+            m.put("minRows", ch.getMinRows());
+            m.put("maxRows", ch.getMaxRows());
+            m.put("dateField", ch.getDateField());
+            checks.add(m);
+        }
+        out.put("checks", checks);
+        Map<String, Object> ai = new LinkedHashMap<>();
+        ai.put("mcpEnabled", c.getAi().getMcp().isEnabled());
+        ai.put("mcpPath", c.getAi().getMcp().getPath());
+        ai.put("mcpClients", c.getAi().getMcp().getTokens().stream().map(ObsConfig.McpToken::getClient).toList());
+        ai.put("writeTools", c.getAi().getMcp().isWriteTools());
+        ai.put("provider", c.getAi().getLlm().getProvider());
+        ai.put("model", c.getAi().getLlm().getModel());
+        ObsConfig.Llm llm = c.getAi().getLlm();
+        ai.put("endpoint", llm.getEndpoint());
+        ai.put("apiKey", SecretResolver.describe(llm.getApiKey()));
+        ai.put("apiVersion", llm.getApiVersion());
+        ai.put("proxy", llm.getProxy());
+        ai.put("timeout", ConfigServiceDurations.text(llm.getTimeout()));
+        ai.put("maxTokens", llm.getMaxTokens());
+        ai.put("headers", llm.getHeaders().keySet());
+        ai.put("allowLogText", llm.isAllowLogText());
+        ai.put("summaryEnabled", c.getAi().getSummary().isEnabled());
+        ai.put("dailyTokenBudget", c.getAi().getSummary().getDailyTokenBudget());
+        out.put("ai", ai);
+        Map<String, Object> alerts = new LinkedHashMap<>();
+        alerts.put("criticalEmail", c.getAlerts().getCritical().getEmail());
+        alerts.put("warningEmail", c.getAlerts().getWarning().getEmail());
+        alerts.put("webhook", SecretResolver.describe(c.getAlerts().getWebhook().getUrl()));
+        alerts.put("smtpHost", c.getMail().getHost());
+        alerts.put("smtpPort", c.getMail().getPort());
+        alerts.put("smtpFrom", c.getMail().getFrom());
+        alerts.put("smtpUser", c.getMail().getUser());
+        alerts.put("smtpPassword", SecretResolver.describe(c.getMail().getPassword()));
+        alerts.put("digest", ConfigServiceDurations.text(c.getAlerts().getWarning().getDigest()));
+        List<Map<String, Object>> routing = new ArrayList<>();
+        java.util.Set<String> labels = new java.util.LinkedHashSet<>();
+        c.getInstances().forEach(i -> labels.add(i.getEnvironment() == null ? "custom" : i.getEnvironment().toLowerCase()));
+        labels.addAll(c.getEnvironments().keySet());
+        for (String label : labels) {
+            ObsConfig.Channels ch = c.policyFor(label).getAlerts();
+            Map<String, Object> r = new LinkedHashMap<>();
+            r.put("environment", label);
+            r.put("instances", c.getInstances().stream().filter(i -> label.equalsIgnoreCase(i.getEnvironment())).map(ObsConfig.Instance::getId).toList());
+            r.put("critical", ch.getCritical());
+            r.put("warning", ch.getWarning());
+            r.put("criticalEmail", ch.getCriticalEmail());
+            r.put("warningEmail", ch.getWarningEmail());
+            routing.add(r);
+        }
+        alerts.put("routing", routing);
+        Map<String, Object> envs = new LinkedHashMap<>();
+        c.getEnvironments().forEach((k, v) -> envs.put(k, v.getAlerts()));
+        alerts.put("environments", envs);
+        out.put("alerts", alerts);
+        out.put("metrics", Map.of("prometheus", c.getMetrics().getPrometheus().isEnabled(), "otlp", c.getMetrics().getOtlp().isEnabled()));
+        out.put("full", full.status(c));
+        out.put("warnings", validator.validate(c, config.loadError()));
+        return out;
+    }
+
+    /** Java processes on this machine (like VisualVM's Local node); EBX ones are flagged. */
+    @GetMapping("/jmx/local")
+    public List<LocalJvmLocator.LocalJvm> localJvms() {
+        return locator.list();
+    }
+
+    /** Switches between the Lite and Full edition (obs.edition) in the properties file. */
+    @PutMapping("/config/edition")
+    public Map<String, Object> setEdition(@RequestBody Map<String, String> body) throws IOException {
+        String e = body.getOrDefault("edition", "").trim().toLowerCase();
+        if (!e.equals("lite") && !e.equals("full")) {
+            throw new IllegalArgumentException("Edition must be lite or full.");
+        }
+        config.setValue("obs.edition", e);
+        return Map.of("edition", e, "warnings", warnings());
+    }
+
+    private static void path(List<Map<String, Object>> out, String what, String value, boolean folder) {
+        if (value == null || value.isBlank()) {
+            return;
+        }
+        boolean ok;
+        try {
+            ok = folder ? Files.isDirectory(Path.of(value)) : Files.isReadable(Path.of(value));
+        } catch (Exception e) {
+            ok = false;
+        }
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("what", what);
+        m.put("path", value);
+        m.put("reachable", ok);
+        out.add(m);
+    }
+
+    /** Keys the configuration screens may change directly. */
+    private static final List<String> EDITABLE = List.of("obs.interval", "obs.data-interval", "obs.thresholds.", "obs.environments.",
+            "obs.alerts.", "obs.mail.", "obs.ai.", "obs.failover.", "obs.full.", "obs.metrics.", "obs.store.", "obs.edition", "obs.secrets.", "obs.workers",
+            "obs.server.", "obs.logging.");
+    private static final List<String> SECRET_SUFFIXES = List.of("password", "api-key", "token", "routing-key", "-key");
+
+    /** Changes several settings at once (Configuration screens); validated before the file is written. */
+    @PutMapping("/config/values")
+    public Map<String, Object> setValues(@RequestBody Map<String, String> values) throws IOException {
+        if (values == null || values.isEmpty()) {
+            throw new IllegalArgumentException("Nothing to change.");
+        }
+        Map<String, String> clean = new LinkedHashMap<>();
+        for (Map.Entry<String, String> e : values.entrySet()) {
+            String k = e.getKey() == null ? "" : e.getKey().trim();
+            if (EDITABLE.stream().noneMatch(k::startsWith) || !k.matches("[a-z0-9.\\[\\]_-]+")) {
+                throw new IllegalArgumentException("This setting cannot be changed here: " + k);
+            }
+            String v = e.getValue();
+            if (k.equals("obs.secrets.master-key")) {
+                requireReference("The master key", v);
+            } else if (k.equals("obs.secrets.mode")) {
+                if (v == null || !(v.trim().equalsIgnoreCase("plain") || v.trim().equalsIgnoreCase("encrypted"))) {
+                    throw new IllegalArgumentException("obs.secrets.mode must be plain or encrypted.");
+                }
+                v = v.trim().toLowerCase(java.util.Locale.ROOT);
+                if (v.equals("encrypted") && secrets.masterKey(values.getOrDefault("obs.secrets.master-key", config.get().getSecrets().getMasterKey())) == null) {
+                    throw new IllegalArgumentException("Encrypted mode needs a master key on this server first: create a key file, or set OBS_MASTER_KEY and restart.");
+                }
+            } else if (isSecretKey(k) && v != null && !v.isBlank()) {
+                v = secrets.protect(v);
+            }
+            if (k.endsWith("-email") || k.endsWith(".email")) {
+                for (String a : (v == null ? "" : v).split(",")) {
+                    if (!a.isBlank() && !a.trim().matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) {
+                        throw new IllegalArgumentException("'" + a.trim() + "' is not an email address.");
+                    }
+                }
+            }
+            clean.put(k, v);
+        }
+        try {
+            config.setValues(clean);
+        } catch (IOException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Not saved: " + e.getMessage());
+        }
+        int encrypted = 0;
+        if ("encrypted".equals(clean.get("obs.secrets.mode"))) {
+            // switching to encrypted: the plain passwords already in the file are encrypted at once, so nothing stops working
+            encrypted = config.encryptPlainSecrets(ConfigController::isSecretKey, secrets::encrypt);
+        }
+        return Map.of("saved", clean.keySet(), "encrypted", encrypted, "warnings", warnings());
+    }
+
+    // ---------------------------------------------------------------- data-health picker (Full)
+    @GetMapping("/admin/catalog/{id}/dataspaces")
+    public List<EbxCatalog.Node> catalogDataspaces(@PathVariable String id, @RequestParam(required = false) String parent) {
+        return catalog.dataspaces(instance(id), parent);
+    }
+
+    @GetMapping("/admin/catalog/{id}/datasets")
+    public List<EbxCatalog.Node> catalogDatasets(@PathVariable String id, @RequestParam String dataspace,
+                                                 @RequestParam(required = false) String parent) {
+        return catalog.datasets(instance(id), dataspace, parent);
+    }
+
+    @GetMapping("/admin/catalog/{id}/tables")
+    public List<EbxCatalog.Table> catalogTables(@PathVariable String id, @RequestParam String dataspace, @RequestParam String dataset) {
+        return catalog.tables(instance(id), dataspace, dataset);
+    }
+
+    private ObsConfig.Instance instance(String id) {
+        ObsConfig.Instance in = config.get().findInstance(id);
+        if (in == null) {
+            throw new IllegalArgumentException("Unknown environment " + id);
+        }
+        return in;
+    }
+
+    public record BulkChecks(List<CheckForm> items, String mode) { }
+
+    /** Adds (or replaces) several data-health checks at once; duplicates are skipped. */
+    @PostMapping("/config/checks/bulk")
+    public Map<String, Object> bulkChecks(@RequestBody BulkChecks body) throws IOException {
+        List<ObsConfig.Check> list = "replace".equalsIgnoreCase(body.mode()) ? new ArrayList<>() : new ArrayList<>(config.get().getChecks());
+        int added = 0;
+        for (CheckForm f : body.items() == null ? List.<CheckForm>of() : body.items()) {
+            ObsConfig.Check c = f.toCheck();
+            if (blank(c.getDataspace()) || blank(c.getDataset()) || blank(c.getTable())) {
+                continue;
+            }
+            boolean dup = list.stream().anyMatch(x -> x.subject().equalsIgnoreCase(c.subject())
+                    && String.valueOf(x.getInstances()).equalsIgnoreCase(String.valueOf(c.getInstances())));
+            if (!dup) {
+                list.add(c);
+                added++;
+            }
+        }
+        config.saveChecks(list);
+        return Map.of("added", added, "total", list.size(), "warnings", warnings());
+    }
+
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity<Map<String, Object>> ebxError(IllegalStateException e) {
+        return ResponseEntity.status(502).body(Map.of("error", e.getMessage()));
+    }
+
+    @GetMapping("/config/warnings")
+    public List<ConfigValidator.Warning> warnings() {
+        return validator.validateCached(config.get(), config.loadError());
+    }
+
+    // ---------------------------------------------------------------- environments
+    @PostMapping("/config/instances/test")
+    public Map<String, Object> testInstance(@RequestBody InstanceForm form) {
+        ObsConfig.Instance in = form.toInstance();
+        ObsConfig.Instance existing = config.get().findInstance(in.getId());
+        if (blank(in.getPassword()) && existing != null) {
+            in.setPassword(existing.getPassword());
+        }
+        if (blank(in.getJmx().getPassword()) && existing != null && existing.getJmx() != null) {
+            in.getJmx().setPassword(existing.getJmx().getPassword());
+        }
+        protect(in);
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (blank(in.getBaseUrl())) {
+            out.put("health", new Snapshot.Health("UNREACHABLE", 0, 0, "No URL"));
+            return out;
+        }
+        Snapshot.Health h = probes.health(in);
+        out.put("health", h);
+        out.put("workflow", "UP".equals(h.status()) ? probes.workflow(in) : null);
+        out.put("database", probes.database(in));
+        out.put("logs", in.getLogDir() == null ? "not configured" : (logs.enabled(in) ? "folder found" : "folder not found: " + in.getLogDir()));
+        String tl = in.getTomcat().getLogDir();
+        out.put("tomcatLogs", tl == null ? "not configured" : (logs.tomcatEnabled(in) ? "folder found" : "folder not found: " + tl));
+        out.put("jmx", jmx.enabled(in) ? jmx.read(in) : null);
+        return out;
+    }
+
+    @PostMapping("/config/instances")
+    public Map<String, Object> saveInstance(@RequestBody InstanceForm form) throws IOException {
+        ObsConfig.Instance in = form.toInstance();
+        if (blank(in.getId()) || !in.getId().matches("[A-Za-z0-9_-]{1,40}")) {
+            throw new IllegalArgumentException("Id is required: letters, digits, - or _ (for example prod or uat-eu).");
+        }
+        if (blank(in.getBaseUrl()) || !in.getBaseUrl().matches("(?i)https?://.+")) {
+            throw new IllegalArgumentException("EBX URL must start with http:// or https://");
+        }
+        List<ObsConfig.Instance> list = new ArrayList<>(config.get().getInstances());
+        ObsConfig.Instance existing = config.get().findInstance(in.getId());
+        if (blank(in.getPassword()) && existing != null) {
+            in.setPassword(existing.getPassword());
+        }
+        if (blank(in.getDatabase().getPassword()) && existing != null && existing.getDatabase() != null) {
+            in.getDatabase().setPassword(existing.getDatabase().getPassword());
+        }
+        if (blank(in.getJmx().getPassword()) && existing != null && existing.getJmx() != null) {
+            in.getJmx().setPassword(existing.getJmx().getPassword());
+        }
+        if (existing != null && existing.getTomcat() != null) {
+            in.getTomcat().setAccessLog(existing.getTomcat().isAccessLog());
+        }
+        protect(in);
+        if (existing != null) {
+            in.setTimeout(existing.getTimeout());
+            in.setSlowThreshold(existing.getSlowThreshold());
+            in.setTimezone(existing.getTimezone());
+            list.set(list.indexOf(existing), in);
+        } else {
+            list.add(in);
+        }
+        config.saveInstances(list);
+        return Map.of("saved", in.getId(), "warnings", warnings());
+    }
+
+    @DeleteMapping("/config/instances/{id}")
+    public Map<String, Object> deleteInstance(@PathVariable String id) throws IOException {
+        List<ObsConfig.Instance> list = new ArrayList<>(config.get().getInstances());
+        boolean removed = list.removeIf(i -> id.equalsIgnoreCase(i.getId()));
+        if (removed) {
+            config.saveInstances(list);
+        }
+        return Map.of("removed", removed);
+    }
+
+    // ---------------------------------------------------------------- table checks
+    @PostMapping("/config/checks")
+    public Map<String, Object> addCheck(@RequestBody CheckForm form, @RequestParam(required = false) Integer index) throws IOException {
+        ObsConfig.Check c = form.toCheck();
+        if (blank(c.getDataspace()) || blank(c.getDataset()) || blank(c.getTable())) {
+            throw new IllegalArgumentException("Dataspace, dataset and table are required.");
+        }
+        List<ObsConfig.Check> list = new ArrayList<>(config.get().getChecks());
+        if (index != null && index >= 0 && index < list.size()) {
+            list.set(index, c);
+        } else {
+            list.add(c);
+        }
+        config.saveChecks(list);
+        return Map.of("saved", c.subject(), "warnings", warnings());
+    }
+
+    @DeleteMapping("/config/checks/{index}")
+    public Map<String, Object> deleteCheck(@PathVariable int index) throws IOException {
+        List<ObsConfig.Check> list = new ArrayList<>(config.get().getChecks());
+        if (index < 0 || index >= list.size()) {
+            return Map.of("removed", false);
+        }
+        list.remove(index);
+        config.saveChecks(list);
+        return Map.of("removed", true);
+    }
+
+    // ---------------------------------------------------------------- known issues
+    @GetMapping("/ignore-rules")
+    public Map<String, Object> ignoreRules(@RequestParam(required = false) String q) {
+        return Map.of("rules", ignore.list(q), "absorbed24h", store.ignoredCounts(24));
+    }
+
+    @PostMapping("/ignore-rules/check")
+    public Map<String, Object> checkRule(@RequestBody IgnoreForm form) {
+        return Map.of("problems", ignore.check(form.toRule()));
+    }
+
+    @PostMapping("/ignore-rules/test")
+    public Map<String, Object> testRule(@RequestBody Map<String, String> body) {
+        IgnoreRuleService.Match m = ignore.match(body.get("instance"), body.get("environment"), body.get("source"),
+                body.get("category"), body.getOrDefault("text", ""));
+        return m == null ? Map.of("matched", false) : Map.of("matched", true, "rule", m.ruleId(), "action", m.action());
+    }
+
+    @PostMapping("/ignore-rules")
+    public Map<String, Object> addRule(@RequestBody IgnoreForm form, Authentication auth) throws IOException {
+        ObsConfig.IgnoreRule r = form.toRule();
+        if (blank(r.getOwner())) {
+            r.setOwner(auth.getName());
+        }
+        return Map.of("id", ignore.add(r));
+    }
+
+    @DeleteMapping("/ignore-rules/{id}")
+    public Map<String, Object> removeRule(@PathVariable String id) throws IOException {
+        return Map.of("removed", ignore.remove(id));
+    }
+
+    // ---------------------------------------------------------------- AI proposals
+    @GetMapping("/proposals")
+    public List<Map<String, Object>> proposals(@RequestParam(required = false, defaultValue = "PENDING") String status) {
+        return store.proposals("ALL".equalsIgnoreCase(status) ? null : status.toUpperCase());
+    }
+
+    @PostMapping("/proposals/{id}/approve")
+    public Map<String, Object> approve(@PathVariable String id, Authentication auth) throws IOException {
+        String payload = store.proposalPayload(id);
+        if (payload == null) {
+            throw new IllegalArgumentException("No pending proposal " + id);
+        }
+        ObsConfig.IgnoreRule r = mapper.readValue(payload, ObsConfig.IgnoreRule.class);
+        r.setOwner(auth.getName() + " (approved " + r.getOwner() + ")");
+        String ruleId = ignore.add(r);
+        store.decideProposal(id, "APPROVED", auth.getName());
+        return Map.of("approved", id, "rule", ruleId);
+    }
+
+    @PostMapping("/proposals/{id}/reject")
+    public Map<String, Object> reject(@PathVariable String id, Authentication auth) {
+        store.decideProposal(id, "REJECTED", auth.getName());
+        return Map.of("rejected", id);
+    }
+
+    // ---------------------------------------------------------------- raw file (admin)
+    @GetMapping("/admin/config-file")
+    public Map<String, Object> rawFile() throws IOException {
+        return Map.of("file", config.file().toString(), "text", config.readRaw());
+    }
+
+    @PutMapping("/admin/config-file")
+    public Map<String, Object> writeRawFile(@RequestBody Map<String, String> body) throws IOException {
+        String text = body.get("text");
+        if (text == null) {
+            throw new IllegalArgumentException("text is required");
+        }
+        ObsConfig candidate = ConfigService.bind(text);
+        List<ConfigValidator.Warning> problems = validator.validate(candidate, null);
+        boolean hasErrors = problems.stream().anyMatch(w -> w.level() == ConfigValidator.Level.ERROR);
+        if (hasErrors && !"true".equalsIgnoreCase(body.get("force"))) {
+            return Map.of("saved", false, "warnings", problems);
+        }
+        config.writeRaw(text);
+        return Map.of("saved", true, "warnings", warnings());
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<Map<String, Object>> badRequest(IllegalArgumentException e) {
+        return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+    }
+
+    @ExceptionHandler(IOException.class)
+    public ResponseEntity<Map<String, Object>> ioError(IOException e) {
+        return ResponseEntity.internalServerError().body(Map.of("error", "Could not write the configuration file: " + e.getMessage()));
+    }
+
+    /** Secret keys of the properties file (not the master key itself, not URLs). */
+    public static boolean isSecretKey(String k) {
+        if (k == null || k.startsWith("obs.secrets.")) {
+            return false;
+        }
+        return SECRET_SUFFIXES.stream().anyMatch(k::endsWith) || k.startsWith("obs.ai.llm.headers.");
+    }
+
+    /** Typed passwords are saved as plain text or ENC(...), following obs.secrets.mode. */
+    private void protect(ObsConfig.Instance in) {
+        in.setPassword(secrets.protect(in.getPassword()));
+        in.getJmx().setPassword(secrets.protect(in.getJmx().getPassword()));
+        in.getDatabase().setPassword(secrets.protect(in.getDatabase().getPassword()));
+    }
+
+    // ---------------------------------------------------------------- storage: where everything is, and clean-up
+    @GetMapping("/admin/storage")
+    public Map<String, Object> storage() {
+        ObsConfig c = config.get();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("home", c.homeDir().toString());
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("file", store.file().toString());
+        data.put("bytes", store.sizeOnDisk());
+        data.put("rows", store.counts());
+        Long oldest = store.oldest();
+        data.put("oldest", oldest == null ? null : java.time.Instant.ofEpochMilli(oldest).toString());
+        data.put("retention", ConfigServiceDurations.text(c.getStore().getRetention()));
+        data.put("rawRetention", ConfigServiceDurations.text(c.getStore().getRawRetention()));
+        data.put("memoryLimit", c.getStore().getMemoryLimit());
+        out.put("data", data);
+        Map<String, Object> logs = new LinkedHashMap<>();
+        logs.put("dir", c.logsDir().toString());
+        long bytes = 0;
+        int count = 0;
+        if (java.nio.file.Files.isDirectory(c.logsDir())) {
+            try (java.util.stream.Stream<java.nio.file.Path> st = java.nio.file.Files.list(c.logsDir())) {
+                for (java.nio.file.Path p : st.filter(java.nio.file.Files::isRegularFile).toList()) {
+                    count++;
+                    bytes += java.nio.file.Files.size(p);
+                }
+            } catch (IOException e) {
+                logs.put("error", e.getMessage());
+            }
+        }
+        logs.put("files", count);
+        logs.put("bytes", bytes);
+        logs.put("keepDays", c.getLogging().getKeepDays());
+        logs.put("maxTotalSize", c.getLogging().getMaxTotalSize());
+        logs.put("level", c.getLogging().getLevel());
+        out.put("logs", logs);
+        out.put("secretsDir", c.secretsDir().toString());
+        out.put("configFile", config.file().toString());
+        return out;
+    }
+
+    /** Deletes old log files; the files the service is writing right now are kept. */
+    @PostMapping("/admin/storage/clear-logs")
+    public Map<String, Object> clearLogs() throws IOException {
+        java.nio.file.Path dir = config.get().logsDir();
+        java.util.Set<String> active = java.util.Set.of("ebx-data-observability.log", "console.log");
+        int deleted = 0;
+        long bytes = 0;
+        if (java.nio.file.Files.isDirectory(dir)) {
+            try (java.util.stream.Stream<java.nio.file.Path> st = java.nio.file.Files.list(dir)) {
+                for (java.nio.file.Path p : st.filter(java.nio.file.Files::isRegularFile).toList()) {
+                    if (active.contains(p.getFileName().toString())) {
+                        continue;
+                    }
+                    try {
+                        long size = java.nio.file.Files.size(p);
+                        java.nio.file.Files.delete(p);
+                        deleted++;
+                        bytes += size;
+                    } catch (IOException inUse) {
+                        // still open (Windows): left for the next clean-up
+                    }
+                }
+            }
+        }
+        return Map.of("deleted", deleted, "bytes", bytes);
+    }
+
+    /** Empties the monitoring history; settings, open alerts and known-issue rules are kept. */
+    @PostMapping("/admin/storage/clear-history")
+    public Map<String, Object> clearHistory() {
+        return Map.of("rows", store.clearHistory());
+    }
+
+    // ---------------------------------------------------------------- web server ports (applied at start)
+    @GetMapping("/admin/server")
+    public Map<String, Object> server() {
+        ObsConfig.Server srv = config.get().getServer();
+        ObsConfig.Https https = srv.getHttps();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("port", srv.getPort());
+        out.put("address", srv.getAddress());
+        out.put("httpEnabled", srv.getHttp().isEnabled());
+        out.put("httpsEnabled", https.isEnabled());
+        out.put("httpsPort", https.getPort());
+        out.put("keyStore", https.getKeyStore());
+        out.put("keyStoreType", https.getKeyStoreType());
+        out.put("keyStorePassword", SecretResolver.describe(https.getKeyStorePassword()));
+        out.put("keyAlias", https.getKeyAlias());
+        out.put("redirectHttp", https.isRedirectHttp());
+        out.put("keyStoreProblem", https.isEnabled() ? com.on.ebx.observability.web.WebServerConfig.checkKeyStore(https, secrets) : null);
+        com.on.ebx.observability.web.WebServerConfig.Ports running = web.ports();
+        out.put("runningHttp", running.http());
+        out.put("runningHttps", running.https());
+        out.put("runningProblem", running.problem());
+        return out;
+    }
+
+    // ---------------------------------------------------------------- passwords (plain or encrypted)
+    @GetMapping("/admin/secrets")
+    public Map<String, Object> secretsStatus() {
+        ObsConfig c = config.get();
+        String key = secrets.masterKey();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("mode", c.getSecrets().encrypted() ? "encrypted" : "plain");
+        out.put("masterKey", SecretResolver.describe(c.getSecrets().getMasterKey()));
+        out.put("keyAvailable", key != null);
+        out.put("fingerprint", key == null ? null : SecretCipher.fingerprint(key));
+        List<Map<String, Object>> rows = new ArrayList<>();
+        ConfigValidator.secretValues(c).forEach((k, v) -> {
+            Map<String, Object> r = new LinkedHashMap<>();
+            r.put("key", k);
+            r.put("kind", SecretResolver.isReference(v.trim()) ? "reference" : SecretResolver.isEncrypted(v) ? "encrypted" : "plain");
+            r.put("value", SecretResolver.describe(v));
+            r.put("resolves", secrets.canResolve(v));
+            rows.add(r);
+        });
+        out.put("secrets", rows);
+        return out;
+    }
+
+    public record EncryptForm(String value) { }
+
+    /** Encrypts one value with the master key; the answer is the ENC(...) text to paste into the file. */
+    @PostMapping("/admin/secrets/encrypt")
+    public Map<String, Object> encryptValue(@RequestBody EncryptForm form) {
+        if (form == null || form.value() == null || form.value().isEmpty()) {
+            throw new IllegalArgumentException("Type the password to encrypt.");
+        }
+        return Map.of("encrypted", secrets.encrypt(form.value()));
+    }
+
+    /** Rewrites every plain-text password in the file as ENC(...); references are left alone. */
+    @PostMapping("/admin/secrets/encrypt-all")
+    public Map<String, Object> encryptAll() throws IOException {
+        if (secrets.masterKey() == null) {
+            throw new IllegalArgumentException("No master key is available: set OBS_MASTER_KEY, or create a key file first.");
+        }
+        int n = config.encryptPlainSecrets(ConfigController::isSecretKey, secrets::encrypt);
+        return Map.of("encrypted", n, "warnings", warnings());
+    }
+
+    /** Creates a random master key in a file next to the store (once) and points obs.secrets.master-key at it. */
+    @PostMapping("/admin/secrets/key-file")
+    public Map<String, Object> createKeyFile() throws IOException {
+        java.nio.file.Path dir = config.get().secretsDir();
+        java.nio.file.Path file = dir.resolve("master.key");
+        boolean created = false;
+        if (!java.nio.file.Files.exists(file)) {
+            java.nio.file.Files.createDirectories(dir);
+            java.nio.file.Files.writeString(file, SecretCipher.generateKey() + System.lineSeparator(), java.nio.charset.StandardCharsets.UTF_8,
+                    java.nio.file.StandardOpenOption.CREATE_NEW);
+            restrictToOwner(file);
+            created = true;
+        }
+        Map<String, String> v = new LinkedHashMap<>();
+        v.put("obs.secrets.master-key", "file:" + file.toString().replace('\\', '/'));
+        config.setValues(v);
+        return Map.of("file", file.toString(), "created", created, "warnings", warnings());
+    }
+
+    private static void restrictToOwner(java.nio.file.Path file) {
+        try {
+            java.nio.file.attribute.PosixFileAttributeView px = java.nio.file.Files.getFileAttributeView(file, java.nio.file.attribute.PosixFileAttributeView.class);
+            if (px != null) {
+                px.setPermissions(java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+                return;
+            }
+            java.nio.file.attribute.AclFileAttributeView acl = java.nio.file.Files.getFileAttributeView(file, java.nio.file.attribute.AclFileAttributeView.class);
+            if (acl != null) {
+                java.nio.file.attribute.UserPrincipal owner = java.nio.file.Files.getOwner(file);
+                acl.setAcl(List.of(java.nio.file.attribute.AclEntry.newBuilder()
+                        .setType(java.nio.file.attribute.AclEntryType.ALLOW).setPrincipal(owner)
+                        .setPermissions(java.util.EnumSet.allOf(java.nio.file.attribute.AclEntryPermission.class)).build()));
+            }
+        } catch (Exception e) {
+            // best effort: the file still works; the folder's own permissions apply
+        }
+    }
+
+    private static void requireReference(String what, String value) {
+        if (!blank(value) && !SecretResolver.isReference(value)) {
+            throw new IllegalArgumentException(what + " must be a reference (env:NAME, vault:path or file:/path), never the secret itself.");
+        }
+    }
+
+    static String trim(String s) {
+        if (s == null) {
+            return null;
+        }
+        String t = s.trim();
+        return t.isEmpty() ? null : t;
+    }
+
+    static boolean blank(String s) {
+        return s == null || s.isBlank();
+    }
+
+    /** Formats durations the way the properties file writes them. */
+    static final class ConfigServiceDurations {
+        private ConfigServiceDurations() { }
+
+        static String text(Duration d) {
+            if (d == null) {
+                return null;
+            }
+            long s = d.getSeconds();
+            if (s % 86400 == 0) {
+                return (s / 86400) + "d";
+            }
+            if (s % 3600 == 0) {
+                return (s / 3600) + "h";
+            }
+            if (s % 60 == 0) {
+                return (s / 60) + "m";
+            }
+            return s + "s";
+        }
+    }
+}

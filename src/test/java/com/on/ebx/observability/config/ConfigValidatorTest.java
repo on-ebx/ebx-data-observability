@@ -1,0 +1,120 @@
+package com.on.ebx.observability.config;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** Configuration warnings for Lite and Full. */
+class ConfigValidatorTest {
+
+    private final ConfigValidator validator = new ConfigValidator(new SecretResolver(new ObjectMapper()));
+
+    private static final String BASE = String.join("\n",
+            "obs.instances[0].id=prod",
+            "obs.instances[0].environment=prod",
+            "obs.instances[0].base-url=https://ebx-prod:8443",
+            "obs.security.admin.password=env:OBS_TEST_ADMIN",
+            "");
+
+    private List<ConfigValidator.Warning> validate(String text) throws Exception {
+        return validator.validate(ConfigService.bind(text), null);
+    }
+
+    private static boolean has(List<ConfigValidator.Warning> ws, ConfigValidator.Level level, String keyPart) {
+        return ws.stream().anyMatch(w -> w.level() == level && w.key().contains(keyPart));
+    }
+
+    @Test
+    void emptyConfigurationIsAnError() throws Exception {
+        assertThat(has(validate(""), ConfigValidator.Level.ERROR, "obs.instances")).isTrue();
+    }
+
+    @Test
+    void plainPasswordsAreFineInPlainModeWithAnInfo() throws Exception {
+        List<ConfigValidator.Warning> ws = validate(BASE.replace("https://ebx-prod:8443", "ebx-prod")
+                + "obs.instances[0].user=obs-reader\nobs.instances[0].password=plain-text\n");
+        assertThat(has(ws, ConfigValidator.Level.ERROR, "base-url")).isTrue();
+        assertThat(has(ws, ConfigValidator.Level.INFO, "obs.secrets.mode")).isTrue();
+        assertThat(has(ws, ConfigValidator.Level.ERROR, "obs.instances[0].password")).isFalse();
+    }
+
+    @Test
+    void encryptedModeRefusesPlainPasswordsAndNeedsTheKey() throws Exception {
+        List<ConfigValidator.Warning> ws = validate(BASE + "obs.secrets.mode=encrypted\nobs.secrets.master-key=env:OBS_TEST_NO_SUCH_KEY\n"
+                + "obs.instances[0].user=obs-reader\nobs.instances[0].password=plain-text\n");
+        assertThat(has(ws, ConfigValidator.Level.ERROR, "obs.instances[0].password")).isTrue();
+        assertThat(has(ws, ConfigValidator.Level.ERROR, "obs.secrets.master-key")).isTrue();
+    }
+
+    @Test
+    void masterKeyWrittenInTheFileIsAWarning() throws Exception {
+        List<ConfigValidator.Warning> ws = validate(BASE + "obs.secrets.master-key=0123456789abcdef0123456789\n");
+        assertThat(has(ws, ConfigValidator.Level.WARNING, "obs.secrets.master-key")).isTrue();
+    }
+
+    @Test
+    void liteIgnoresFullSettingsWithAnInfo() throws Exception {
+        List<ConfigValidator.Warning> ws = validate(BASE + "obs.edition=lite\nobs.full.oncall.provider=pagerduty\n");
+        assertThat(has(ws, ConfigValidator.Level.INFO, "obs.edition")).isTrue();
+        assertThat(has(ws, ConfigValidator.Level.ERROR, "pagerduty")).isFalse();
+    }
+
+    @Test
+    void fullReportsMissingFullSettings() throws Exception {
+        List<ConfigValidator.Warning> ws = validate(BASE + String.join("\n",
+                "obs.edition=full",
+                "obs.full.oncall.provider=pagerduty",
+                "obs.full.archive.enabled=true",
+                "obs.failover.enabled=true",
+                "obs.failover.instance=nowhere",
+                ""));
+        assertThat(has(ws, ConfigValidator.Level.ERROR, "pagerduty-routing-key")).isTrue();
+        assertThat(has(ws, ConfigValidator.Level.ERROR, "obs.full.archive.url")).isTrue();
+        assertThat(has(ws, ConfigValidator.Level.ERROR, "obs.failover.instance")).isTrue();
+        assertThat(has(ws, ConfigValidator.Level.ERROR, "obs.failover.start-command")).isTrue();
+    }
+
+    @Test
+    void failoverNeedsAMonitoredDatabase() throws Exception {
+        List<ConfigValidator.Warning> ws = validate(BASE + String.join("\n",
+                "obs.edition=full",
+                "obs.instances[0].database.enabled=false",
+                "obs.failover.enabled=true",
+                "obs.failover.instance=prod",
+                "obs.failover.start-command=echo start",
+                ""));
+        assertThat(has(ws, ConfigValidator.Level.ERROR, "require-database-up")).isTrue();
+        assertThat(has(ws, ConfigValidator.Level.INFO, "database.enabled")).isTrue();
+    }
+
+    @Test
+    void jmxNeedsAPortOrLocalMode() throws Exception {
+        assertThat(has(validate(BASE + "obs.instances[0].jmx.enabled=true\n"), ConfigValidator.Level.ERROR, "jmx")).isTrue();
+        assertThat(has(validate(BASE + "obs.instances[0].jmx.enabled=true\nobs.instances[0].jmx.local=true\n"),
+                ConfigValidator.Level.ERROR, "jmx")).isFalse();
+        assertThat(has(validate(BASE + "obs.instances[0].jmx.enabled=true\nobs.instances[0].jmx.url=rmi://x\n"),
+                ConfigValidator.Level.ERROR, "jmx.url")).isTrue();
+    }
+
+    @Test
+    void alertChannelsOfDisabledOrSilentEnvironmentsNeedNoMailSetup() throws Exception {
+        String text = BASE + String.join("\n",
+                "obs.instances[0].environment=FT",
+                "obs.environments.ft.alerts.critical=none",
+                "obs.environments.ft.alerts.warning=none",
+                "obs.instances[1].id=prod2",
+                "obs.instances[1].environment=prod",
+                "obs.instances[1].base-url=https://ebx-prod2:8443",
+                "obs.instances[1].enabled=false",
+                "obs.environments.prod.alerts.critical=email,webhook",
+                "");
+        List<ConfigValidator.Warning> ws = validate(text);
+        assertThat(has(ws, ConfigValidator.Level.WARNING, "obs.mail")).isFalse();
+        assertThat(has(ws, ConfigValidator.Level.WARNING, "webhook")).isFalse();
+        assertThat(ConfigService.bind(text).policyFor("FT").getAlerts().getCritical()).isEqualTo("none");
+    }
+
+}

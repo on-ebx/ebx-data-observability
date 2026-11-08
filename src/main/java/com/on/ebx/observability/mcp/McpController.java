@@ -131,7 +131,7 @@ public class McpController {
         out.put("protocolVersion", VERSIONS.contains(requested) ? requested : VERSIONS.get(0));
         out.put("capabilities", caps);
         out.put("serverInfo", Map.of("name", "ebx-data-observability", "version", "1.1.0"));
-        out.put("instructions", "Read-only observability for TIBCO EBX environments. Start with get_fleet_status, "
+        out.put("instructions", "Read-only observability for ON EBX environments. Start with get_fleet_status, "
                 + "then list_alerts and explain_alert. Known issues are excluded from alerts; list_ignore_rules shows them.");
         return out;
     }

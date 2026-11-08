@@ -7,7 +7,7 @@
 <service>
   <id>ebx-data-observability</id>
   <name>EBX Data Observability</name>
-  <description>Health, data and platform observability for TIBCO EBX environments (Lite edition).</description>
+  <description>Health, data and platform observability for ON EBX environments (Lite edition).</description>
   <executable>java</executable>
   <arguments>-Xms256m -Xmx512m -jar "%BASE%\..\target\ebx-data-observability.jar"</arguments>
   <workingdirectory>%BASE%\..</workingdirectory>

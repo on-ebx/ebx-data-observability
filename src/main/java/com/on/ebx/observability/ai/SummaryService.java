@@ -32,7 +32,7 @@ public class SummaryService {
     private static final Pattern SECRET = Pattern.compile("(?i)(password|passwd|pwd|token|secret|api[-_]?key)\\s*[=:]\\s*\\S+");
     private static final Pattern BEARER = Pattern.compile("(?i)bearer\\s+[A-Za-z0-9._~+/=-]+");
 
-    private static final String SYSTEM = "You are an operations assistant for TIBCO EBX master data environments. "
+    private static final String SYSTEM = "You are an operations assistant for ON EBX master data environments. "
             + "Write a short, plain-language status for an operations team: what is wrong, how serious it is, "
             + "the most likely cause given the facts, and the next 1-3 checks. Do not invent facts. "
             + "If everything is healthy, say so in one sentence.";

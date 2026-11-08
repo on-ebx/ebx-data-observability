@@ -23,3 +23,9 @@ secrets/
 # local copies of the settings file
 *-old.properties
 *.properties.bak
+
+# standalone package: built or created at run time
+deployables/*.jar
+deployables/jre/
+deployables/observability-data/
+deployables/ebx-data-observability.properties

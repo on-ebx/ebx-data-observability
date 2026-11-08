@@ -271,6 +271,10 @@ The texts are in message files under `src/main/resources/static/i18n/`:
 
 `help.*` keys are the field help, `ui.*` keys the screen texts (matched against the English shown on screen; `{0}` stands for a value such as a number or a name). To add a language, copy `messages.properties` to `messages_<code>.properties`, translate the values (UTF-8) and add the code to `LANGUAGES` in `static/fields.js`.
 
+## Standalone package (another Windows, macOS or Linux machine)
+
+`mvn clean package` copies the jar into `deployables/` and writes `target/ebx-data-observability-<version>.zip`. Unzip it on any machine with Java 21 (or copy a Java runtime into its `jre/` folder) and run `start.bat` or `./start.sh`; `stop`, `restart`, `status` and `encrypt` scripts sit next to it, and `service/` holds Windows (WinSW), Linux (systemd) and macOS (launchd) service files. On a server without a browser, the first start prints a one-time setup address to open from another machine. See `deployables/README.md`.
+
 ## Start, stop, restart
 
 Double-click in the project folder:

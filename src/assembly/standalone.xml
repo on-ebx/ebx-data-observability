@@ -1,0 +1,53 @@
+<!-- target/ebx-data-observability-<version>.zip: everything needed to run on another machine (Java 21 required). -->
+<assembly xmlns="http://maven.apache.org/ASSEMBLY/2.2.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/ASSEMBLY/2.2.0 https://maven.apache.org/xsd/assembly-2.2.0.xsd">
+    <id>standalone</id>
+    <formats>
+        <format>zip</format>
+    </formats>
+    <baseDirectory>ebx-data-observability</baseDirectory>
+    <fileSets>
+        <!-- shell scripts: executable on Linux and macOS -->
+        <fileSet>
+            <directory>deployables</directory>
+            <outputDirectory>.</outputDirectory>
+            <includes>
+                <include>*.sh</include>
+                <include>bin/*.sh</include>
+            </includes>
+            <fileMode>0755</fileMode>
+            <lineEnding>unix</lineEnding>
+        </fileSet>
+        <!-- Windows scripts keep CRLF line ends -->
+        <fileSet>
+            <directory>deployables</directory>
+            <outputDirectory>.</outputDirectory>
+            <includes>
+                <include>*.bat</include>
+                <include>bin/*.cmd</include>
+            </includes>
+            <lineEnding>dos</lineEnding>
+        </fileSet>
+        <fileSet>
+            <directory>deployables</directory>
+            <outputDirectory>.</outputDirectory>
+            <includes>
+                <include>README.md</include>
+                <include>service/**</include>
+            </includes>
+        </fileSet>
+    </fileSets>
+    <files>
+        <file>
+            <source>${project.build.directory}/${project.build.finalName}.jar</source>
+            <outputDirectory>.</outputDirectory>
+        </file>
+        <!-- for servers set up by editing the file instead of the guided setup -->
+        <file>
+            <source>src/main/resources/setup/ebx-data-observability.template.properties</source>
+            <outputDirectory>.</outputDirectory>
+            <destName>ebx-data-observability.properties.example</destName>
+        </file>
+    </files>
+</assembly>

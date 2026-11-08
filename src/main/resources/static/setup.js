@@ -7,8 +7,11 @@
   function esc(v) { return v === null || v === undefined ? '' : String(v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function ic(n) { return '<svg class="i sm"><use href="#i-' + n + '"/></svg>'; }
   function toast(m, err) { var t = $('toast'); t.textContent = m; t.className = 'toast' + (err ? ' err' : ''); clearTimeout(toast.h); toast.h = setTimeout(function () { t.className = 'toast hidden'; }, err ? 7000 : 3500); }
+  // a one-time setup token from the start script (setup.html?token=...), for a server set up from another machine
+  var setupToken = (location.search.match(/[?&]token=([A-Za-z0-9_-]{16,128})/) || [])[1] || '';
   function api(method, url, body) {
     var o = { method: method, credentials: 'same-origin', headers: { 'Accept': 'application/json', 'X-Obs-Setup': '1' } };
+    if (setupToken) o.headers['X-Obs-Setup-Token'] = setupToken;
     if (body !== undefined) { o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(body); }
     return fetch(url, o).then(function (r) {
       return r.text().then(function (t) { var d = null; try { d = t ? JSON.parse(t) : null; } catch (e) { d = { error: t }; } if (!r.ok) throw new Error((d && d.error) || 'HTTP ' + r.status); return d; });

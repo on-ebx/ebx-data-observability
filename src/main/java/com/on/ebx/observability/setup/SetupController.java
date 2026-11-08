@@ -32,6 +32,11 @@ import java.util.Set;
  * and only from the machine the service runs on (or for a signed-in admin, who can also
  * use it later to add environments). Writes need the X-Obs-Setup header, which a page
  * from another site cannot send, so no other web page can drive the setup.
+ * <p>
+ * A server without a desktop (a Linux VM, a container) can be set up from another machine:
+ * start it with the environment variable OBS_SETUP_TOKEN (the deployables start scripts make
+ * one and print the address), then open setup.html?token=... from any browser. The token only
+ * works while setup is needed, and is compared in constant time.
  */
 @RestController
 @RequestMapping("/api/v1/setup")
@@ -84,13 +89,27 @@ public class SetupController {
     }
 
     private boolean allowed(HttpServletRequest req) {
-        return admin() || (setup.needed() && local(req));
+        return admin() || (setup.needed() && (local(req) || tokenMatches(req)));
+    }
+
+    /** OBS_SETUP_TOKEN (or obs.setup.token), sent by the setup page as the X-Obs-Setup-Token header. */
+    private boolean tokenMatches(HttpServletRequest req) {
+        String want = System.getenv("OBS_SETUP_TOKEN");
+        if (want == null || want.isBlank()) {
+            want = System.getProperty("obs.setup.token");
+        }
+        String got = req.getHeader("X-Obs-Setup-Token");
+        if (want == null || want.isBlank() || want.trim().length() < 16 || got == null) {
+            return false;
+        }
+        return java.security.MessageDigest.isEqual(want.trim().getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                got.trim().getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     private void require(HttpServletRequest req, boolean write) {
         if (!allowed(req)) {
             throw new SecurityException(setup.needed()
-                    ? "Open the setup on the machine where the service runs (http://localhost:...), or sign in as admin."
+                    ? "Open the setup on the machine where the service runs (http://localhost:...), use the setup address printed by the start script, or sign in as admin."
                     : "Setup is already done. Sign in as admin to add environments.");
         }
         if (write && !"1".equals(req.getHeader("X-Obs-Setup"))) {

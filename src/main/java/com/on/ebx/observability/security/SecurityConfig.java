@@ -53,7 +53,7 @@ public class SecurityConfig {
                         a.requestMatchers("/actuator/prometheus").permitAll();
                     }
                     a.requestMatchers(HttpMethod.GET, "/api/v1/theme").permitAll();
-                    a.requestMatchers(HttpMethod.GET, "/favicon.ico", "/favicon.svg", "/images/**", "/app.css", "/setup.html", "/setup.js").permitAll();
+                    a.requestMatchers(HttpMethod.GET, "/favicon.ico", "/favicon.svg", "/images/**", "/app.css", "/setup.html", "/setup.js", "/fields.js", "/i18n/**").permitAll();
                     // first-run setup: the controller itself allows it only while needed, from this machine or for an admin
                     a.requestMatchers("/api/v1/setup/**").permitAll();
                     a.requestMatchers("/api/v1/admin/**").hasRole("ADMIN");

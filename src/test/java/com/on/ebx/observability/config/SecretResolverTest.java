@@ -71,12 +71,17 @@ class SecretResolverTest {
 
     @Test
     void cachedResolutionIsFastUnderLoad() {
+        // compared with one real decryption on the same machine, so a slow or busy machine cannot fail it
         String enc = SecretCipher.encrypt("hot", key);
         r.resolve(enc);
+        long c0 = System.nanoTime();
+        SecretCipher.decrypt(SecretCipher.encrypt("cold", key), key);
+        long oneDecryption = System.nanoTime() - c0;
         long t0 = System.nanoTime();
-        for (int i = 0; i < 200_000; i++) {
+        for (int i = 0; i < 1_000; i++) {
             r.resolve(enc);
         }
-        assertThat((System.nanoTime() - t0) / 1_000_000).isLessThan(5_000);
+        long thousandCached = System.nanoTime() - t0;
+        assertThat(thousandCached).as("1,000 cached look-ups vs one key derivation").isLessThan(oneDecryption);
     }
 }

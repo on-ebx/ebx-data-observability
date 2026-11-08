@@ -22,6 +22,10 @@
         <!-- Matches the H2 server shipped with EBX 6.3 so the TCP client can talk to it -->
         <h2.version>2.1.212</h2.version>
         <duckdb.version>1.1.3</duckdb.version>
+        <!-- Timing tests (@Tag("performance")) depend on the machine, so a normal build never runs them.
+             Run them on purpose with: mvn verify -Pperformance -->
+        <it.excludedGroups>performance</it.excludedGroups>
+        <it.groups></it.groups>
     </properties>
 
     <dependencies>
@@ -104,6 +108,7 @@
                     <includes>
                         <include>**/*Test.java</include>
                     </includes>
+                    <excludedGroups>performance</excludedGroups>
                     <systemPropertyVariables>
                         <obs.home>${project.build.directory}/test-home</obs.home>
                     </systemPropertyVariables>
@@ -128,6 +133,8 @@
                     <includes>
                         <include>**/*IT.java</include>
                     </includes>
+                    <excludedGroups>${it.excludedGroups}</excludedGroups>
+                    <groups>${it.groups}</groups>
                     <classesDirectory>${project.build.outputDirectory}</classesDirectory>
                     <systemPropertyVariables>
                         <!-- keeps the developer's own ebx-data-observability.properties out of the test run -->
@@ -187,4 +194,14 @@
             </plugin>
         </plugins>
     </build>
+    <profiles>
+        <!-- mvn verify -Pperformance : only the timing tests, with their budgets (see ObsStorePerformanceIT) -->
+        <profile>
+            <id>performance</id>
+            <properties>
+                <it.excludedGroups></it.excludedGroups>
+                <it.groups>performance</it.groups>
+            </properties>
+        </profile>
+    </profiles>
 </project>

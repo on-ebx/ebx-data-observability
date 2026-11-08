@@ -1,6 +1,6 @@
 # ebx-data-observability
 
-A standalone Spring Boot service that watches one or many TIBCO EBX environments (dev, test, stage, uat, prod and others). It tells the team when a platform, data or database problem starts, before users notice. Nothing is installed inside EBX: the service uses the EBX REST services, the EBX and Tomcat log folders, JMX and a read-only database ping.
+An ON EBX accelerator: a standalone Spring Boot service that watches one or many ON EBX environments (dev, test, stage, uat, prod and others). It tells the team when a platform, data or database problem starts, before users notice. Nothing is installed inside EBX: the service uses the EBX REST services, the EBX and Tomcat log folders, JMX and a read-only database ping.
 
 | What it watches | How |
 |---|---|
@@ -79,6 +79,15 @@ The harness lives in `src/test/java/com/on/ebx/observability/harness`:
 - `TestEnv` writes a temporary properties file and builds the services without Spring.
 
 The tests never touch a real EBX, database or your own `ebx-data-observability.properties`. A coverage report is written to `target/site/jacoco/index.html`. To skip the integration tests, use `-DskipITs`; to skip all tests, use `-DskipTests`.
+
+Tests in the normal build check behaviour only, never speed, so a busy or slow machine cannot fail it. Speed budgets are tagged `@Tag("performance")` (for example `ObsStorePerformanceIT`) and run only on request:
+
+```
+mvn verify -Pperformance
+mvn verify -Pperformance -Dobs.perf.rowsPerSecond=5000   (a lower budget for a slow machine)
+```
+
+Rule for new tests: do not assert on elapsed time in a `*Test` or `*IT`; put timing checks in a test tagged `performance`, or compare against something measured on the same machine.
 
 ## Configure
 
@@ -247,6 +256,20 @@ Screens: [welcome](docs/setup-wizard/setup-1-welcome.jpg) · [EBX found](docs/se
 It writes a complete `ebx-data-observability.properties`, with every section explained, and the report starts at once; sign in as `admin`. For safety the setup only opens from a browser on the same machine while nothing is configured. Later, admins can run it again from Configuration → Environments → **Guided setup** to add servers.
 
 To start over on a machine, stop the service and rename or delete `ebx-data-observability.properties`.
+
+### Languages and field help
+
+The whole interface (report, Configuration screens and guided setup) can be shown in **English** (the default), **Français** or **Español**: pick the language in the top-right corner of the report or the setup. The choice is remembered in the browser; `?lang=fr` or `?lang=es` in the address also works. Every setting has a **?** button that explains what to enter, and fields with usual values are dropdowns. Alert titles, advice and validation messages written by the server stay in English.
+
+The texts are in message files under `src/main/resources/static/i18n/`:
+
+| File | Language |
+|---|---|
+| `messages.properties` | English (default, and the fallback for any missing text) |
+| `messages_fr.properties` | French |
+| `messages_es.properties` | Spanish |
+
+`help.*` keys are the field help, `ui.*` keys the screen texts (matched against the English shown on screen; `{0}` stands for a value such as a number or a name). To add a language, copy `messages.properties` to `messages_<code>.properties`, translate the values (UTF-8) and add the code to `LANGUAGES` in `static/fields.js`.
 
 ## Start, stop, restart
 

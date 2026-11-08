@@ -3,6 +3,8 @@ package com.on.ebx.observability.store;
 import com.on.ebx.observability.alert.Alert;
 import com.on.ebx.observability.config.ConfigService;
 import jakarta.annotation.PreDestroy;
+import org.duckdb.DuckDBAppender;
+import org.duckdb.DuckDBConnection;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -39,6 +41,9 @@ import java.util.concurrent.atomic.AtomicLong;
 public class ObsStore {
 
     private static final Logger LOG = LoggerFactory.getLogger(ObsStore.class);
+
+    /** true while the DuckDB appender works (it always does with the bundled driver) */
+    private volatile boolean appender = true;
 
     private record SampleRow(long ts, String instance, String metric, String subject, double value) { }
 
@@ -139,6 +144,70 @@ public class ObsStore {
     }
 
     private void writeBatch(List<Object> batch) {
+        if (appender) {
+            int[] written = {0};
+            try {
+                append(batch, written);
+                return;
+            } catch (SQLException | LinkageError e) {
+                if (written[0] > 0) {
+                    LOG.warn("store batch of {} rows failed after {} rows: {}", batch.size(), written[0], e.getMessage());
+                    return;
+                }
+                // the appender cannot be used here: plain batched inserts from now on
+                appender = false;
+                LOG.info("store: DuckDB appender not usable ({}); using batched inserts", e.toString());
+            }
+        }
+        insert(batch);
+    }
+
+    /**
+     * DuckDB's appender writes rows straight into the table, far faster than batched INSERTs
+     * (which the DuckDB JDBC driver runs one row at a time). A whole batch is one append per table.
+     */
+    private void append(List<Object> batch, int[] written) throws SQLException {
+        DuckDBConnection duck = conn.unwrap(DuckDBConnection.class);
+        boolean anyEvent = false;
+        try (DuckDBAppender a = duck.createAppender(DuckDBConnection.DEFAULT_SCHEMA, "samples")) {
+            for (Object o : batch) {
+                if (o instanceof SampleRow r) {
+                    a.beginRow();
+                    a.append(r.ts());
+                    a.append(r.instance());
+                    a.append(r.metric());
+                    a.append(r.subject());
+                    a.append(r.value());
+                    a.endRow();
+                    written[0]++;
+                } else if (o instanceof EventRow) {
+                    anyEvent = true;
+                }
+            }
+        }
+        if (!anyEvent) {
+            return;
+        }
+        try (DuckDBAppender a = duck.createAppender(DuckDBConnection.DEFAULT_SCHEMA, "events")) {
+            for (Object o : batch) {
+                if (o instanceof EventRow e) {
+                    a.beginRow();
+                    a.append(e.id());
+                    a.append(e.ts());
+                    a.append(e.instance());
+                    a.append(e.source());
+                    a.append(e.category());
+                    a.append(e.level());
+                    a.append(e.message());
+                    a.append(e.ignoredBy());
+                    a.endRow();
+                    written[0]++;
+                }
+            }
+        }
+    }
+
+    private void insert(List<Object> batch) {
         try {
             conn.setAutoCommit(false);
             try (PreparedStatement ps = conn.prepareStatement("INSERT INTO samples VALUES (?, ?, ?, ?, ?)");

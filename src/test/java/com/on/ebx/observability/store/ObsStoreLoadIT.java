@@ -22,6 +22,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * The store under sustained load: many writer threads (one per monitored environment),
  * readers at the same time, nothing lost, and readers never wait for the whole backlog.
+ * <p>
+ * These tests check behaviour only, never speed: how fast a machine is (a busy laptop, antivirus,
+ * coverage agents) must not fail a build. Speed budgets live in {@link ObsStorePerformanceIT},
+ * which runs only with {@code mvn verify -Pperformance}.
  */
 class ObsStoreLoadIT {
 
@@ -49,7 +53,6 @@ class ObsStoreLoadIT {
         int writers = 64;
         int perWriter = 5_000;
         ExecutorService pool = Executors.newFixedThreadPool(writers + 4);
-        long t0 = System.nanoTime();
         List<Future<?>> fs = new ArrayList<>();
         for (int w = 0; w < writers; w++) {
             String inst = "env-" + w;
@@ -75,23 +78,25 @@ class ObsStoreLoadIT {
         }
         pool.shutdown();
         s.flush();
-        long ms = (System.nanoTime() - t0) / 1_000_000;
 
         assertThat(s.droppedRows()).isZero();
         assertThat(s.buffered()).isZero();
         assertThat(s.average("env-63", "health_latency_ms", null, Duration.ofHours(1), 1)).isEqualTo(49.5);
         assertThat(s.searchEvents("message", "env-0", null, 1, 1000, false)).hasSize(perWriter / 50);
-        assertThat(ms).as("320,000 samples + 6,400 events from 64 threads, with readers").isLessThan(120_000);
     }
 
     @Test
     void aFullBufferDropsTheOldestRowsInsteadOfBlocking() throws Exception {
         ObsStore s = open("obs.store.max-buffered=1000\nobs.store.flush-interval=1h\n");
-        long t0 = System.nanoTime();
-        for (int i = 0; i < 50_000; i++) {
-            s.sample("prod", "m", null, i);
-        }
-        assertThat((System.nanoTime() - t0) / 1_000_000).isLessThan(5_000);
+        ExecutorService one = Executors.newSingleThreadExecutor();
+        Future<?> producer = one.submit(() -> {
+            for (int i = 0; i < 50_000; i++) {
+                s.sample("prod", "m", null, i);
+            }
+        });
+        // never blocks the caller: finishes even though nothing is written for an hour
+        producer.get(2, TimeUnit.MINUTES);
+        one.shutdown();
         assertThat(s.droppedRows()).isEqualTo(49_000);
         s.flush();
         assertThat(s.average("prod", "m", null, Duration.ofHours(1), 1)).isGreaterThan(49_000);

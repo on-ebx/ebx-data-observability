@@ -102,7 +102,7 @@
     e.preventDefault();
     var r = el.getBoundingClientRect(), z = zoom || 1;
     var ph = document.createElement('div');
-    ph.className = 'ph ' + el.className.replace(/\b(selected|dragging)\b/g, '');
+    ph.className = 'dragph ' + el.className.replace(/\b(selected|dragging)\b/g, '');
     ph.style.height = (r.height / z) + 'px';
     c.insertBefore(ph, el);
     el.classList.add('dragging');
@@ -693,16 +693,26 @@
     }).catch(function (e) { toast(e.message, true); });
   }
 
+  // environments dropdown for a data check: All environments, each environment, and the saved value if it is a list
+  function envOptions(insts, cur) {
+    cur = (cur || '*').trim();
+    var all = (window.OBSF && OBSF.t('env.all')) || 'All environments';
+    var list = [['*', all, 'env.all']].concat(insts.map(function (i) { return [i.id, i.id + (i.environment ? ' (' + i.environment + ')' : '')]; }));
+    if (!list.some(function (o) { return o[0] === cur; })) list.push([cur, cur]);
+    return list.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[2] ? ' data-msg="' + o[2] + '"' : '') + (o[0] === cur ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('');
+  }
+
   // data-health checks: inline edit
   function renderChecks(c) {
     $('cfgChecks').innerHTML = c.checks.length ? c.checks.map(function (k) {
       var ro = !state.me.admin ? ' disabled' : '';
       return '<tr data-idx="' + k.index + '"><td><b>' + esc((k.table || '').replace('/root/', '')) + '</b><div class="hint">' + esc(k.dataspace) + ' / ' + esc(k.dataset) + ' · ' + esc(k.table) + '</div></td>' +
-        '<td><input data-f="instances" value="' + esc(k.instances) + '"' + ro + '></td><td><input data-f="freshness" value="' + esc(k.freshness || '') + '" placeholder="off"' + ro + '></td>' +
+        '<td><select data-f="instances"' + ro + '>' + envOptions(c.instances, k.instances) + '</select></td><td><input data-f="freshness" value="' + esc(k.freshness || '') + '" placeholder="off"' + ro + '></td>' +
         '<td><input data-f="volumeDeviation" value="' + esc(k.volumeDeviation === null || k.volumeDeviation === undefined ? '' : k.volumeDeviation) + '" placeholder="off"' + ro + '></td>' +
         '<td><input data-f="minRows" value="' + esc(k.minRows || '') + '"' + ro + '></td><td><input data-f="maxRows" value="' + esc(k.maxRows || '') + '"' + ro + '></td>' +
         '<td style="white-space:nowrap">' + (state.me.admin ? '<button class="small" data-savecheck="' + k.index + '">' + ic('check', 'sm') + '</button> <button class="danger small" data-delcheck="' + k.index + '">' + ic('trash', 'sm') + '</button>' : '') + '</td></tr>';
     }).join('') : '<tr><td colspan="7" class="empty">No data chosen yet. Use "Choose data from EBX" below.</td></tr>';
+    if (window.OBSF) OBSF.enhance($('cfgChecks'));
     document.querySelectorAll('[data-savecheck]').forEach(function (b) {
       b.onclick = function () {
         var tr = b.closest('tr'), k = c.checks.filter(function (x) { return String(x.index) === b.dataset.savecheck; })[0];

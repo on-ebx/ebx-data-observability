@@ -254,8 +254,8 @@ label.node small { color: #909090; font-size: 11px; }
 .kpi:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(7,7,60,.08); }
 .env .head .grip { margin-left: 2px; }
 .dragging { position: fixed !important; z-index: 90; pointer-events: none; margin: 0 !important; box-shadow: 0 18px 40px rgba(7,7,60,.25) !important; transform: rotate(.6deg) scale(1.015); opacity: .96; transition: none !important; }
-.ph { border: 2px dashed var(--main) !important; background: rgba(127,23,255,.05) !important; border-radius: 10px; box-shadow: none !important; }
-.ph > * { visibility: hidden; }
+.dragph { border: 2px dashed var(--main) !important; background: rgba(127,23,255,.05) !important; border-radius: 10px; box-shadow: none !important; }
+.dragph > * { visibility: hidden; }
 body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select: none; }
 .dropped { animation: drop .35s ease-out; }
 @keyframes drop { 0% { box-shadow: 0 0 0 3px rgba(127,23,255,.45); } 100% { box-shadow: 0 0 0 0 rgba(127,23,255,0); } }
@@ -351,3 +351,18 @@ a.btn { text-decoration: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (max-width: 760px) { .trow { grid-template-columns: 18px 1fr; } .trow .muted { grid-column: 2; } }
 a.btn.secondary-link { background: #fff; border-color: var(--input-border); color: var(--text); text-decoration: none; }
+
+/* field help ("?" next to a label) and its tooltip */
+.qhelp { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; margin-left: 6px; padding: 0; border-radius: 50%;
+  border: 1px solid var(--input-border); background: #fff; color: var(--label); font: 700 11px/1 var(--font); text-transform: none; letter-spacing: 0;
+  cursor: help; vertical-align: 1px; box-shadow: none; min-height: 0; }
+.qhelp:hover, .qhelp:focus-visible { background: var(--main); border-color: var(--main); color: #fff; outline: none; }
+th .qhelp { margin-left: 4px; }
+.qtip { position: fixed; z-index: 200; max-width: 320px; background: #07073C; color: #fff; padding: 10px 12px; border-radius: 8px; font: 13px/1.45 var(--font);
+  text-transform: none; letter-spacing: 0; font-weight: 400; box-shadow: 0 10px 30px rgba(7,7,60,.25); pointer-events: none; }
+.qtip.hidden { display: none; }
+select { appearance: auto; }
+
+/* language picker in the top bar */
+.lang-slot { display: inline-flex; align-items: center; }
+select.lang { width: auto; padding: 4px 26px 4px 9px; font-size: 13px; font-weight: 600; border-radius: 6px; cursor: pointer; }

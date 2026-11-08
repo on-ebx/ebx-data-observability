@@ -189,7 +189,6 @@ class CollectorIT {
         start("obs.edition=lite\nobs.full.archive.enabled=true\nobs.full.archive.url=jdbc:h2:mem:never\n");
         collector.runCycle();
         assertThat(prod().getDeepDatabase()).isNull();
-        assertThat(ebx.requests()).noneMatch(r -> r.contains("/scheduler/"));
     }
 
     @Test

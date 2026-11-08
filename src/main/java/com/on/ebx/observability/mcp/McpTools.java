@@ -74,7 +74,7 @@ public class McpTools {
                 schema(Map.of("instance", prop("string", "Optional environment id")), List.of())));
         t.add(tool("list_ignore_rules", "List known-issue rules (messages that are recorded but do not alert), with state and expiry.",
                 schema(Map.of("query", prop("string", "Optional search text")), List.of())));
-        t.add(tool("summarize_status", "Plain-language status summary of one environment or the whole fleet.",
+        t.add(tool("summarize_status", "Plain-language status summary of one environment or the whole EBX platform.",
                 schema(Map.of("instance", prop("string", "Optional environment id")), List.of())));
         if (config.get().getAi().getMcp().isWriteTools()) {
             t.add(tool("propose_ignore_rule", "Propose a known-issue rule. It is NOT applied until an administrator approves it.",

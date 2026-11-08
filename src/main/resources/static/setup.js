@@ -130,6 +130,7 @@
         f('jmxLocalHttpPort', 'Its HTTP port', e.jmxLocalHttpPort, ' inputmode="numeric"') +
         '</div></details><div class="tres" id="t-' + e.key + '"></div></div>';
     }).join('') + '<datalist id="envTypes"><option>dev</option><option>test</option><option>stage</option><option>uat</option><option>prod</option></datalist>';
+    if (window.OBSF) OBSF.enhance($('envList'));
     document.querySelectorAll('[data-rm]').forEach(function (b) {
       b.onclick = function () { readEnvs(); st.envs = st.envs.filter(function (x) { return x.key !== b.dataset.rm; }); renderEnvs(); renderFound(); };
     });

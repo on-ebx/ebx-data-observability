@@ -21,6 +21,7 @@
       <button class="secondary small" id="zoomOut" aria-label="Zoom out">A-</button>
       <button class="secondary small" id="zoomIn" aria-label="Zoom in">A+</button>
     </span>
+    <span class="lang-slot" id="langSlot"></span>
     <span class="user" id="user"></span>
   </div>
   <nav class="sub">
@@ -40,7 +41,7 @@
     <!-- Overview -------------------------------------------------------->
     <section id="view-overview">
       <div class="ovbar">
-        <div><h2 style="margin:0"><svg class="i"><use href="#i-grid"/></svg>Overview</h2>
+        <div><h2 style="margin:0"><svg class="i"><use href="#i-grid"/></svg>EBX Platform Health</h2>
           <div class="hint">Drag the <svg class="i sm"><use href="#i-grip"/></svg> handle on any tile, card, panel or chart to arrange the page your way. Your layout is kept in this browser.</div></div>
         <button class="secondary small" id="resetLayout" title="Put every tile back in its default place"><svg class="i sm"><use href="#i-undo"/></svg>Reset layout</button>
       </div>
@@ -209,7 +210,7 @@
             <div class="row" style="align-items:center">
               <div><h2 style="margin:0"><svg class="i"><use href="#i-shield"/></svg>Business-critical data</h2><div class="hint">Checked every <b id="dataEvery">-</b>. Alerts when data stops changing (freshness) or its record count moves unexpectedly.</div></div>
             </div>
-            <table style="margin-top:10px"><thead><tr><th>Data</th><th>Environments</th><th>No change for longer than</th><th>Change vs 24 h average</th><th>Min records</th><th>Max records</th><th></th></tr></thead><tbody id="cfgChecks"></tbody></table>
+            <table style="margin-top:10px"><thead><tr><th>Data</th><th data-help-key="h:instances">Environments</th><th data-help-key="h:freshness">No change for longer than</th><th data-help-key="h:volumeDeviation">Change vs 24 h average</th><th data-help-key="h:minRows">Min records</th><th data-help-key="h:maxRows">Max records</th><th></th></tr></thead><tbody id="cfgChecks"></tbody></table>
           </div>
           <div class="panel admin-only">
             <h3><svg class="i sm"><use href="#i-plus"/></svg>Choose data from EBX</h3>
@@ -217,12 +218,12 @@
               <div class="field"><label>Browse environment</label><select id="pkEnv"></select></div>
               <div class="field"><label>Check it on</label><select id="pkScope"><option value="this">This environment only</option><option value="*">All environments</option></select></div>
               <div class="field"><label>No change for longer than</label><input id="pkFresh" placeholder="24h (optional)"></div>
-              <div class="field"><label>Change vs 24 h average</label><input id="pkDev" placeholder="0.20 = 20 %" value="0.20"></div>
+              <div class="field"><label>Change vs 24 h average</label><input id="pkDev" value="0.2"></div>
             </div>
             <div class="picker">
-              <div class="pane"><div class="ph"><svg class="i sm"><use href="#i-db"/></svg>Dataspaces</div><div id="pkSpaces"></div></div>
-              <div class="pane"><div class="ph"><svg class="i sm"><use href="#i-layers"/></svg>Datasets</div><div id="pkSets"><div class="empty">Pick a dataspace</div></div></div>
-              <div class="pane"><div class="ph"><svg class="i sm"><use href="#i-table"/></svg>Tables <span style="flex:1"></span><button class="link" id="pkAll">select all</button></div><div id="pkTables"><div class="empty">Pick a dataset</div></div></div>
+              <div class="pane"><div class="ph"><svg class="i sm"><use href="#i-db"/></svg>Dataspaces</div><div id="pkSpaces" translate="no"></div></div>
+              <div class="pane"><div class="ph"><svg class="i sm"><use href="#i-layers"/></svg>Datasets</div><div id="pkSets" translate="no"><div class="empty">Pick a dataspace</div></div></div>
+              <div class="pane"><div class="ph"><svg class="i sm"><use href="#i-table"/></svg>Tables <span style="flex:1"></span><button class="link" id="pkAll">select all</button></div><div id="pkTables" translate="no"><div class="empty">Pick a dataset</div></div></div>
             </div>
             <div class="basket" id="pkBasket"></div>
             <div class="row"><div class="hint" id="pkMsg"></div><div class="auto"><button class="secondary" id="pkClear">Clear</button></div><div class="auto"><button id="pkSave"><svg class="i sm"><use href="#i-check"/></svg>Add selected data</button></div></div>
@@ -469,6 +470,7 @@
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></symbol>
   </svg>
+  <script src="fields.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

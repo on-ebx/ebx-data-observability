@@ -29,3 +29,4 @@ deployables/*.jar
 deployables/jre/
 deployables/observability-data/
 deployables/ebx-data-observability.properties
+/ebx-data-observability.properties

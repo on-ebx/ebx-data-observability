@@ -149,7 +149,7 @@
   function resetLayout() {
     try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf('obs.order.') === 0) localStorage.removeItem(k); }); } catch (e) { }
     toast('Layout reset');
-    if (state.fleet) { renderKpis(state.fleet); renderEnvs(state.fleet.instances || []); if (state.selected) renderDetail(state.selected, false); }
+    if (state.fleet) { renderKpis(state.fleet); renderGlance(state.fleet); renderEnvs(state.fleet.instances || []); if (state.selected) renderDetail(state.selected, false); }
   }
 
   // ------------------------------------------------------------------ zoom
@@ -163,10 +163,10 @@
   // ------------------------------------------------------------------ theme
   api('GET', 'api/v1/theme').then(function (t) {
     var root = document.documentElement.style;
-    root.setProperty('--main', t.main);
-    root.setProperty('--sub', t.subHeader);
-    root.setProperty('--btn', t.button);
-    root.setProperty('--btn-border', t.buttonBorder);
+    // only colours the server actually sends; a missing one keeps the default from app.css
+    [['--main', t.main], ['--sub', t.subHeader], ['--btn', t.button], ['--btn-border', t.buttonBorder]].forEach(function (c) {
+      if (c[1] && /^#[0-9a-fA-F]{3,8}$|^rgb/.test(String(c[1]).trim())) root.setProperty(c[0], String(c[1]).trim());
+    });
   }).catch(function () { });
 
   // ------------------------------------------------------------------ navigation
@@ -230,6 +230,7 @@
       renderWarnings(f.warnings || []);
       if (state.tab === 'overview' && !drag) {
         renderKpis(f);
+        renderGlance(f);
         renderEnvs(f.instances || []);
         if (state.selected) renderDetail(state.selected, false);
       }
@@ -270,6 +271,111 @@
     }).join('');
     document.querySelectorAll('.kpi[data-go]').forEach(function (el) { el.onclick = function (e) { if (!e.target.closest('.grip')) location.hash = el.dataset.go; }; });
     applyOrder($('kpis'));
+  }
+
+  // ------------------------------------------------------------------ small charts (inline SVG, no library)
+  var COL = { OK: 'var(--ok)', WARNING: '#E3A008', CRITICAL: 'var(--crit)', UNKNOWN: 'var(--off)', DOWN: 'var(--crit)' };
+  /** donut: segs = [[label, value, color]]; center = big text, sub = small text under it */
+  function donut(segs, center, sub, size) {
+    size = size || 116;
+    var total = segs.reduce(function (t, x) { return t + (x[1] || 0); }, 0);
+    var r = 42, c = 2 * Math.PI * r, off = 0;
+    var arcs = total ? segs.filter(function (x) { return x[1] > 0; }).map(function (x) {
+      var len = c * x[1] / total, gap = segs.filter(function (y) { return y[1] > 0; }).length > 1 ? 2 : 0;
+      var a = '<circle cx="60" cy="60" r="' + r + '" fill="none" stroke="' + x[2] + '" stroke-width="14" stroke-dasharray="' + Math.max(0, len - gap).toFixed(2) + ' ' + (c - Math.max(0, len - gap)).toFixed(2) + '" stroke-dashoffset="' + (-off).toFixed(2) + '" transform="rotate(-90 60 60)"><title>' + esc(x[0]) + ': ' + x[1] + '</title></circle>';
+      off += len;
+      return a;
+    }).join('') : '';
+    return '<svg class="donut" viewBox="0 0 120 120" width="' + size + '" height="' + size + '" role="img" aria-label="' + esc(center + ' ' + sub) + '">' +
+      '<circle cx="60" cy="60" r="' + r + '" fill="none" stroke="var(--off-bg)" stroke-width="14"/>' + arcs +
+      '<text x="60" y="58" text-anchor="middle" class="dc">' + esc(center) + '</text><text x="60" y="76" text-anchor="middle" class="ds">' + esc(sub) + '</text></svg>';
+  }
+  function legend(segs) {
+    return '<div class="legend">' + segs.map(function (x) {
+      return '<span class="li' + (x[1] ? '' : ' zero') + '"><i style="background:' + x[2] + '"></i><span>' + esc(x[0]) + '</span><b>' + num(x[1]) + '</b></span>';
+    }).join('') + '</div>';
+  }
+  /** horizontal bars: rows = [{label, value, text, color, sub}], max = scale, marks = [[value, label]] */
+  function hbars(rows, max, marks) {
+    max = max || Math.max.apply(null, rows.map(function (r) { return r.value || 0; }).concat([1]));
+    return '<div class="hbars">' + rows.map(function (r) {
+      var w = r.value === null || r.value === undefined ? 0 : Math.min(100, 100 * r.value / max);
+      return '<div class="hb"><span class="hl" title="' + esc(r.label) + '">' + esc(r.label) + '</span><span class="ht">' +
+        '<i style="width:' + (r.value ? Math.max(1.5, w) : 0) + '%;background:' + (r.color || 'var(--main)') + '"></i>' +
+        (r.sub !== undefined && r.sub !== null ? '<em style="width:' + Math.min(100, Math.max(r.sub ? 1.5 : 0, 100 * r.sub / max)) + '%"></em>' : '') +
+        (marks || []).map(function (m) { return '<u style="left:' + Math.min(100, 100 * m[0] / max) + '%" title="' + esc(m[1]) + '"></u>'; }).join('') +
+        '</span><span class="hv">' + r.text + '</span></div>';
+    }).join('') + '</div>';
+  }
+  /** one stacked bar: segs = [[label, value, color]] */
+  function stackbar(segs, unit) {
+    var total = segs.reduce(function (t, x) { return t + (x[1] || 0); }, 0) || 1;
+    return '<div class="stack">' + segs.filter(function (x) { return x[1] > 0; }).map(function (x) {
+      return '<i style="width:' + (100 * x[1] / total).toFixed(2) + '%;background:' + x[2] + '" title="' + esc(x[0]) + ': ' + (unit ? unit(x[1]) : num(x[1])) + '"></i>';
+    }).join('') + '</div>';
+  }
+
+  /** change of a record count against its 24 h average: a bar left (down) or right (up) of the middle */
+  function changeBar(rows, base) {
+    if (rows === null || rows === undefined || !base) return '<span class="muted">-</span>';
+    var ch = 100 * (rows - base) / base, w = Math.min(50, Math.abs(ch) / 2);
+    var col = Math.abs(ch) >= 20 ? COL.WARNING : 'var(--ok)';
+    return '<span class="chg" title="' + (ch >= 0 ? '+' : '') + ch.toFixed(1) + ' %"><span class="cbar"><i style="' + (ch >= 0 ? 'left:50%' : 'right:50%') + ';width:' + Math.max(ch ? 1 : 0, w) + '%;background:' + col + '"></i><u></u></span>' +
+      '<b style="color:' + (Math.abs(ch) >= 20 ? 'var(--warn)' : 'var(--muted)') + '">' + (ch >= 0 ? '+' : '') + (Math.abs(ch) < 10 ? ch.toFixed(1) : Math.round(ch)) + ' %</b></span>';
+  }
+
+  // ------------------------------------------------------------------ at a glance (overview charts)
+  function renderGlance(f) {
+    var box = $('glance');
+    if (!box) return;
+    var inst = (f.instances || []).filter(function (s) { return s.overall !== 'DISABLED'; });
+    if (!inst.length) { box.innerHTML = ''; return; }
+    var cards = [];
+    function card(key, icon, title, body, span) {
+      cards.push('<section class="panel gcard' + (span ? ' wide' : '') + '" data-key="' + key + '"><div class="th"><h3>' + ic(icon, 'sm') + esc(title) + '</h3>' + grip() + '</div>' + body + '</section>');
+    }
+    // 1. environment status
+    var cnt = { OK: 0, WARNING: 0, CRITICAL: 0, UNKNOWN: 0 };
+    inst.forEach(function (s) { var o = s.overall in cnt ? s.overall : 'UNKNOWN'; cnt[o]++; });
+    var st = [['Healthy', cnt.OK, COL.OK], ['Warning', cnt.WARNING, COL.WARNING], ['Critical', cnt.CRITICAL, COL.CRITICAL], ['Not checked yet', cnt.UNKNOWN, COL.UNKNOWN]];
+    card('g-status', 'server', 'Environment status', '<div class="dwrap">' + donut(st, cnt.OK + ' / ' + inst.length, 'healthy') + legend(st) + '</div>');
+    // 2. open alerts
+    var crit = 0, warn = 0, per = {};
+    (f.openAlerts || []).forEach(function (a) {
+      if (a.severity === 'CRITICAL') crit++; else warn++;
+      var k = a.instance || '-'; per[k] = per[k] || [0, 0]; per[k][a.severity === 'CRITICAL' ? 0 : 1]++;
+    });
+    var al = [['Critical', crit, COL.CRITICAL], ['Warning', warn, COL.WARNING]];
+    var top = Object.keys(per).sort(function (a, b) { return (per[b][0] * 100 + per[b][1]) - (per[a][0] * 100 + per[a][1]); }).slice(0, 4);
+    card('g-alerts', 'siren', 'Open alerts', '<div class="dwrap">' + donut(crit + warn ? al : [['None', 1, COL.OK]], String(crit + warn), crit + warn ? 'open' : 'all clear') +
+      '<div>' + legend(al) + (top.length ? '<div class="perenv">' + top.map(function (k) {
+        return '<div class="pe"><span>' + esc(k) + '</span>' + stackbar([['Critical', per[k][0], COL.CRITICAL], ['Warning', per[k][1], COL.WARNING]]) + '<b>' + (per[k][0] + per[k][1]) + '</b></div>';
+      }).join('') + '</div>' : '') + '</div></div>');
+    // 3. response times
+    var lat = inst.map(function (s) {
+      var h = s.health || {}, d = s.database || {};
+      var up = h.status === 'UP';
+      return { label: s.id, value: up ? h.latencyMs : null, sub: d.status === 'UP' ? d.latencyMs : null,
+        color: !up ? COL.CRITICAL : h.latencyMs > 2000 ? COL.WARNING : 'var(--main)',
+        text: up ? num(h.latencyMs) + ' ms' : '<b class="tcrit">' + esc(h.status || 'DOWN') + '</b>' };
+    });
+    card('g-latency', 'globe', 'Response time', hbars(lat, null, []) + '<div class="legend mini"><span class="li"><i style="background:var(--main)"></i><span>EBX</span></span><span class="li"><i style="background:var(--blue);opacity:.45"></i><span>Database</span></span></div>');
+    // 4. memory after GC
+    var memRows = inst.filter(function (s) { return s.jvm && s.jvm.status === 'OK'; }).map(function (s) {
+      var j = s.jvm, v = j.oldGenAfterGcPercent !== null && j.oldGenAfterGcPercent !== undefined ? j.oldGenAfterGcPercent : j.heapPercent;
+      return { label: s.id, value: v, color: level(v) === 'crit' ? COL.CRITICAL : level(v) === 'warn' ? COL.WARNING : 'var(--ok)', text: '<span title="of ' + gb(j.heapMaxMb) + '">' + pct(v) + '</span>' };
+    });
+    card('g-memory', 'mem', 'Memory after GC', memRows.length ? hbars(memRows, 100, [[85, 'Warning at 85 %'], [95, 'Critical at 95 %']]) : '<div class="muted">JMX not configured</div>');
+    // 5. business data (Full)
+    if (f.edition === 'full') {
+      var ok = 0, att = 0, err = 0;
+      inst.forEach(function (s) { (s.checks || []).forEach(function (c) { if (c.status === 'OK') ok++; else if (c.status === 'ERROR' || c.status === 'CRITICAL') err++; else att++; }); });
+      var dd = [['As expected', ok, COL.OK], ['Needs a look', att, COL.WARNING], ['Failed', err, COL.CRITICAL]];
+      card('g-data', 'shield', 'Business data checks', ok + att + err ? '<div class="dwrap">' + donut(dd, ok + ' / ' + (ok + att + err), 'OK') + legend(dd) + '</div>'
+        : '<div class="muted">No data chosen yet. <a href="#config" data-goto="data">Choose data</a>.</div>');
+    }
+    box.innerHTML = cards.join('');
+    applyOrder(box);
   }
 
   function renderEnvs(list) {
@@ -375,22 +481,19 @@
         return '<tr><td><b>' + esc(c.table.replace('/root/', '')) + '</b><div class="hint">' + esc(c.dataspace) + ' / ' + esc(c.dataset) + ' · ' + esc(c.table) + '</div></td>' +
           '<td>' + statusChip(c.status === 'OK' ? 'OK' : c.status, s, 'data:' + c.subject) + (c.error ? '<div class="hint">' + esc(c.error) + '</div>' : '') + '</td>' +
           '<td class="right">' + num(c.rows) + '</td><td>' + (c.ageSeconds === null ? '-' : dur(c.ageSeconds) + (c.ageApproximate ? ' (est.)' : '')) + (c.freshnessLimitSeconds ? ' <span class="muted">/ ' + dur(c.freshnessLimitSeconds) + '</span>' : '') + '</td>' +
-          '<td class="right">' + (c.baseline ? num(Math.round(c.baseline)) : '-') + '</td></tr>';
+          '<td class="right">' + (c.baseline ? num(Math.round(c.baseline)) : '-') + '</td><td>' + changeBar(c.rows, c.baseline) + '</td></tr>';
       }).join('');
-      sec('data', 12, 'shield', 'Business data health', rowsHtml ? '<div class="scrollx"><table><thead><tr><th>Data</th><th>Status</th><th class="right">Records</th><th>Last change / limit</th><th class="right">24 h average</th></tr></thead><tbody>' + rowsHtml + '</tbody></table></div>'
+      sec('data', 12, 'shield', 'Business data health', rowsHtml ? '<div class="scrollx"><table><thead><tr><th>Data</th><th>Status</th><th class="right">Records</th><th>Last change / limit</th><th class="right">24 h average</th><th>Change</th></tr></thead><tbody>' + rowsHtml + '</tbody></table></div>'
         : '<div class="muted">No data chosen yet. <a href="#config" data-goto="data">Choose data</a>.</div>');
       if (d) {
-        sec('pools', 4, 'mem', 'Memory pools', '<table><tbody>' + (d.pools || []).map(function (m) {
-          return '<tr><td>' + esc(m.name) + '<div class="hint">' + esc(m.type) + '</div></td><td style="width:40%">' + (m.percent !== null ? '<span class="inline">' + meter(m.percent) + pct(m.percent) + '</span>' : '') + '</td><td class="right">' + gb(m.usedMb) + (m.maxMb ? ' / ' + gb(m.maxMb) : '') + '</td></tr>';
-        }).join('') + '</tbody></table>');
-        sec('gc', 4, 'refresh', 'Garbage collectors and classes', '<div class="facts">' + (d.collectors || []).map(function (g) { return fact('refresh', g.name, num(g.count) + ' runs · ' + num(g.timeMs) + ' ms'); }).join('') +
+        sec('pools', 4, 'mem', 'Memory pools', memoryPools(d.pools || []));
+        var gcs = d.collectors || [];
+        sec('gc', 4, 'refresh', 'Garbage collectors and classes', (gcs.length ? '<div class="mhead"><span>Time spent collecting</span></div>' + hbars(gcs.map(function (g) {
+          return { label: g.name.replace(/^G1 /, ''), value: g.timeMs || 0, color: 'var(--blue)', text: num(g.timeMs) + ' ms <span class="muted">· ' + num(g.count) + ' runs</span>' };
+        })) : '') + '<div class="facts" style="margin-top:12px">' +
           fact('box', 'Classes loaded', num(d.classesLoaded)) + fact('flow', 'Peak / daemon threads', (d.peakThreads || '-') + ' / ' + (d.daemonThreads || '-')) +
           fact('file', 'Open files', d.openFiles !== null ? num(d.openFiles) + (d.maxFiles ? ' of ' + num(d.maxFiles) : '') : null) + fact('server', 'Active web sessions', d.activeSessions) + '</div>');
-        sec('requests', 4, 'globe', 'Tomcat requests and pools', '<div class="scrollx"><table><tbody>' + (d.requests || []).map(function (r) {
-          return '<tr><td>' + esc(r.connector) + '</td><td class="right">' + num(r.requestCount) + ' req</td><td class="right">' + num(r.errorCount) + ' errors</td><td class="right">max ' + num(r.maxTimeMs) + ' ms</td></tr>';
-        }).join('') + (d.connectionPools || []).map(function (c) {
-          return '<tr><td>' + ic('db', 'sm') + ' ' + esc(c.name) + '</td><td class="right">' + esc(c.active) + ' active</td><td class="right">' + esc(c.idle) + ' idle</td><td class="right">max ' + esc(c.max) + '</td></tr>';
-        }).join('') + '</tbody></table></div>');
+        sec('requests', 4, 'globe', 'Tomcat requests and pools', tomcatPools(d.requests || [], d.connectionPools || []));
       }
     }
 
@@ -700,6 +803,99 @@
     var list = [['*', all, 'env.all']].concat(insts.map(function (i) { return [i.id, i.id + (i.environment ? ' (' + i.environment + ')' : '')]; }));
     if (!list.some(function (o) { return o[0] === cur; })) list.push([cur, cur]);
     return list.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[2] ? ' data-msg="' + o[2] + '"' : '') + (o[0] === cur ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('');
+  }
+
+  // ---- memory pools: heap and non-heap, each pool on one line with a bar against its limit
+  var POOL_ORDER = ['eden', 'survivor', 'old', 'tenured', 'metaspace', 'compressed class', 'codeheap'];
+  function poolRank(name) {
+    var n = name.toLowerCase();
+    for (var i = 0; i < POOL_ORDER.length; i++) { if (n.indexOf(POOL_ORDER[i]) >= 0) return i; }
+    return POOL_ORDER.length;
+  }
+  /** plain names for the JVM's memory pools; the technical name stays in the tooltip */
+  function poolLabel(name) {
+    var n = String(name || ''), l = n.toLowerCase();
+    if (l.indexOf('eden') >= 0) return 'Eden (new objects)';
+    if (l.indexOf('survivor') >= 0) return 'Survivor';
+    if (l.indexOf('old') >= 0 || l.indexOf('tenured') >= 0) return 'Old generation';
+    if (l.indexOf("'non-nmethods'") >= 0) return 'Code cache (JVM internals)';
+    if (l.indexOf("'profiled nmethods'") >= 0) return 'Code cache (profiled code)';
+    if (l.indexOf("'non-profiled nmethods'") >= 0) return 'Code cache (optimized code)';
+    if (l.indexOf('compressed class') >= 0) return 'Class space';
+    return n.replace(/^(G1|PS|ZGC|Shenandoah) /, '');
+  }
+  function memoryPools(pools) {
+    if (!pools.length) return '<div class="muted">not available</div>';
+    var groups = [['HEAP', 'Heap'], ['NON_HEAP', 'Non-heap']];
+    return groups.map(function (g) {
+      var list = pools.filter(function (m) { return (m.type || '').toUpperCase().replace('-', '_') === g[0]; })
+        .sort(function (a, b) { return poolRank(a.name) - poolRank(b.name) || a.name.localeCompare(b.name); });
+      if (!list.length) return '';
+      var used = list.reduce(function (t, m) { return t + (m.usedMb || 0); }, 0);
+      var PAL = ['var(--main)', 'var(--blue)', '#4DE1FF', '#E3A008', '#1F9D6B', '#D46C62', '#8A8A99'];
+      var comp = list.map(function (m, i) { return [poolLabel(m.name), m.usedMb || 0, PAL[i % PAL.length]]; });
+      return '<div class="mgroup"><div class="mhead"><span>' + g[1] + '</span><b>' + gb(used) + ' used</b></div>' +
+        stackbar(comp, gb) + '<div class="legend mini">' + comp.map(function (x) { return '<span class="li"><i style="background:' + x[2] + '"></i><span>' + esc(x[0]) + '</span></span>'; }).join('') + '</div>' +
+        list.map(function (m) {
+          var bar = m.percent !== null && m.percent !== undefined
+            ? '<span class="meter ' + level(m.percent) + '"><i style="width:' + Math.min(100, Math.max(1, m.percent)) + '%"></i></span>'
+            : '<span class="nolimit">no limit</span>';
+          var val = gb(m.usedMb) + (m.maxMb ? '<small>of ' + gb(m.maxMb) + '</small>' : '');
+          return '<div class="mrow" title="' + esc(m.name) + '"><span class="mname">' + esc(poolLabel(m.name)) + '</span>' + bar +
+            '<span class="mpct">' + (m.percent !== null && m.percent !== undefined ? pct(m.percent) : '') + '</span><span class="mval">' + val + '</span></div>';
+        }).join('') + '</div>';
+    }).join('');
+  }
+
+  // ---- Tomcat: connectors (requests, error rate, times) and connection pools (one line per pool name)
+  function connectorLabel(name) {
+    var n = String(name || '').replace(/"/g, '');
+    var m = /^(https?|ajp)-(?:nio2?|apr|bio)-(?:([\d.:a-f\[\]]+)-)?(\d+)$/i.exec(n);
+    if (!m) return { title: n, sub: '' };
+    return { title: m[1].toUpperCase() + ' ' + m[3], sub: m[2] ? m[2] : 'all addresses' };
+  }
+  function tomcatPools(requests, pools) {
+    var html = '';
+    if (requests.length) {
+      html += '<div class="mhead"><span>Connectors</span></div>' + requests.map(function (r) {
+        var l = connectorLabel(r.connector), req = r.requestCount || 0, err = r.errorCount || 0;
+        var rate = req ? 100 * err / req : 0;
+        var avg = req && r.processingTimeMs !== null && r.processingTimeMs !== undefined ? Math.round(r.processingTimeMs / req) : null;
+        return '<div class="conn' + (req ? ' withd' : ' quiet') + '">' +
+          (req ? '<div class="cd">' + donut([['Answered', req - err, COL.OK], ['Errors', err, rate >= 10 ? COL.CRITICAL : COL.WARNING]], Math.round(100 - rate) + '%', 'answered', 64) + '</div>' : '') +
+          '<div class="cname"><b>' + esc(l.title) + '</b><span class="hint">' + esc(l.sub) + '</span></div>' +
+          '<div class="cstats"><span><b>' + num(req) + '</b> requests</span>' +
+          '<span class="' + (rate >= 10 ? 'tcrit' : rate >= 2 ? 'twarn' : '') + '" title="' + num(err) + ' responses with status 400 or above"><b>' + (req ? (rate < 10 ? rate.toFixed(1) : Math.round(rate)) : 0) + ' %</b> errors</span>' +
+          (avg !== null ? '<span>avg <b>' + num(avg) + ' ms</b></span>' : '') +
+          '<span>max <b>' + num(r.maxTimeMs) + ' ms</b></span></div>' +
+          (req ? '<span class="meter ' + (rate >= 10 ? 'crit' : rate >= 2 ? 'warn' : '') + '" title="share of requests ending in an error"><i style="width:' + Math.min(100, Math.max(rate ? 1 : 0, rate)) + '%"></i></span>' : '') +
+          '</div>';
+      }).join('');
+    }
+    // the same pool appears once per web application that links it: show it once
+    var byName = {};
+    pools.forEach(function (c) {
+      var k = c.name || '?', p = byName[k];
+      if (!p) byName[k] = p = { name: k, active: null, idle: null, max: null, apps: 0 };
+      p.apps++;
+      ['active', 'idle', 'max'].forEach(function (f) { if (c[f] !== null && c[f] !== undefined) p[f] = Math.max(p[f] || 0, c[f]); });
+    });
+    var list = Object.keys(byName).map(function (k) { return byName[k]; })
+      .sort(function (a, b) { return ((b.active || 0) / (b.max || 1)) - ((a.active || 0) / (a.max || 1)) || a.name.localeCompare(b.name); });
+    if (list.length) {
+      html += '<div class="mhead" style="margin-top:14px"><span>Connection pools</span><b>' + list.filter(function (p) { return p.active; }).length + ' of ' + list.length + ' in use</b></div>' +
+        list.map(function (p) {
+          var use = p.max ? 100 * (p.active || 0) / p.max : null;
+          var notes = [];
+          if (p.idle !== null) notes.push(p.idle + ' idle');
+          if (p.apps > 1) notes.push('used by ' + p.apps + ' apps');
+          return '<div class="mrow pool" title="' + esc(p.name) + '"><span class="mname">' + ic('db', 'sm') + '<span class="mtxt">' + esc(p.name.replace(/^jdbc\//, '')) +
+            (notes.length ? '<span class="hint">' + notes.map(function (x) { return '<span>' + x + '</span>'; }).join(' · ') + '</span>' : '') + '</span></span>' +
+            (use !== null ? '<span class="meter ' + level(use, 80, 95) + '"><i style="width:' + Math.min(100, use ? Math.max(1, use) : 0) + '%"></i></span>' : '<span class="nolimit">no limit</span>') +
+            '<span class="mval">' + (p.active || 0) + '<small>of ' + (p.max !== null ? num(p.max) : '-') + '</small></span></div>';
+        }).join('');
+    }
+    return html || '<div class="muted">not available</div>';
   }
 
   // data-health checks: inline edit

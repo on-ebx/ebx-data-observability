@@ -100,36 +100,30 @@
                 <artifactId>spring-boot-maven-plugin</artifactId>
             </plugin>
 
-            <!-- Standalone package. On "package", after the jar is built:
-                 1. the jar is copied into deployables/ next to the start and stop scripts, so that folder runs as is;
-                 2. target/ebx-data-observability-<version>.zip is made from deployables/ (scripts, service files,
-                    README, jar) to copy to any Windows, macOS or Linux machine with Java 21. -->
+            <!-- One application jar only. Spring Boot keeps the plain (non-executable) jar as
+                 ebx-data-observability.jar.original after repackaging; nothing uses it, so it is removed. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-resources-plugin</artifactId>
+                <artifactId>maven-antrun-plugin</artifactId>
                 <executions>
                     <execution>
-                        <id>copy-jar-to-deployables</id>
+                        <id>remove-original-jar</id>
                         <phase>package</phase>
                         <goals>
-                            <goal>copy-resources</goal>
+                            <goal>run</goal>
                         </goals>
                         <configuration>
-                            <outputDirectory>${project.basedir}/deployables</outputDirectory>
-                            <overwrite>true</overwrite>
-                            <resources>
-                                <resource>
-                                    <directory>${project.build.directory}</directory>
-                                    <includes>
-                                        <include>${project.build.finalName}.jar</include>
-                                    </includes>
-                                    <filtering>false</filtering>
-                                </resource>
-                            </resources>
+                            <target>
+                                <delete file="${project.build.directory}/${project.build.finalName}.jar.original" quiet="true"/>
+                            </target>
                         </configuration>
                     </execution>
                 </executions>
             </plugin>
+
+            <!-- Standalone package: target/ebx-data-observability-<version>.zip, made from deployables/ (scripts,
+                 service files, README) plus the one application jar from target/. The jar is not copied anywhere
+                 else: in a source checkout the deployables scripts run ../target/ebx-data-observability.jar. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-assembly-plugin</artifactId>
@@ -146,6 +140,28 @@
                             </descriptors>
                             <finalName>ebx-data-observability-${project.version}</finalName>
                             <appendAssemblyId>false</appendAssemblyId>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- Guard: the same dependency declared twice in this POM, or a Java older than 21, stops the build -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>enforce</id>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <banDuplicatePomDependencyVersions/>
+                                <requireJavaVersion>
+                                    <version>[21,)</version>
+                                </requireJavaVersion>
+                            </rules>
                         </configuration>
                     </execution>
                 </executions>

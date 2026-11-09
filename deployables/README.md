@@ -1,0 +1,107 @@
+# EBX Data Observability: standalone package
+
+An ON EBX accelerator that runs on its own machine (Windows, macOS or Linux), next to EBX or on a separate
+monitoring server. Nothing is installed inside EBX.
+
+## What is in this folder
+
+| File | Purpose |
+|---|---|
+| `ebx-data-observability.jar` | The application. It is in the release zip; in the project, the scripts here use `../target/ebx-data-observability.jar` instead, so the jar is never stored twice |
+| `start.bat` / `start.sh` | Start in the background, wait until the report answers, open the browser |
+| `stop.bat` / `stop.sh` | Stop politely (it saves what it holds), force after 30 seconds |
+| `restart.bat` / `restart.sh` | Stop, then start |
+| `status.bat` / `status.sh` | Running or not, and whether the report answers (exit code 0 when healthy) |
+| `encrypt.bat` / `encrypt.sh` | Password tools: `encrypt`, `genkey <file>`, `verify` |
+| `bin/` | Shared script code (not run directly) |
+| `service/` | Run as a service: Windows (WinSW), Linux (systemd), macOS (launchd) |
+| `ebx-data-observability.properties.example` | In the release zip: every setting, documented, for servers set up by editing a file |
+
+Created at the first start, in this folder: `ebx-data-observability.properties` (your settings) and
+`observability-data/` (history, logs, secrets). To move or back up an installation, copy the whole folder.
+
+## Requirements
+
+- **Java 21 or later** (a JRE is enough; a JDK is needed only to read memory from an EBX on the same machine
+  without a JMX port). The scripts look for Java in this order:
+  1. a runtime copied into `jre/` in this folder (makes the package fully self-contained),
+  2. `JAVA_HOME`,
+  3. `java` on the `PATH`.
+- Network access from this machine to each EBX (its HTTP or HTTPS port) and, optionally, to its repository
+  database and JMX port.
+- One free port for the report: 8090 by default (`obs.server.port`).
+
+## Install and first start
+
+**Windows**
+
+1. Unzip `ebx-data-observability-<version>.zip`, for example to `C:\ebx-data-observability`.
+2. Double-click `start.bat` (or run it from a command prompt).
+3. The browser opens the guided setup: admin user, your EBX servers, alert emails. Save, then sign in.
+
+**macOS / Linux**
+
+```sh
+unzip ebx-data-observability-<version>.zip -d /opt
+cd /opt/ebx-data-observability
+./start.sh
+```
+
+On macOS, if the system blocks the scripts after a download: `xattr -dr com.apple.quarantine /opt/ebx-data-observability`.
+
+**A server without a browser (Linux VM, cloud server)**
+
+The first start prints two addresses:
+
+```
+First start: open the guided setup
+  on this machine:      http://localhost:8090/setup.html
+  from another machine: http://monitor-01:8090/setup.html?token=3f9c...e1
+```
+
+Open the second one from your own computer. The token works only until the setup is saved; after that,
+only a signed-in admin can change settings. You can also skip the setup: copy
+`ebx-data-observability.properties.example` to `ebx-data-observability.properties`, edit it, then start.
+
+## Everyday use
+
+| Task | Windows | macOS / Linux |
+|---|---|---|
+| Start | `start.bat` | `./start.sh` |
+| Start without opening a browser | `start.bat --no-browser` | `./start.sh --no-browser` |
+| Run in the foreground (services, containers) | `start.bat --foreground` | `./start.sh --foreground` |
+| Stop | `stop.bat` | `./stop.sh` |
+| Restart (after changing ports or log settings) | `restart.bat` | `./restart.sh` |
+| Check | `status.bat` | `./status.sh` |
+| Encrypt a password | `encrypt.bat encrypt` | `./encrypt.sh encrypt` |
+
+Optional environment variables, read by every script:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `OBS_CONFIG` | `./ebx-data-observability.properties` | Use a settings file elsewhere |
+| `OBS_JAVA_OPTS` | `-Xms256m -Xmx1g` | JVM options (raise `-Xmx` for many environments) |
+| `OBS_MASTER_KEY` | | Master key for `ENC(...)` passwords, when passwords are encrypted |
+| `OBS_SETUP_TOKEN` | made at first start | Fix the remote setup token yourself (16 characters or more) |
+
+Logs: `observability-data/logs/` (`ebx-data-observability.log`, and `console.log` for start-up messages).
+
+## Run as a service
+
+- **Windows:** `service\ebx-data-observability.xml` (WinSW). Put `WinSW-x64.exe` in `service\`, rename it
+  `ebx-data-observability.exe`, then run `ebx-data-observability.exe install` and `start` as administrator.
+- **Linux:** `service/ebx-data-observability.service` (systemd); the install steps are at the top of the file.
+- **macOS:** `service/com.onebx.ebx-data-observability.plist` (launchd); the install steps are at the top of the file.
+
+All three run the start script with `--foreground`, so the same Java search and settings apply.
+
+## Upgrade
+
+Stop it, replace `ebx-data-observability.jar` (and the scripts) with the new ones, start it again. Settings and
+history stay: they are in `ebx-data-observability.properties` and `observability-data/`.
+
+## Building this package
+
+From the project folder: `mvn clean package` (add `-DskipTests` to skip the tests). It writes one application jar,
+`target/ebx-data-observability.jar`, and the release zip `target/ebx-data-observability-<version>.zip` (this folder plus
+that jar). Run the scripts here directly to try the build without unzipping.

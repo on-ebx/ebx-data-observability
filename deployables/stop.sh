@@ -1,0 +1,20 @@
+#!/usr/bin/env sh
+# EBX Data Observability - stop (Linux / macOS). It finishes writing its data first.
+set -u
+APP_HOME="$(cd "$(dirname "$0")" && pwd)"
+. "$APP_HOME/bin/common.sh"
+read_settings
+if ! is_running; then rm -f "$PIDFILE"; echo "Not running."; exit 0; fi
+PID="$(cat "$PIDFILE")"
+echo "Stopping EBX Data Observability (PID $PID)"
+# polite stop: the service sees this file, saves what it holds and exits
+echo stop > "$OBS_HOME/ebx-data-observability.stop"
+i=0
+while kill -0 "$PID" 2>/dev/null && [ "$i" -lt 30 ]; do sleep 1; i=$((i + 1)); printf '.'; done
+if kill -0 "$PID" 2>/dev/null; then
+  echo; echo "Still running after 30 seconds; asking it to end."
+  kill "$PID" 2>/dev/null; sleep 10
+  kill -0 "$PID" 2>/dev/null && kill -9 "$PID" 2>/dev/null
+fi
+rm -f "$OBS_HOME/ebx-data-observability.stop" "$PIDFILE"
+echo; echo "Stopped."

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  macOS launchd job. Install (adjust the two paths if the package is elsewhere):
+    sudo cp com.onebx.ebx-data-observability.plist /Library/LaunchDaemons/
+    sudo launchctl bootstrap system /Library/LaunchDaemons/com.onebx.ebx-data-observability.plist
+  For your user only, copy it to ~/Library/LaunchAgents and use: launchctl bootstrap gui/$(id -u) <file>
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.onebx.ebx-data-observability</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/ebx-data-observability/start.sh</string>
+    <string>--foreground</string>
+  </array>
+  <key>WorkingDirectory</key><string>/opt/ebx-data-observability</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>StandardOutPath</key><string>/opt/ebx-data-observability/observability-data/logs/console.log</string>
+  <key>StandardErrorPath</key><string>/opt/ebx-data-observability/observability-data/logs/console-error.log</string>
+</dict>
+</plist>

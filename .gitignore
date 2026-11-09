@@ -16,9 +16,9 @@ observability-data/
 secrets/
 
 # Eclipse workspace files
-.classpath
-.project
-.settings/
+#.classpath
+#.project
+#.settings/
 
 # local copies of the settings file
 *-old.properties

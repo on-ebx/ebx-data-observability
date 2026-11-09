@@ -1,0 +1,111 @@
+@echo off
+rem Shared by start.bat, stop.bat, restart.bat, status.bat and encrypt.bat.
+rem Usage from those scripts: call "%~dp0bin\common.cmd" :label
+goto %1
+
+rem ---- Java 21+: .\jre, then JAVA_HOME, then the PATH ------------------------
+:find_java
+set "JAVA="
+if exist "%APP_HOME%\jre\bin\java.exe" set "JAVA=%APP_HOME%\jre\bin\java.exe"
+if not defined JAVA if defined JAVA_HOME if exist "%JAVA_HOME%\bin\java.exe" set "JAVA=%JAVA_HOME%\bin\java.exe"
+if not defined JAVA for /f "delims=" %%j in ('where java 2^>nul') do if not defined JAVA set "JAVA=%%j"
+if not defined JAVA (
+  echo Java was not found. Install Java 21 or later ^(for example Eclipse Temurin 21^),
+  echo set JAVA_HOME, or copy a Java runtime into "%APP_HOME%\jre".
+  exit /b 1
+)
+set "JAVA_VERSION="
+for /f "tokens=3" %%v in ('call "%JAVA%" -version 2^>^&1 ^| findstr /i version') do if not defined JAVA_VERSION set "JAVA_VERSION=%%~v"
+set "JAVA_MAJOR=0"
+for /f "delims=." %%m in ("%JAVA_VERSION%") do set "JAVA_MAJOR=%%m"
+set /a JAVA_MAJOR=%JAVA_MAJOR% 2>nul
+if %JAVA_MAJOR% lss 21 (
+  echo Java %JAVA_VERSION% found at "%JAVA%", but Java 21 or later is needed.
+  echo Install Java 21, set JAVA_HOME, or copy a Java 21 runtime into "%APP_HOME%\jre".
+  exit /b 1
+)
+if not defined OBS_JAVA_OPTS set "OBS_JAVA_OPTS=-Xms256m -Xmx1g"
+exit /b 0
+
+rem ---- the application: next to the scripts, or a build in ..\target ------------
+:find_jar
+set "JAR=%APP_HOME%\ebx-data-observability.jar"
+if not exist "%JAR%" set "JAR=%APP_HOME%\..\target\ebx-data-observability.jar"
+if not exist "%JAR%" (
+  echo ebx-data-observability.jar is missing from "%APP_HOME%".
+  echo Use the release zip ^(target\ebx-data-observability-^<version^>.zip^), or build the project with "mvn package".
+  exit /b 1
+)
+exit /b 0
+
+rem ---- settings the scripts need: data folder and the report address ----------
+:read_settings
+if not defined OBS_CONFIG set "OBS_CONFIG=%APP_HOME%\ebx-data-observability.properties"
+set "OBS_HOME=observability-data"
+set "OBS_PORT=8090"
+set "OBS_HTTPS_PORT=8443"
+set "HTTPS_ON=false"
+set "HTTP_ON=true"
+if exist "%OBS_CONFIG%" (
+  for /f "usebackq tokens=1,* delims==" %%a in (`findstr /r /b /c:"obs.home *=" "%OBS_CONFIG%"`) do set "OBS_HOME=%%b"
+  for /f "usebackq tokens=1,* delims==" %%a in (`findstr /r /b /c:"obs.server.port *=" "%OBS_CONFIG%"`) do set "OBS_PORT=%%b"
+  for /f "usebackq tokens=1,* delims==" %%a in (`findstr /r /b /c:"obs.server.https.port *=" "%OBS_CONFIG%"`) do set "OBS_HTTPS_PORT=%%b"
+  for /f "usebackq tokens=1,* delims==" %%a in (`findstr /r /b /c:"obs.server.https.enabled *=" "%OBS_CONFIG%"`) do set "HTTPS_ON=%%b"
+  for /f "usebackq tokens=1,* delims==" %%a in (`findstr /r /b /c:"obs.server.http.enabled *=" "%OBS_CONFIG%"`) do set "HTTP_ON=%%b"
+)
+for /f "tokens=* delims= " %%x in ("%OBS_HOME%") do set "OBS_HOME=%%x"
+set "OBS_HOME=%OBS_HOME:/=\%"
+if "%OBS_HOME:~1,1%"==":" goto abs
+if "%OBS_HOME:~0,2%"=="\\" goto abs
+set "OBS_HOME=%APP_HOME%\%OBS_HOME%"
+:abs
+set "PIDFILE=%OBS_HOME%\ebx-data-observability.pid"
+for /f "tokens=* delims= " %%x in ("%OBS_PORT%") do set "OBS_PORT=%%x"
+set "URL=http://localhost:%OBS_PORT%/"
+if /i "%HTTPS_ON: =%"=="true" if /i "%HTTP_ON: =%"=="false" set "URL=https://localhost:%OBS_HTTPS_PORT: =%/"
+exit /b 0
+
+rem ---- running? sets PID and errorlevel 0 when it is ------------------------------
+:is_running
+set "PID="
+if not exist "%PIDFILE%" exit /b 1
+set /p PID=<"%PIDFILE%"
+tasklist /FI "PID eq %PID%" 2>nul | find "%PID%" >nul
+exit /b %errorlevel%
+
+rem ---- health of the report: sets CODE ---------------------------------------------
+:health
+set "CODE="
+where curl >nul 2>&1 || (set "CODE=unknown" & exit /b 0)
+for /f %%c in ('curl -k -s -o nul -w "%%{http_code}" "%URL%actuator/health" 2^>nul') do set "CODE=%%c"
+exit /b 0
+
+rem ---- a one-time token for a setup from another machine ---------------------------
+:new_token
+set "OBS_SETUP_TOKEN="
+for /f %%t in ('powershell -NoProfile -Command "[guid]::NewGuid().ToString('N')" 2^>nul') do set "OBS_SETUP_TOKEN=%%t"
+if not defined OBS_SETUP_TOKEN set "OBS_SETUP_TOKEN=%RANDOM%%RANDOM%%RANDOM%%RANDOM%%RANDOM%%RANDOM%"
+exit /b 0
+
+:print_setup
+echo.
+echo First start: open the guided setup
+echo   on this machine:      %URL%setup.html
+call set "RURL=%%URL:localhost=%COMPUTERNAME%%%"
+echo   from another machine: %RURL%setup.html?token=%OBS_SETUP_TOKEN%
+echo   ^(the token works only until the setup is saved^)
+exit /b 0
+
+rem ---- start the service in the background, hidden; sets PID -----------------------
+:launch
+set "OBS_ARGS=%OBS_JAVA_OPTS% -jar "%JAR%" "--spring.pid.file=%PIDFILE%""
+set "OBS_LOG=%OBS_HOME%\logs\console.log"
+set "OBS_ERR=%OBS_HOME%\logs\console-error.log"
+set "PID="
+for /f %%p in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "(Start-Process -FilePath $env:JAVA -ArgumentList $env:OBS_ARGS -WorkingDirectory $env:APP_HOME -RedirectStandardOutput $env:OBS_LOG -RedirectStandardError $env:OBS_ERR -WindowStyle Hidden -PassThru).Id"') do set "PID=%%p"
+if not defined PID (
+  echo Could not start Java. See "%OBS_ERR%".
+  exit /b 1
+)
+> "%PIDFILE%" echo %PID%
+exit /b 0

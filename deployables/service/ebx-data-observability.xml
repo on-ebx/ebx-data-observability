@@ -1,0 +1,26 @@
+<!--
+  Windows service definition for WinSW (https://github.com/winsw/winsw).
+  1. Download WinSW-x64.exe, put it in this folder and rename it ebx-data-observability.exe
+  2. From an administrator prompt in this folder:
+       ebx-data-observability.exe install        (then: start | stop | restart | status | uninstall)
+  Java: a runtime copied into ..\jre is used when present; otherwise java on the PATH.
+  Secrets (OBS_MASTER_KEY, ...) go in the service account's environment or as <env> lines below.
+-->
+<service>
+  <id>ebx-data-observability</id>
+  <name>EBX Data Observability</name>
+  <description>ON EBX accelerator: health, data and platform observability for ON EBX environments.</description>
+  <executable>%BASE%\..\start.bat</executable>
+  <arguments>--foreground</arguments>
+  <workingdirectory>%BASE%\..</workingdirectory>
+  <stopexecutable>%BASE%\..\stop.bat</stopexecutable>
+  <env name="OBS_JAVA_OPTS" value="-Xms256m -Xmx1g"/>
+  <onfailure action="restart" delay="20 sec"/>
+  <onfailure action="restart" delay="60 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <stoptimeout>45 sec</stoptimeout>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>5</keepFiles>
+  </log>
+</service>

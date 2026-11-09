@@ -1,0 +1,26 @@
+# systemd unit (Linux). Install:
+#   sudo cp -r deployables /opt/ebx-data-observability          (or unzip the release package there)
+#   sudo useradd --system --home /opt/ebx-data-observability ebxobs
+#   sudo chown -R ebxobs: /opt/ebx-data-observability
+#   sudo cp /opt/ebx-data-observability/service/ebx-data-observability.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now ebx-data-observability
+# First start without a settings file: journalctl -u ebx-data-observability shows the setup address.
+# Secrets (OBS_MASTER_KEY, OBS_SETUP_TOKEN, ...) can go in /etc/ebx-data-observability/secrets.env (chmod 600).
+[Unit]
+Description=EBX Data Observability (ON EBX accelerator)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ebxobs
+WorkingDirectory=/opt/ebx-data-observability
+Environment=OBS_JAVA_OPTS=-Xms256m -Xmx1g
+EnvironmentFile=-/etc/ebx-data-observability/secrets.env
+ExecStart=/opt/ebx-data-observability/start.sh --foreground
+ExecStop=/opt/ebx-data-observability/stop.sh
+SuccessExitStatus=143
+Restart=on-failure
+RestartSec=20
+
+[Install]
+WantedBy=multi-user.target

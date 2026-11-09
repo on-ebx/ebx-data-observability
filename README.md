@@ -273,7 +273,7 @@ The texts are in message files under `src/main/resources/static/i18n/`:
 
 ## Standalone package (another Windows, macOS or Linux machine)
 
-`mvn clean package` copies the jar into `deployables/` and writes `target/ebx-data-observability-<version>.zip`. Unzip it on any machine with Java 21 (or copy a Java runtime into its `jre/` folder) and run `start.bat` or `./start.sh`; `stop`, `restart`, `status` and `encrypt` scripts sit next to it, and `service/` holds Windows (WinSW), Linux (systemd) and macOS (launchd) service files. On a server without a browser, the first start prints a one-time setup address to open from another machine. See `deployables/README.md`.
+`mvn clean package` writes one application jar (`target/ebx-data-observability.jar`) and the release zip `target/ebx-data-observability-<version>.zip` (the `deployables/` scripts plus that jar). Unzip it on any machine with Java 21 (or copy a Java runtime into its `jre/` folder) and run `start.bat` or `./start.sh`; `stop`, `restart`, `status` and `encrypt` scripts sit next to it, and `service/` holds Windows (WinSW), Linux (systemd) and macOS (launchd) service files. On a server without a browser, the first start prints a one-time setup address to open from another machine. See `deployables/README.md`.
 
 ## Start, stop, restart
 

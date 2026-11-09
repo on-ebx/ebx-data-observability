@@ -144,50 +144,79 @@
         <div class="panel hidden" id="wizard">
           <div class="steps"><div class="step" data-step="1">1 &middot; Connect</div><div class="step" data-step="2">2 &middot; Test</div><div class="step" data-step="3">3 &middot; Done</div></div>
           <div data-pane="1">
-            <div class="row">
-              <div class="field"><label>Id</label><input id="wId" placeholder="prod"></div>
-              <div class="field"><label>Type</label><input id="wEnv" list="envTypes" placeholder="prod"><datalist id="envTypes"><option>dev</option><option>test</option><option>stage</option><option>uat</option><option>prod</option></datalist><div class="hint">dev, test, stage, uat, prod or your own label</div></div>
-              <div class="field" style="flex:2 1 300px"><label>EBX URL</label><input id="wUrl" placeholder="https://ebx-prod:8443"></div>
+            <div class="fsecs">
+              <fieldset class="fsec">
+                <legend><svg class="i sm"><use href="#i-server"/></svg>Environment</legend>
+                <p class="fdesc">How this EBX is named in the report and alerts, and where it answers.</p>
+                <div class="fgrid">
+                  <div class="field"><label>Id</label><input id="wId" placeholder="prod"></div>
+                  <div class="field"><label>Type</label><input id="wEnv" placeholder="prod"></div>
+                  <div class="field full"><label>EBX URL</label><input id="wUrl" placeholder="https://ebx-prod:8443"></div>
+                </div>
+              </fieldset>
+              <fieldset class="fsec">
+                <legend><svg class="i sm"><use href="#i-lock"/></svg>Sign-in</legend>
+                <p class="fdesc">A read-only EBX account for the health, workflow and data checks.</p>
+                <div class="fgrid">
+                  <div class="field"><label>Read-only EBX user</label><input id="wUser" placeholder="obs-reader"></div>
+                  <div class="field"><label>Password</label><input id="wPwd" type="password" autocomplete="new-password"></div>
+                  <div class="hint full">Plain text, ENC(...) or env:/vault:/file:. Encrypted automatically when passwords are set to Encrypted. Leave empty to keep the current one.</div>
+                </div>
+              </fieldset>
+              <fieldset class="fsec">
+                <legend><svg class="i sm"><use href="#i-file"/></svg>EBX files</legend>
+                <p class="fdesc">Optional. Read on this machine to follow EBX errors and find the repository database.</p>
+                <div class="fgrid">
+                  <div class="field full"><label>EBX log folder (optional)</label><input id="wLogDir" placeholder="C:/ebx/home/ebxLog"></div>
+                  <div class="field full"><label>ebx.properties (optional)</label><input id="wProps" placeholder="C:/ebx/home/ebx.properties"><div class="hint">Lets the module ping the same repository database EBX uses.</div></div>
+                </div>
+              </fieldset>
+              <fieldset class="fsec">
+                <legend><svg class="i sm"><use href="#i-db"/></svg>Repository database</legend>
+                <div class="field"><label class="plain"><input type="checkbox" id="wDbOn" checked> Monitor the repository database (availability, response time, heartbeat)</label>
+                  <div class="hint">Untick when the module must not connect to the EBX database, for example when the DBA team does not allow it.</div></div>
+                <div class="fgrid" id="wDbRow">
+                  <div class="field full"><label>Or database JDBC URL</label><input id="wDbUrl" placeholder="jdbc:postgresql://db-host:5432/ebx"></div>
+                  <div class="field"><label>Database user</label><input id="wDbUser"></div>
+                  <div class="field"><label>Database password</label><input id="wDbPwd" type="password" autocomplete="new-password"></div>
+                </div>
+              </fieldset>
+              <fieldset class="fsec">
+                <legend><svg class="i sm"><use href="#i-globe"/></svg>Tomcat</legend>
+                <p class="fdesc">Optional. Tomcat errors, request rate and HTTP 5xx from its log files.</p>
+                <div class="fgrid">
+                  <div class="field full"><label>Tomcat log folder (optional)</label><input id="wTomcatLogs" placeholder="C:/tomcat/logs"><div class="hint">catalina, localhost and access logs: Tomcat errors, request rate, HTTP 5xx.</div></div>
+                </div>
+              </fieldset>
+              <fieldset class="fsec">
+                <legend><svg class="i sm"><use href="#i-cpu"/></svg>Memory, GC and threads (JMX)</legend>
+                <div class="segmented" role="radiogroup">
+                  <label><input type="radio" name="wJmx" value="off" checked><span>Off</span></label>
+                  <label><input type="radio" name="wJmx" value="local"><span>This machine (attach, like VisualVM Local)</span></label>
+                  <label><input type="radio" name="wJmx" value="remote"><span>JMX port</span></label>
+                </div>
+                <div id="wJmxLocal" class="hidden">
+                  <div class="fgrid">
+                    <div class="field wide"><label>Which Java process</label><input id="wJmxMatch" placeholder="C:/on/ebx/FT  (blank = the first process running EBX)"></div>
+                    <div class="field"><label>HTTP port</label><input id="wJmxHttpPort" placeholder="8080"></div>
+                    <div class="hint wide">Project root or other folder, process id, or text in the process name. Needs this service on the same machine, with a JDK, under the same OS user as Tomcat.</div>
+                    <div class="fbtn"><button class="secondary" id="wJmxFind"><svg class="i sm"><use href="#i-search"/></svg>Find local JVMs</button></div>
+                  </div>
+                  <div id="wJmxList"></div>
+                </div>
+                <div id="wJmxRemote" class="hidden">
+                  <div class="fgrid">
+                    <div class="field"><label>Host</label><input id="wJmxHost" placeholder="ebx-prod-01"></div>
+                    <div class="field"><label>Port</label><input id="wJmxPort" placeholder="9010"></div>
+                    <div class="field full"><label>Or full JMX URL</label><input id="wJmxUrl" placeholder="service:jmx:rmi:///jndi/rmi://ebx-prod-01:9010/jmxrmi"></div>
+                    <div class="field"><label>JMX user (optional)</label><input id="wJmxUser" placeholder="monitorRole"></div>
+                    <div class="field"><label>JMX password</label><input id="wJmxPwd" type="password" autocomplete="new-password"></div>
+                    <div class="hint full">With "This machine", a port given here is tried first.</div>
+                  </div>
+                </div>
+              </fieldset>
             </div>
-            <div class="row">
-              <div class="field"><label>Read-only EBX user</label><input id="wUser" placeholder="obs-reader"></div>
-              <div class="field"><label>Password</label><input id="wPwd" type="password" autocomplete="new-password"><div class="hint">Plain text, ENC(...) or env:/vault:/file:. Encrypted automatically when passwords are set to Encrypted. Leave empty to keep the current one.</div></div>
-            </div>
-            <div class="row">
-              <div class="field"><label>EBX log folder (optional)</label><input id="wLogDir" placeholder="C:/ebx/home/ebxLog"></div>
-              <div class="field"><label>ebx.properties (optional)</label><input id="wProps" placeholder="C:/ebx/home/ebx.properties"><div class="hint">Lets the module ping the same repository database EBX uses.</div></div>
-            </div>
-            <div class="field"><label class="plain"><input type="checkbox" id="wDbOn" checked> Monitor the repository database (availability, response time, heartbeat)</label>
-              <div class="hint">Untick when the module must not connect to the EBX database, for example when the DBA team does not allow it.</div></div>
-            <div class="row" id="wDbRow"><div class="field"><label>Or database JDBC URL</label><input id="wDbUrl" placeholder="jdbc:postgresql://db-host:5432/ebx"></div>
-              <div class="field"><label>Database user</label><input id="wDbUser"></div>
-              <div class="field"><label>Database password</label><input id="wDbPwd" type="password" autocomplete="new-password"></div></div>
-            <h3><svg class="i sm"><use href="#i-globe"/></svg>Tomcat</h3>
-            <div class="row"><div class="field"><label>Tomcat log folder (optional)</label><input id="wTomcatLogs" placeholder="C:/tomcat/logs"><div class="hint">catalina, localhost and access logs: Tomcat errors, request rate, HTTP 5xx.</div></div></div>
-            <h3><svg class="i sm"><use href="#i-cpu"/></svg>Memory, GC and threads (JMX)</h3>
-            <div class="row" style="align-items:center">
-              <label class="plain auto"><input type="radio" name="wJmx" value="off" checked> Off</label>
-              <label class="plain auto"><input type="radio" name="wJmx" value="local"> This machine (attach, like VisualVM Local)</label>
-              <label class="plain auto"><input type="radio" name="wJmx" value="remote"> JMX port</label>
-            </div>
-            <div id="wJmxLocal" class="hidden">
-              <div class="row"><div class="field"><label>Which Java process</label><input id="wJmxMatch" placeholder="C:/on/ebx/FT  (blank = the first process running EBX)"><div class="hint">Project root or other folder, process id, or text in the process name. Needs this service on the same machine, with a JDK, under the same OS user as Tomcat.</div></div>
-                <div class="field" style="flex:0 1 140px"><label>HTTP port</label><input id="wJmxHttpPort" placeholder="8080"><div class="hint">Optional: Tomcat connector port.</div></div>
-                <div class="auto field"><button class="secondary" id="wJmxFind"><svg class="i sm"><use href="#i-search"/></svg>Find local JVMs</button></div></div>
-              <div id="wJmxList"></div>
-            </div>
-            <div id="wJmxRemote" class="hidden">
-              <div class="row">
-                <div class="field"><label>Host</label><input id="wJmxHost" placeholder="ebx-prod-01"></div>
-                <div class="field"><label>Port</label><input id="wJmxPort" placeholder="9010"><div class="hint">With "This machine", a port given here is tried first.</div></div>
-                <div class="field" style="flex:2 1 300px"><label>Or full JMX URL</label><input id="wJmxUrl" placeholder="service:jmx:rmi:///jndi/rmi://ebx-prod-01:9010/jmxrmi"></div>
-              </div>
-              <div class="row">
-                <div class="field"><label>JMX user (optional)</label><input id="wJmxUser" placeholder="monitorRole"></div>
-                <div class="field"><label>JMX password</label><input id="wJmxPwd" type="password" autocomplete="new-password"></div>
-              </div>
-            </div>
-            <div class="row"><div></div><div class="auto"><button class="secondary" id="wCancel">Cancel</button></div><div class="auto"><button id="wNext1">Next: test</button></div></div>
+            <div class="row nav"><div></div><div class="auto"><button class="secondary" id="wCancel">Cancel</button></div><div class="auto"><button id="wNext1">Next: test</button></div></div>
           </div>
           <div data-pane="2" class="hidden">
             <div id="wTest" class="muted">Testing...</div>

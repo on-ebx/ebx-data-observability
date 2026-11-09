@@ -436,3 +436,27 @@ select.lang { width: auto; padding: 4px 26px 4px 9px; font-size: 13px; font-weig
 .chg .cbar i { position: absolute; top: 0; bottom: 0; }
 .chg .cbar u { position: absolute; left: 50%; top: 0; bottom: 0; border-left: 1px solid var(--muted); }
 .chg b { font-size: 12px; font-variant-numeric: tabular-nums; min-width: 52px; text-align: right; }
+
+/* configuration forms: sections that reflow with the window */
+.fsecs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 14px; align-items: start; }
+.fsec { border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px 6px; margin: 0; min-width: 0; background: var(--panel); }
+.fsec > legend { display: inline-flex; align-items: center; gap: 6px; padding: 0 6px; margin-left: -6px; font-weight: 700; font-size: 14px; color: var(--text); }
+.fsec > legend .i { color: var(--main); }
+.fdesc { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
+.fgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 0 14px; align-items: start; }
+.fgrid > .wide { grid-column: span 2; }
+.fgrid > .full { grid-column: 1 / -1; }
+.fgrid > .hint { margin: -6px 0 12px; }
+.fgrid > .fbtn { align-self: end; margin-bottom: 12px; }
+@media (max-width: 520px) { .fgrid > .wide { grid-column: 1 / -1; } }
+.segmented { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 12px; }
+.segmented label { margin: 0; text-transform: none; letter-spacing: 0; font-weight: 600; font-size: 13px; color: var(--text); }
+.segmented input { position: absolute; opacity: 0; pointer-events: none; }
+.segmented span { display: inline-block; padding: 7px 12px; border: 1px solid var(--input-border); border-radius: 8px; cursor: pointer; background: #fff; }
+.segmented input:checked + span { background: var(--main); border-color: var(--main); color: #fff; }
+.segmented input:focus-visible + span { outline: 2px solid var(--main); outline-offset: 2px; }
+/* every other form row: labels line up at the top even when some fields have hints */
+.row:has(> .field) { align-items: flex-start; }
+.row:has(> .field) > .auto:has(> button) { align-self: flex-end; margin-bottom: 12px; }
+[data-cfgpane] .row:has(> .field):not(:has(> .auto)) { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 0 14px; }
+.field > .row { flex-wrap: nowrap; }

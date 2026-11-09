@@ -134,6 +134,13 @@ class CollectorIT {
         collector.runCycle();
         assertThat(prod().getWorkflow().status()).isEqualTo("UNAVAILABLE");
         assertThat(openKeys()).doesNotContain("workflow-api", "ebx-auth");
+
+        // EBX 6.2 logs a WARN for every call to the missing service: it is asked once, not on every check
+        long asked = ebx.requests().stream().filter(r -> r.contains("/rest/workflow/v1/")).count();
+        collector.runCycle();
+        collector.runCycle();
+        assertThat(ebx.requests().stream().filter(r -> r.contains("/rest/workflow/v1/")).count()).isEqualTo(asked);
+        assertThat(prod().getWorkflow().status()).isEqualTo("UNAVAILABLE");
     }
 
     @Test

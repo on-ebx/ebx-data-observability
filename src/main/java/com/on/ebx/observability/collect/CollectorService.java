@@ -239,6 +239,10 @@ public class CollectorService {
         List<AlertEngine.Candidate> extra = new ArrayList<>();
         Snapshot.Health h = timed(s, "EBX health", () -> probes.health(in));
         s.setHealth(h);
+        if ("UP".equals(h.status()) && prev != null && prev.getHealth() != null && !"UP".equals(prev.getHealth().status())) {
+            // EBX is back: it may have been upgraded, so ask again which REST services it has
+            probes.forgetWorkflowAnswer(in.getId());
+        }
         store.sample(in.getId(), "health_up", null, "UP".equals(h.status()) ? 1 : 0);
         store.sample(in.getId(), "health_latency_ms", null, h.latencyMs());
 

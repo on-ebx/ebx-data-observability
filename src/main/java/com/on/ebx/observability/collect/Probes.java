@@ -154,9 +154,32 @@ public class Probes {
     }
 
     // ---------------------------------------------------------------- workflow
+    /**
+     * EBX before 6.3 has no workflow REST category: each call answers 404 and EBX writes a WARN line
+     * ("Operation handler for [workflow] REST category and [v1] version is not found") in its own log.
+     * Once an instance answers like that, it is not asked again for {@link #WORKFLOW_RECHECK},
+     * or until EBX restarts ({@link #forgetWorkflowAnswer}), so the EBX log stays clean.
+     */
+    static final long WORKFLOW_RECHECK = Duration.ofHours(6).toMillis();
+    private final Map<String, Long> workflowMissing = new ConcurrentHashMap<>();
+
+    /** Called when EBX comes back after being down: it may have been upgraded meanwhile. */
+    public void forgetWorkflowAnswer(String instanceId) {
+        workflowMissing.remove(instanceId);
+    }
+
     public Snapshot.Workflow workflow(ObsConfig.Instance in) {
+        return workflow(in, false);
+    }
+
+    /** @param ask true to call EBX even when it is known to have no workflow service (the "Test" button) */
+    public Snapshot.Workflow workflow(ObsConfig.Instance in, boolean ask) {
         if (in.getUser() == null || in.getUser().isBlank()) {
             return new Snapshot.Workflow("OFF", 0, "No EBX user configured");
+        }
+        Long missingSince = workflowMissing.get(in.getId());
+        if (!ask && missingSince != null && System.currentTimeMillis() - missingSince < WORKFLOW_RECHECK) {
+            return new Snapshot.Workflow("UNAVAILABLE", 0, NO_WORKFLOW_API);
         }
         EbxClient.Result r = ebx.get(in, EbxClient.WORKFLOW_ITEMS, true);
         if (!r.reachable()) {
@@ -167,12 +190,17 @@ public class Probes {
         }
         if (!r.ok()) {
             if (r.status() == 404) {
-                return new Snapshot.Workflow("UNAVAILABLE", r.millis(), "This EBX version has no workflow REST service (HTTP 404)");
+                workflowMissing.put(in.getId(), System.currentTimeMillis());
+                return new Snapshot.Workflow("UNAVAILABLE", r.millis(), NO_WORKFLOW_API);
             }
             return new Snapshot.Workflow("ERROR", r.millis(), "Workflow service returned HTTP " + r.status());
         }
+        workflowMissing.remove(in.getId());
         return new Snapshot.Workflow("OK", r.millis(), null);
     }
+
+    static final String NO_WORKFLOW_API = "This EBX version has no workflow REST service (it arrived in EBX 6.3); "
+            + "checked again every 6 hours and after EBX restarts";
 
     // ---------------------------------------------------------------- business-critical tables
     public Snapshot.TableCheck table(ObsConfig.Instance in, ObsConfig.Check c) {

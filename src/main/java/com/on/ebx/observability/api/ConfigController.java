@@ -464,7 +464,7 @@ public class ConfigController {
         }
         Snapshot.Health h = probes.health(in);
         out.put("health", h);
-        out.put("workflow", "UP".equals(h.status()) ? probes.workflow(in) : null);
+        out.put("workflow", "UP".equals(h.status()) ? probes.workflow(in, true) : null);
         out.put("database", probes.database(in));
         out.put("logs", in.getLogDir() == null ? "not configured" : (logs.enabled(in) ? "folder found" : "folder not found: " + in.getLogDir()));
         String tl = in.getTomcat().getLogDir();

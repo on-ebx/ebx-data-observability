@@ -203,8 +203,10 @@ class CollectorIT {
     void hotStandbyIsActivatedWithTheKeyAndCheckedUntilItOwnsTheRepository() throws Exception {
         try (FakeEbx standby = new FakeEbx()) {
             standby.requireLogin(false);
-            standby.route("/ebx?repositoryInformationRequest", 200, "state=S\nheart_beat_count=0");
-            standby.route("/ebx?activationKeyFromStandbyMode=", 200, "");
+            standby.route("/ebx/?repositoryInformationRequest=state", 200, "S");
+            standby.route("/ebx/?repositoryInformationRequest=heart_beat_count", 200, "0");
+            standby.route("/ebx/?repositoryInformationRequest=info", 200, "standby on host-b, waiting for activation");
+            standby.route("/ebx/?activationKeyFromStandbyMode=", 200, "");
             start(String.join("\n",
                     "obs.instances[0].standby.mode=activate",
                     "obs.instances[0].standby.url=" + standby.baseUrl() + "/ebx",
@@ -216,14 +218,17 @@ class CollectorIT {
             collector.runCycle();
             assertThat(standby.requests()).noneMatch(q -> q.contains("activationKeyFromStandbyMode"));
             collector.runCycle();
-            assertThat(standby.requests()).contains("GET /ebx?activationKeyFromStandbyMode=Standby2026Key");
+            assertThat(standby.requests()).contains("GET /ebx/?activationKeyFromStandbyMode=Standby2026Key");
             assertThat(env.store.searchEvents("Activation request sent", "prod", null, 1, 10, true)).hasSize(1);
+            assertThat(env.store.searchEvents("waiting for activation", "prod", null, 1, 10, true)).hasSize(1);   // the standby's own info
 
-            // the standby takes the repository: the next check sees state O and reports it, once
-            standby.route("/ebx?repositoryInformationRequest", 200, "state=O\nheart_beat_count=3");
+            // the standby takes the repository (state O) and its EBX answers: the platform admins hear it is up, once
+            standby.route("/ebx/?repositoryInformationRequest=state", 200, "O");
+            standby.route("/ebx/?repositoryInformationRequest=heart_beat_count", 200, "3");
             collector.runCycle();
             collector.runCycle();
-            assertThat(env.store.searchEvents("now owns the repository", "prod", null, 1, 10, true)).hasSize(1);
+            assertThat(env.store.searchEvents("Failover done", "prod", null, 1, 10, true)).hasSize(1);
+            assertThat(standby.requests()).contains("GET /ebx/?repositoryInformationRequest=state");
             assertThat(standby.requests().stream().filter(q -> q.contains("activationKeyFromStandbyMode")).count()).isEqualTo(1);
         }
     }

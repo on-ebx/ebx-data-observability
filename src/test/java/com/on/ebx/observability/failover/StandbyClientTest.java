@@ -9,6 +9,9 @@ class StandbyClientTest {
 
     @Test
     void readsTheRepositoryStateInTheUsualFormats() {
+        // ?repositoryInformationRequest=state answers the state alone
+        assertThat(StandbyClient.parse(200, "S\n", null).waiting()).isTrue();
+        assertThat(StandbyClient.parse(200, " o ", null).owner()).isTrue();
         assertThat(StandbyClient.parse(200, "state=S\nheart_beat_count=0\ninfo=x", null).waiting()).isTrue();
         StandbyClient.Info o = StandbyClient.parse(200, "{\"state\":\"O\",\"heart_beat_count\":42}", null);
         assertThat(o.owner()).isTrue();
@@ -43,5 +46,23 @@ class StandbyClientTest {
     void anActivationUrlPastedWholeKeepsOnlyTheAddress() {
         assertThat(FailoverPlan.toAddress("http://standby:8080/ebx?activationKeyFromStandbyMode=abc")).isEqualTo("http://standby:8080");
         assertThat(FailoverPlan.toAddress(" ")).isNull();
+    }
+
+    @Test
+    void infoBecomesOneShortReadableLine() {
+        assert StandbyClient.details(null) == null;
+        assertThat(StandbyClient.details("<html><body>Registered on host-b\r\nsince 10:25</body></html>"))
+                .isEqualTo("Registered on host-b · since 10:25");
+        assertThat(StandbyClient.details("x".repeat(500))).hasSize(403);
+        assertThat(StandbyClient.details("  \n ")).isNull();
+    }
+
+    @Test
+    void theAnswersOfARealStandbyAreRead() {
+        // as EBX 6.2.3 answers on /ebx/?repositoryInformationRequest=...
+        assertThat(StandbyClient.parse(200, "S", null).waiting()).isTrue();
+        assertThat(StandbyClient.details("{id:28, mode:failoverstandby, state:S, stateLabel:Standby, heart beat count:0}"))
+                .isEqualTo("{id:28, mode:failoverstandby, state:S, stateLabel:Standby, heart beat count:0}");
+        assertThat(StandbyClient.parse(302, "", null).describe()).contains("redirected");
     }
 }

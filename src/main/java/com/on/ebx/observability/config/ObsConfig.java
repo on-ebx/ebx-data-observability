@@ -183,7 +183,7 @@ public class ObsConfig {
     /**
      * The standby EBX of one environment: a hot standby that already runs with
      * ebx.repository.ownership.mode=failoverstandby at url. When the environment stays down it is sent
-     * GET url/ebx?activationKeyFromStandbyMode=activation-key. mode: none (default) or activate.
+     * GET url/ebx/?activationKeyFromStandbyMode=activation-key. mode: none (default) or activate.
      */
     public static class Standby {
         public static final List<String> MODES = List.of("none", "activate");
@@ -191,6 +191,11 @@ public class ObsConfig {
         private String url;
         /** ebx.repository.ownership.activationkey of this environment's EBX (a secret) */
         private String activationKey;
+        /** only activate when this environment's repository database answers (default) */
+        private boolean requireDatabaseUp = true;
+
+        public boolean isRequireDatabaseUp() { return requireDatabaseUp; }
+        public void setRequireDatabaseUp(boolean requireDatabaseUp) { this.requireDatabaseUp = requireDatabaseUp; }
 
         public String effectiveMode() {
             String m = mode == null ? "" : mode.trim().toLowerCase(java.util.Locale.ROOT);

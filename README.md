@@ -185,28 +185,38 @@ Database monitoring is on by default. To keep the module away from the repositor
 - `obs.instances[n].database.enabled=false`;
 - or untick **Monitor the repository database** in the wizard.
 
-This stops the database ping and the heartbeat alerts for that environment. In Full it also stops the deeper database checks, and failover then needs `obs.failover.require-database-up=false`.
+This stops the database ping and the heartbeat alerts for that environment. In Full it also stops the deeper database checks, and that environment's standby then needs **Only if the database answers** unticked (`obs.instances[n].standby.require-database-up=false`).
 
 ### Failover to a hot standby EBX
 
-**Configuration → Failover.** The rules apply to all environments: failover on or off, failed checks in a row (5), cooldown (30m), how long to wait for the take-over (5m), and whether the repository database must answer first. Each environment can then have its own hot standby, optional:
+**Configuration → Failover.** The rules for all environments: failover on or off, failed checks in a row (5), cooldown (30m), and how long to wait for the take-over (5m). Below, one collapsible section per environment (with **Expand all** / **Collapse all**), each with its own standby settings, optional:
 
 | Setting | Meaning |
 |---|---|
 | `obs.instances[n].standby.mode` | `activate` for remote activation; `none` (default) for no standby |
 | `obs.instances[n].standby.url` | Address of the standby EBX, which already runs with `ebx.repository.ownership.mode=failoverstandby`. A full activation URL can be pasted: only the address is kept |
 | `obs.instances[n].standby.activation-key` | `ebx.repository.ownership.activationkey` of the main EBX: letters and digits, more than 8. Stored like a password (`ENC(...)`, `env:`, `file:` or `vault:`), never logged or shown |
+| `obs.instances[n].standby.require-database-up` | **Only if the database answers**: activate only when this environment's repository database answers (default `true`) |
 
-When that environment stays down, its standby is sent `GET <url>/ebx?activationKeyFromStandbyMode=<key>`, then read with `GET <url>/ebx?repositoryInformationRequest` until it owns the repository (state `O`). EBX makes the hand-over safe: the activated standby asks the main EBX (if it still runs) to shut down cleanly, and only then uses the repository. The service never starts or stops anything. Every step is an event and a critical alert.
+The standby's state is read with EBX's repository status request, `GET <url>/ebx/?repositoryInformationRequest=state`: `S` = started in standby mode and waiting (ready to be activated), `O` = owns the repository (up), `N` = another EBX still holds the repository, `D` = stopped. `=heart_beat_count` gives its heartbeats, and `=info` its own registration details: they are shown by **Test** and added to the failover alerts and events as they are (EBX may change their format, so they are never interpreted).
 
-Each card has **Test** (reads the standby state and checks the key, changes nothing), **Activate now** for a manual failover (asks first), and the same requests as curl commands to copy:
+When an environment with a standby stays down:
+
+1. Its standby is sent `GET <url>/ebx/?activationKeyFromStandbyMode=<key>`. EBX makes the hand-over safe: the activated standby asks the main EBX (if it still runs) to shut down cleanly, and only then uses the repository.
+2. The service reads the standby's state until it is `O`, then checks that its EBX health check answers.
+3. The platform admins of that environment (its critical alert recipients) get **"Failover done: the standby of … is up"**. If the standby does not take over within the wait time, they get why instead.
+
+The service never starts or stops anything. Every step is also an event.
+
+In each section: **Test** (reads the standby state and checks the key, changes nothing), **Activate now** for a manual failover (asks first), and the same requests as curl commands to copy:
 
 ```
-curl -sS "http://ebx-standby:8080/ebx?repositoryInformationRequest"
-curl -sS "http://ebx-standby:8080/ebx?activationKeyFromStandbyMode=$EBX_ACTIVATION_KEY"
+curl -sS "http://ebx-standby:8080/ebx/?repositoryInformationRequest=state"
+curl -sS "http://ebx-standby:8080/ebx/?repositoryInformationRequest=info"
+curl -sS "http://ebx-standby:8080/ebx/?activationKeyFromStandbyMode=$EBX_ACTIVATION_KEY"
 ```
 
-The older single-environment settings (`obs.failover.instance` with `standby` or `standby-url`, and `activation-key`) keep working; saving the Failover tab once moves them to their environment. Start scripts (`start-command`) are no longer used.
+The older single-environment settings (`obs.failover.instance` with `standby` or `standby-url`, `activation-key` and `require-database-up`) keep working; saving the Failover tab once moves them to their environment.
 
 ### Adding environments
 

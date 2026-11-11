@@ -323,7 +323,6 @@
           <p class="hint" style="margin-top:-8px">When an environment with a standby stays down and its repository database answers, its standby takes over. EBX makes the hand-over safe: the main EBX, if it still runs, shuts down cleanly first.</p>
           <div class="fochecks">
             <div class="field"><label class="plain"><input type="checkbox" id="foOn"> Failover enabled</label></div>
-            <div class="field"><label class="plain"><input type="checkbox" id="foDb" checked> Only if the database answers</label></div>
           </div>
           <div class="fgrid bottom">
             <div class="field"><label>Failed checks</label><input id="foAfter" placeholder="5" inputmode="numeric"></div>
@@ -332,10 +331,15 @@
           </div>
         </div>
         <div class="panel">
-          <h3><svg class="i sm"><use href="#i-server"/></svg>Standby per environment</h3>
+          <div class="sbbar">
+            <h3><svg class="i sm"><use href="#i-server"/></svg>Standby per environment</h3><span class="sbgap"></span>
+            <span class="hint" id="foCount"></span>
+            <button class="secondary small" type="button" id="foExpand">Expand all</button>
+            <button class="secondary small" type="button" id="foCollapse">Collapse all</button>
+          </div>
           <p class="hint" style="margin-top:-4px">Optional. <b>Remote activation</b> wakes a hot standby that already runs with <code>ebx.repository.ownership.mode=failoverstandby</code>, using the main EBX's activation key. Nothing is started or stopped by this service.</p>
           <div id="foLegacy" class="hint pathbad hidden">Older failover settings (obs.failover.instance) are shown on their environment; Save moves them there.</div>
-          <div class="sbgrid" id="foCards"></div>
+          <div class="sblist" id="foCards"></div>
           <div class="row" style="align-items:center"><div class="hint" id="foState"></div><div class="auto admin-only"><button id="saveFailover"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
         </div>
       </div>

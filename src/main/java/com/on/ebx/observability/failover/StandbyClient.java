@@ -10,12 +10,16 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The two HTTP requests EBX offers for failover with hot standby (EBX administration guide,
- * "Repository administration > Failover with hot standby"), the same ones an administrator sends with curl:
+ * The HTTP requests EBX offers for failover with hot standby (EBX administration guide, "Repository administration":
+ * "Failover with hot standby" and "Repository status information and logs"), the same ones an administrator sends with curl:
  * <pre>
- *   curl "http://standby:8080/ebx?repositoryInformationRequest"                 status: state D, O, S or N
- *   curl "http://standby:8080/ebx?activationKeyFromStandbyMode=&lt;activation key&gt;"   take over the repository
+ *   curl "http://standby:8080/ebx/?repositoryInformationRequest=state"             D, O, S or N
+ *   curl "http://standby:8080/ebx/?repositoryInformationRequest=heart_beat_count"  contacts with the repository
+ *   curl "http://standby:8080/ebx/?repositoryInformationRequest=info"              registration details (free text)
+ *   curl "http://standby:8080/ebx/?activationKeyFromStandbyMode=&lt;activation key&gt;"     take over the repository
  * </pre>
+ * States: D stopped, O owns the repository (up), S started in failover standby mode and waiting (ready to be
+ * activated), N tried to take the repository but another EBX holds it.
  * The activation key is ebx.repository.ownership.activationkey of the main EBX. It is never logged or shown:
  * every text that leaves this class has it masked.
  */
@@ -23,7 +27,17 @@ import java.util.regex.Pattern;
 public class StandbyClient {
 
     /** What {@code ?repositoryInformationRequest} says about an EBX. */
-    public record Info(String state, Long heartBeats, int httpStatus, String error, String raw) {
+    /** details = the standby's own words from ?repositoryInformationRequest=info (EBX may change its format: shown, never parsed). */
+    public record Info(String state, Long heartBeats, int httpStatus, String error, String raw, String details) {
+        Info(String state, Long heartBeats, int httpStatus, String error, String raw) {
+            this(state, heartBeats, httpStatus, error, raw, null);
+        }
+
+        /** describe() plus the standby's details, for alerts and events. */
+        public String describeWithDetails() {
+            return describe() + (details == null || details.isBlank() ? "" : ". Standby details: " + details);
+        }
+
         public boolean answered() { return error == null && httpStatus >= 200 && httpStatus < 300; }
         /** S: started in failover standby mode, waiting to be activated */
         public boolean waiting() { return "S".equals(state); }
@@ -33,6 +47,9 @@ public class StandbyClient {
         public String describe() {
             if (error != null) {
                 return "not answering (" + error + ")";
+            }
+            if (httpStatus >= 300 && httpStatus < 400) {
+                return "was redirected (HTTP " + httpStatus + "): check the activation URL, or a proxy or login page in front of EBX";
             }
             if (!answered()) {
                 return "answered HTTP " + httpStatus;
@@ -52,8 +69,9 @@ public class StandbyClient {
 
     public record Activation(boolean accepted, int httpStatus, String message) { }
 
-    static final String INFO_QUERY = "/ebx?repositoryInformationRequest";
-    static final String ACTIVATE_QUERY = "/ebx?activationKeyFromStandbyMode=";
+    // "/ebx/" with the slash: Tomcat answers "/ebx?..." with a 302 redirect to "/ebx/?...", which would hide the answer
+    static final String INFO_QUERY = "/ebx/?repositoryInformationRequest=";
+    static final String ACTIVATE_QUERY = "/ebx/?activationKeyFromStandbyMode=";
     private static final Pattern STATE = Pattern.compile("(?i)\"?state\"?\\s*[:=]\\s*\"?([DOSN])\\b");
     private static final Pattern BEATS = Pattern.compile("(?i)\"?heart_beat_count\"?\\s*[:=]\\s*\"?(\\d+)");
 
@@ -70,22 +88,66 @@ public class StandbyClient {
         if (base == null) {
             return null;
         }
-        return "curl -sS \"" + base + INFO_QUERY + "\"\n"
+        return "curl -sS \"" + base + INFO_QUERY + "state\"\n"
+                + "curl -sS \"" + base + INFO_QUERY + "info\"\n"
                 + "curl -sS \"" + base + ACTIVATE_QUERY + "$EBX_ACTIVATION_KEY\"";
     }
 
+    /** Asks the standby for its repository state, then (when it answers) its heartbeat count. */
     public Info info(FailoverPlan plan) {
         if (plan == null || plan.address() == null) {
             return new Info(null, null, 0, "no standby address", null);
         }
-        EbxClient.Result r = ebx.get(target(plan.address()), INFO_QUERY, false);
-        return parse(r.status(), r.body(), r.error());
+        ObsConfig.Instance t = target(plan.address());
+        EbxClient.Result r = ebx.get(t, INFO_QUERY + "state", false);
+        Info info = parse(r.status(), r.body(), r.error());
+        if (!info.answered()) {
+            return info;
+        }
+        Long beats = info.heartBeats();
+        if (beats == null) {
+            EbxClient.Result hb = ebx.get(t, INFO_QUERY + "heart_beat_count", false);
+            if (hb.ok() && hb.body() != null && hb.body().trim().matches("\\d{1,18}")) {
+                beats = Long.valueOf(hb.body().trim());
+            }
+        }
+        EbxClient.Result in = ebx.get(t, INFO_QUERY + "info", false);
+        String details = in.ok() ? details(in.body()) : null;
+        info = new Info(info.state(), beats, info.httpStatus(), info.error(), info.raw(), details);
+        return info;
     }
 
+    /** The info text as one short readable line: no markup, no line breaks, at most 400 characters. */
+    static String details(String body) {
+        if (body == null) {
+            return null;
+        }
+        String d = body.replaceAll("(?s)<[^>]*>", " ").replaceAll("[\\p{Cntrl}&&[^\\n\\t]]", "")
+                .replaceAll("\\s*\\R\\s*", " · ").replaceAll("[ \\t]+", " ").replaceAll("^[·\\s]+|[·\\s]+$", "");
+        if (d.isEmpty()) {
+            return null;
+        }
+        return d.length() > 400 ? d.substring(0, 400) + "..." : d;
+    }
+
+    /** True when the standby's EBX health check answers (after it took the repository). */
+    public boolean healthy(FailoverPlan plan) {
+        if (plan == null || plan.address() == null) {
+            return false;
+        }
+        return ebx.get(target(plan.address()), EbxClient.HEALTH, false).ok();
+    }
+
+    /** "S" (the value asked for alone), or a longer text with state=S / "state":"S". */
     static Info parse(int status, String body, String error) {
         String b = body == null ? "" : body;
-        Matcher m = STATE.matcher(b);
-        String state = m.find() ? m.group(1).toUpperCase(Locale.ROOT) : null;
+        String state;
+        if (b.trim().matches("(?i)[DOSN]")) {
+            state = b.trim().toUpperCase(Locale.ROOT);
+        } else {
+            Matcher m = STATE.matcher(b);
+            state = m.find() ? m.group(1).toUpperCase(Locale.ROOT) : null;
+        }
         Matcher h = BEATS.matcher(b);
         Long beats = h.find() ? Long.valueOf(h.group(1)) : null;
         String raw = b.length() > 300 ? b.substring(0, 300) + "..." : b;
@@ -112,7 +174,8 @@ public class StandbyClient {
         if (r.error() != null) {
             return new Activation(false, 0, "The standby did not answer the activation request: " + detail);
         }
-        boolean ok = r.status() >= 200 && r.status() < 400;
+        // only 2xx counts: a redirect (to the login page, or to /ebx/) means EBX did not take the request
+        boolean ok = r.status() >= 200 && r.status() < 300;
         return new Activation(ok, r.status(), (ok ? "Activation request sent" : "Activation refused") + " (HTTP " + r.status() + ")"
                 + (detail.isBlank() ? "" : ": " + detail));
     }

@@ -323,9 +323,9 @@ public class ConfigValidator {
                 continue;
             }
             checkStandby(w, p, in.getId(), sb.getUrl(), sb.getActivationKey());
-            if (fo.isEnabled() && fo.isRequireDatabaseUp() && !ObsConfig.databaseMonitored(in)) {
-                w.add(new Warning(Level.ERROR, "obs.failover.require-database-up",
-                        "Failover of " + in.getId() + " needs its database to be monitored, or set require-database-up=false."));
+            if (fo.isEnabled() && sb.isRequireDatabaseUp() && !ObsConfig.databaseMonitored(in)) {
+                w.add(new Warning(Level.ERROR, p + ".require-database-up",
+                        "Failover of " + in.getId() + " waits for its database, which is not monitored: monitor it, or untick 'Only if the database answers'."));
             }
         }
         if (!fo.isEnabled()) {

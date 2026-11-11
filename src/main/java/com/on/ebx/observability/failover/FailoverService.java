@@ -25,7 +25,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p>The standby EBX already runs with ebx.repository.ownership.mode=failoverstandby and waits (state S). When an
  * environment that has one stays down for a number of checks (default 5) and its repository database still
  * answers, the standby is sent the activation request, the same as
- * {@code curl "http://standby/ebx?activationKeyFromStandbyMode=KEY"}, then read with
+ * {@code curl "http://standby/ebx/?activationKeyFromStandbyMode=KEY"}, then read with
  * {@code ?repositoryInformationRequest} until it owns the repository (state O).
  *
  * <p>EBX makes the hand-over safe: the activated standby asks the main EBX (if it still runs) to shut down cleanly
@@ -137,7 +137,7 @@ public class FailoverService {
             t.state = "the standby already owns the repository";
             return;
         }
-        if (f.isRequireDatabaseUp() && !"UP".equals(s.getDatabase().status())) {
+        if (plan.requireDatabaseUp() && !"UP".equals(s.getDatabase().status())) {
             t.state = "not acting: the repository database is " + s.getDatabase().status();
             return;
         }
@@ -149,29 +149,46 @@ public class FailoverService {
         sendActivation(cfg, plan, t, s.getLabel() + " has been down for " + t.consecutiveFailures + " checks (" + s.getHealth().error() + ")");
     }
 
-    /** After the activation request: wait for the standby to own the repository (state O). */
+    /**
+     * After the activation request: read ?repositoryInformationRequest=state until the standby owns the repository
+     * (O), then its EBX health check until it answers. Then the platform admins of the environment are told it is up.
+     */
     private void progress(ObsConfig cfg, FailoverPlan plan, Tracker t) {
         ObsConfig.Failover f = cfg.getFailover();
         StandbyClient.Info info = standby.info(plan);
         long waited = System.currentTimeMillis() - t.phaseSince;
         boolean late = waited > f.getActivationTimeout().toMillis();
         String minutes = f.getActivationTimeout().toMinutes() + " min";
-        if (info.owner()) {
-            finished(cfg, plan, t, "Failover done: the standby of " + name(cfg, plan) + " now owns the repository",
-                    "The standby took over the repository" + (info.heartBeats() == null ? "" : " (heartbeats: " + info.heartBeats() + ")")
-                            + ". Users can work on the standby; bring the main EBX back as a standby before switching again.");
+        if (info.owner() && standby.healthy(plan)) {
+            finished(cfg, plan, t, "Failover done: the standby of " + name(cfg, plan) + " is up",
+                    "The standby at " + plan.address() + " owns the repository (state O"
+                            + (info.heartBeats() == null ? "" : ", " + info.heartBeats() + " heartbeats") + ") and its EBX answers. "
+                            + "Users can work on it now. Bring the main EBX back as a standby before switching again."
+                            + (info.details() == null ? "" : "\nStandby details: " + info.details()));
+        } else if (info.owner() && late) {
+            t.phase = Phase.IDLE;
+            t.state = "the standby owns the repository, but its EBX health check does not answer";
+            event(plan, "ERROR", t.state);
+            announce(cfg, plan, "Failover: the standby of " + name(cfg, plan) + " owns the repository but EBX does not answer",
+                    "The standby at " + plan.address() + " took the repository (state O) but its health check did not answer within "
+                            + minutes + ". Check the standby Tomcat and its EBX logs."
+                            + (info.details() == null ? "" : "\nStandby details: " + info.details()));
+        } else if (info.owner()) {
+            t.state = "the standby owns the repository; waiting for its EBX to answer (" + waited / 1000 + " s)";
         } else if ("N".equals(info.state()) && late) {
             t.phase = Phase.IDLE;
             t.state = "the standby could not take the repository: another EBX still holds it";
             event(plan, "ERROR", t.state);
             announce(cfg, plan, "Failover stopped: the main EBX of " + name(cfg, plan) + " did not hand over the repository",
                     "The standby was activated but another EBX still holds the repository. Check whether the main EBX is still running "
-                            + "(it hands over only after a clean shutdown), and the 'Repository connection log' in EBX Administration.");
+                            + "(it hands over only after a clean shutdown), and the 'Repository connection log' in EBX Administration."
+                            + (info.details() == null ? "" : "\nStandby details: " + info.details()));
         } else if (late) {
             t.phase = Phase.IDLE;
             t.state = "the standby did not take over within " + minutes + ": " + info.describe();
-            event(plan, "ERROR", t.state);
-            announce(cfg, plan, "Failover: the standby of " + name(cfg, plan) + " did not take over", t.state + ".");
+            event(plan, "ERROR", "the standby did not take over within " + minutes + ": " + info.describeWithDetails());
+            announce(cfg, plan, "Failover: the standby of " + name(cfg, plan) + " did not take over", info.describeWithDetails().equals(info.describe())
+                    ? t.state + "." : "The standby did not take over within " + minutes + ": " + info.describeWithDetails());
         } else {
             t.state = "activation sent " + waited / 1000 + " s ago; standby " + info.describe();
         }
@@ -191,6 +208,8 @@ public class FailoverService {
         out.put("answered", info.answered());
         out.put("state", info.state());
         out.put("standby", info.describe());
+        out.put("heartBeats", info.heartBeats());
+        out.put("details", info.details());
         String keyText;
         boolean keyOk = false;
         try {
@@ -225,28 +244,31 @@ public class FailoverService {
 
     // ---------------------------------------------------------------- steps
     private StandbyClient.Activation sendActivation(ObsConfig cfg, FailoverPlan plan, Tracker t, String why) {
+        StandbyClient.Info before = standby.info(plan);   // state, heartbeats and details just before the hand-over
+        String beforeText = "\nStandby before activation: " + before.describeWithDetails()
+                + (before.heartBeats() == null ? "" : " (" + before.heartBeats() + " heartbeats)");
         StandbyClient.Activation a = standby.activate(plan);
         if (a.accepted()) {
             enter(t, Phase.ACTIVATING);
             t.state = a.message() + "; waiting for the standby to own the repository";
             LOG.warn("FAILOVER {}: activation request sent to {} ({})", plan.mainId(), plan.address(), why);
-            event(plan, "WARN", "Activation request sent to the standby (" + why + "): " + a.message());
+            event(plan, "WARN", "Activation request sent to the standby (" + why + "): " + a.message() + beforeText.replace('\n', ' '));
             announce(cfg, plan, "Failover: the standby of " + name(cfg, plan) + " is being activated",
                     "Reason: " + why + ". The standby was sent the activation request; the main EBX, if it still runs, is asked by EBX "
-                            + "to shut down cleanly and hand over the repository. A second message follows when the standby owns it.");
+                            + "to shut down cleanly and hand over the repository. A second message follows when the standby is up." + beforeText);
         } else {
             t.phase = Phase.IDLE;
             t.state = "activation failed: " + a.message();
             LOG.error("FAILOVER {}: activation failed: {}", plan.mainId(), a.message());
             event(plan, "ERROR", "Standby activation failed: " + a.message());
-            announce(cfg, plan, "Failover could not activate the standby of " + name(cfg, plan), "Reason for failing over: " + why + ". " + a.message());
+            announce(cfg, plan, "Failover could not activate the standby of " + name(cfg, plan), "Reason for failing over: " + why + ". " + a.message() + beforeText);
         }
         return a;
     }
 
     private void finished(ObsConfig cfg, FailoverPlan plan, Tracker t, String title, String detail) {
         t.phase = Phase.IDLE;
-        t.state = "the standby owns the repository";
+        t.state = "the standby is up and owns the repository";
         LOG.warn("FAILOVER {}: {}", plan.mainId(), title);
         event(plan, "WARN", title);
         announce(cfg, plan, title, detail);

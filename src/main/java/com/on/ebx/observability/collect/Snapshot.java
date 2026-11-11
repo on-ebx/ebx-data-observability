@@ -114,6 +114,10 @@ public class Snapshot {
     public void setEdition(String edition) { this.edition = edition; }
     public String getId() { return id; }
     public void setId(String id) { this.id = id; }
+    /** Name shown on screens: the environment's label, or its id. */
+    private String label;
+    public String getLabel() { return label != null ? label : id; }
+    public void setLabel(String label) { this.label = label; }
     public String getEnvironment() { return environment; }
     public void setEnvironment(String environment) { this.environment = environment; }
     public String getBaseUrl() { return baseUrl; }

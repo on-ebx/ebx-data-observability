@@ -34,7 +34,7 @@ class PropertiesFileEditorTest {
     void newKeysLandNextToTheirGroupOrReplaceTheirCommentedExample() {
         List<String> lines = List.of(
                 "# web server",
-                "obs.server.port=8090",
+                "obs.server.port=48090",
                 "# HTTPS port",
                 "#obs.server.https.port=8443",
                 "",

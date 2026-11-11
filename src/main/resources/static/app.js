@@ -12,6 +12,11 @@
     if (v === null || v === undefined) return '';
     return String(v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
   }
+  // environment names: the label people chose (spaces and dots allowed); the id stays the internal key
+  var NAMES = {};
+  function learnNames(list) { (list || []).forEach(function (x) { if (x && x.id) NAMES[x.id] = x.label || x.id; }); }
+  function nm(id) { return NAMES[id] || id; }
+  function envOpt(i) { return '<option value="' + esc(i.id) + '" translate="no">' + esc(i.label || i.id) + '</option>'; }
   function ic(name, cls) { return '<svg class="i ' + (cls || '') + '"><use href="#i-' + name + '"/></svg>'; }
   function grip() { return '<span class="grip" role="button" tabindex="0" title="Drag to move (or focus and use the arrow keys)" aria-label="Move">' + ic('grip', 'sm') + '</span>'; }
   function chip(v, cls) { return '<span class="chip ' + esc(cls || v) + '">' + esc(v) + '</span>'; }
@@ -229,11 +234,13 @@
       $('cycle').textContent = f.lastCycle ? 'Checked ' + ago(f.lastCycle) : '';
       renderWarnings(f.warnings || []);
       if (state.tab === 'overview' && !drag) {
+        learnNames(f.instances);
         renderKpis(f);
         renderGlance(f);
         renderEnvs(f.instances || []);
         if (state.selected) renderDetail(state.selected, false);
       }
+      learnNames(f.instances);
       fillInstanceSelects(f.instances || []);
       schedule((f.interval || 5) * 1000);
     }).catch(function (e) { $('liveText').textContent = 'Report unavailable: ' + e.message; $('live').classList.add('stale'); schedule(10000); });
@@ -349,13 +356,13 @@
     var top = Object.keys(per).sort(function (a, b) { return (per[b][0] * 100 + per[b][1]) - (per[a][0] * 100 + per[a][1]); }).slice(0, 4);
     card('g-alerts', 'siren', 'Open alerts', '<div class="dwrap">' + donut(crit + warn ? al : [['None', 1, COL.OK]], String(crit + warn), crit + warn ? 'open' : 'all clear') +
       '<div>' + legend(al) + (top.length ? '<div class="perenv">' + top.map(function (k) {
-        return '<div class="pe"><span>' + esc(k) + '</span>' + stackbar([['Critical', per[k][0], COL.CRITICAL], ['Warning', per[k][1], COL.WARNING]]) + '<b>' + (per[k][0] + per[k][1]) + '</b></div>';
+        return '<div class="pe"><span translate="no">' + esc(nm(k)) + '</span>' + stackbar([['Critical', per[k][0], COL.CRITICAL], ['Warning', per[k][1], COL.WARNING]]) + '<b>' + (per[k][0] + per[k][1]) + '</b></div>';
       }).join('') + '</div>' : '') + '</div></div>');
     // 3. response times
     var lat = inst.map(function (s) {
       var h = s.health || {}, d = s.database || {};
       var up = h.status === 'UP';
-      return { label: s.id, value: up ? h.latencyMs : null, sub: d.status === 'UP' ? d.latencyMs : null,
+      return { label: nm(s.id), value: up ? h.latencyMs : null, sub: d.status === 'UP' ? d.latencyMs : null,
         color: !up ? COL.CRITICAL : h.latencyMs > 2000 ? COL.WARNING : 'var(--main)',
         text: up ? num(h.latencyMs) + ' ms' : '<b class="tcrit">' + esc(h.status || 'DOWN') + '</b>' };
     });
@@ -363,7 +370,7 @@
     // 4. memory after GC
     var memRows = inst.filter(function (s) { return s.jvm && s.jvm.status === 'OK'; }).map(function (s) {
       var j = s.jvm, v = j.oldGenAfterGcPercent !== null && j.oldGenAfterGcPercent !== undefined ? j.oldGenAfterGcPercent : j.heapPercent;
-      return { label: s.id, value: v, color: level(v) === 'crit' ? COL.CRITICAL : level(v) === 'warn' ? COL.WARNING : 'var(--ok)', text: '<span title="of ' + gb(j.heapMaxMb) + '">' + pct(v) + '</span>' };
+      return { label: nm(s.id), value: v, color: level(v) === 'crit' ? COL.CRITICAL : level(v) === 'warn' ? COL.WARNING : 'var(--ok)', text: '<span title="of ' + gb(j.heapMaxMb) + '">' + pct(v) + '</span>' };
     });
     card('g-memory', 'mem', 'Memory after GC', memRows.length ? hbars(memRows, 100, [[85, 'Warning at 85 %'], [95, 'Critical at 95 %']]) : '<div class="muted">JMX not configured</div>');
     // 5. business data (Full)
@@ -403,7 +410,7 @@
         rows.push(['shield', 'Data', (bad ? chip(bad + ' to check', 'WARNING') : chip('OK')) + ' <span class="muted">' + s.checks.length + ' data sets</span>' + why(s, 'data')]);
       }
       return '<div class="env ' + esc(s.overall) + (state.selected === s.id ? ' selected' : '') + '" data-id="' + esc(s.id) + '" data-key="' + esc(s.id) + '">' +
-        '<div class="head"><a class="name" href="' + esc(s.ebxUrl || s.baseUrl) + '" target="_blank" rel="noopener" title="Open EBX in a new tab">' + esc(s.id) + ic('ext', 'sm') + '</a>' + chip(s.environment, 'envtag') + '<span style="flex:1"></span>' + chip(s.overall) + grip() + '</div>' +
+        '<div class="head"><a class="name" href="' + esc(s.ebxUrl || s.baseUrl) + '" target="_blank" rel="noopener" title="Open EBX in a new tab"><span translate="no">' + esc(nm(s.id)) + '</span>' + ic('ext', 'sm') + '</a>' + chip(s.environment, 'envtag') + '<span style="flex:1"></span>' + chip(s.overall) + grip() + '</div>' +
         '<div class="url">' + esc(s.baseUrl) + '</div>' +
         '<div class="lines">' + rows.map(function (r) { return '<span class="ic">' + ic(r[0], 'sm') + '</span><span class="k">' + r[1] + '</span><span>' + r[2] + '</span>'; }).join('') + '</div>' +
         '<div class="hint" style="margin-top:8px">' + esc(s.openCritical || 0) + ' critical · ' + esc(s.openWarning || 0) + ' warning · checked ' + ago(s.collectedAt) + '</div></div>';
@@ -447,7 +454,7 @@
     var ramUsedPct = p.machineRamMb && p.machineFreeRamMb !== null && p.machineFreeRamMb !== undefined ? 100 * (p.machineRamMb - p.machineFreeRamMb) / p.machineRamMb : null;
     var adv = s.advice || [];
     var html = '<div class="panel"><div class="row" style="align-items:center"><div><h2 style="margin:0">' + ic('monitor') +
-      '<a href="' + esc(s.ebxUrl) + '" target="_blank" rel="noopener" style="color:inherit">' + esc(s.id) + '</a> ' + chip(s.environment, 'envtag') + ' ' + chip(s.overall) + '</h2>' +
+      '<a href="' + esc(s.ebxUrl) + '" target="_blank" rel="noopener" style="color:inherit" translate="no">' + esc(nm(s.id)) + '</a> ' + chip(s.environment, 'envtag') + ' ' + chip(s.overall) + '</h2>' +
       '<div class="hint">Checked ' + ago(s.collectedAt) + ' · took ' + esc(s.cycleMs) + ' ms' + (s.dataCollectedAt ? ' · data checked ' + ago(s.dataCollectedAt) : '') + '</div></div>' +
       '<div class="auto"><button class="secondary" id="aiOne">' + ic('spark', 'sm') + 'AI summary</button></div><div class="auto"><button class="secondary" id="closeDetail">Close</button></div></div>' +
       '<div id="aiOneOut" class="ai hidden" style="margin-top:12px"></div></div>';
@@ -612,7 +619,7 @@
   function fillInstanceSelects(list) {
     ['alertInstance', 'evInstance'].forEach(function (sid) {
       var sel = $(sid), cur = sel.value;
-      sel.innerHTML = '<option value="">All</option>' + list.map(function (s) { return '<option>' + esc(s.id) + '</option>'; }).join('');
+      sel.innerHTML = '<option value="">All</option>' + list.map(envOpt).join('');
       sel.value = cur;
     });
   }
@@ -622,7 +629,7 @@
     var q = 'api/v1/alerts?status=' + $('alertStatus').value + ($('alertInstance').value ? '&instance=' + encodeURIComponent($('alertInstance').value) : '');
     api('GET', q).then(function (rows) {
       $('alertRows').innerHTML = rows.length ? rows.map(function (a) {
-        return '<tr><td>' + chip(a.severity) + (a.status !== 'OPEN' ? ' ' + chip(a.status) : '') + '</td><td>' + esc(a.instance) + '</td>' +
+        return '<tr><td>' + chip(a.severity) + (a.status !== 'OPEN' ? ' ' + chip(a.status) : '') + '</td><td translate="no">' + esc(nm(a.instance)) + '</td>' +
           '<td><b>' + esc(a.title) + '</b><div class="muted">' + esc(a.detail) + '</div><div class="hint">' + esc(a.ruleKey) + ' · ' + esc(a.id) + (a.suppressedBy ? ' · known issue ' + esc(a.suppressedBy) : '') + '</div>' +
           '<div class="ai hidden" id="ex-' + esc(a.id) + '" style="margin-top:8px"></div></td>' +
           '<td>' + time(a.firstSeen) + '</td><td>' + ago(a.lastSeen) + '</td><td>' + esc(a.occurrences) + '</td>' +
@@ -647,7 +654,7 @@
     var p = new URLSearchParams({ q: $('evQ').value, instance: $('evInstance').value, level: $('evLevel').value, hours: $('evHours').value, includeIgnored: $('evIgnored').checked, limit: 300 });
     api('GET', 'api/v1/events?' + p.toString()).then(function (rows) {
       $('evRows').innerHTML = rows.length ? rows.map(function (e) {
-        return '<tr><td style="white-space:nowrap">' + time(e.ts) + '</td><td>' + esc(e.instance) + '</td><td>' + chip(e.level) + (e.ignoredBy ? '<div class="hint">known ' + esc(e.ignoredBy) + '</div>' : '') + '</td>' +
+        return '<tr><td style="white-space:nowrap">' + time(e.ts) + '</td><td translate="no">' + esc(nm(e.instance)) + '</td><td>' + chip(e.level) + (e.ignoredBy ? '<div class="hint">known ' + esc(e.ignoredBy) + '</div>' : '') + '</td>' +
           '<td>' + esc(e.source) + '<div class="hint">' + esc(e.category) + '</div></td><td class="msg">' + esc(e.message) + '</td>' +
           '<td>' + (state.me.admin && !e.ignoredBy ? '<button class="secondary small" data-known="' + esc(e.id) + '">Known issue</button>' : '') + '</td></tr>';
       }).join('') : '<tr><td colspan="6" class="empty">No events in this window</td></tr>';
@@ -731,13 +738,14 @@
   function loadConfig() {
     api('GET', 'api/v1/config').then(function (c) {
       state.cfg = c;
+      learnNames(c.instances);
       $('cfgFile').textContent = 'File: ' + c.file + ' · store: ' + c.store;
       // environments
       $('cfgEnvs').innerHTML = c.instances.length ? c.instances.map(function (i) {
         var paths = (i.paths || []).map(function (p) {
           return '<div class="' + (p.reachable ? 'pathok' : 'pathbad') + '" title="' + esc(p.path) + '">' + ic(p.reachable ? 'check' : 'warn', 'sm') + esc(p.what) + (p.reachable ? '' : ': not reachable') + '</div>';
         }).join('');
-        return '<tr><td><b>' + esc(i.id) + '</b>' + (i.enabled ? '' : ' ' + chip('disabled')) + '</td><td>' + chip(i.environment, 'envtag') + '</td><td><a href="' + esc(i.baseUrl) + '/ebx/" target="_blank" rel="noopener">' + esc(i.baseUrl) + '</a></td>' +
+        return '<tr><td><b translate="no">' + esc(i.label || i.id) + '</b>' + (i.label && i.label !== i.id ? '<div class="hint" translate="no">id ' + esc(i.id) + '</div>' : '') + (i.enabled ? '' : ' ' + chip('disabled')) + '</td><td>' + chip(i.environment, 'envtag') + '</td><td><a href="' + esc(i.baseUrl) + '/ebx/" target="_blank" rel="noopener">' + esc(i.baseUrl) + '</a></td>' +
           '<td>' + esc(i.user || '-') + '<div class="hint">' + esc(i.password) + '</div></td><td>' + (paths || '<span class="muted">none</span>') + '</td>' +
           '<td>' + (i.databaseMonitored ? esc(i.databaseSource) + '<div class="hint">' + esc(i.databaseUrl || i.ebxProperties || '') + '</div>' : chip('not monitored')) + '</td>' +
           '<td>' + (i.jmxEnabled ? 'JMX ' + (i.jmxLocal ? 'local' + (i.jmxLocalMatch ? ' (' + esc(i.jmxLocalMatch) + (i.jmxLocalHttpPort ? ', http ' + esc(i.jmxLocalHttpPort) : '') + ')' : '') : esc(i.jmxUrl || ((i.jmxHost || 'localhost') + ':' + (i.jmxPort || '')))) : '<span class="muted">JMX off</span>') + '</td>' +
@@ -775,14 +783,13 @@
       var fs = c.full || {};
       $('cfgFull').innerHTML = '<div class="facts">' + [['db', 'Deeper database checks', fs.deepDatabaseChecks], ['box', 'Archive to a database', fs.archive],
         ['bell', 'On-call (critical alerts)', fs.oncall], ['plug', 'Companion tools', fs.integrations]].map(function (r) { return fact(r[0], r[1], r[2]); }).join('') + '</div><div class="hint">Settings under obs.full.* in the properties file.</div>';
-      // failover
+      // failover: policy, then one standby card per environment
       var fo = c.failover || {};
-      var opts = '<option value="">-</option>' + c.instances.map(function (i) { return '<option>' + esc(i.id) + '</option>'; }).join('');
-      $('foMain').innerHTML = opts; $('foStandby').innerHTML = opts;
-      $('foOn').checked = !!fo.enabled; $('foMain').value = fo.instance || ''; $('foStandby').value = fo.standby || ''; $('foAfter').value = fo.afterFailures || 5;
-      $('foCool').value = fo.cooldown || ''; $('foDb').checked = fo.requireDatabaseUp !== false; $('foCmd').value = fo.startCommand || ''; $('foDir').value = fo.workingDir || '';
-      $('foDirMsg').innerHTML = fo.workingDir ? (fo.workingDirReachable ? '<span class="pathok">' + ic('check', 'sm') + 'folder found</span>' : '<span class="pathbad">' + ic('warn', 'sm') + 'folder not reachable</span>') : '';
-      $('foState').textContent = 'State: ' + (fo.state || 'off');
+      $('foOn').checked = !!fo.enabled; $('foAfter').value = fo.afterFailures || 5; $('foCool').value = fo.cooldown || '';
+      $('foWait').value = fo.activationTimeout || ''; $('foDb').checked = fo.requireDatabaseUp !== false;
+      $('foLegacy').classList.toggle('hidden', !fo.legacy);
+      renderStandbys(c.instances);
+      $('foState').textContent = fo.enabled ? '' : 'Failover is off: nothing is started or activated.';
       // AI
       var ai = c.ai;
       $('aiProv').value = ai.provider || 'none'; $('aiModel').value = ai.model || ''; $('aiEndpoint').value = ai.endpoint || '';
@@ -800,7 +807,7 @@
   function envOptions(insts, cur) {
     cur = (cur || '*').trim();
     var all = (window.OBSF && OBSF.t('env.all')) || 'All environments';
-    var list = [['*', all, 'env.all']].concat(insts.map(function (i) { return [i.id, i.id + (i.environment ? ' (' + i.environment + ')' : '')]; }));
+    var list = [['*', all, 'env.all']].concat(insts.map(function (i) { return [i.id, (i.label || i.id) + (i.environment ? ' (' + i.environment + ')' : '')]; }));
     if (!list.some(function (o) { return o[0] === cur; })) list.push([cur, cur]);
     return list.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[2] ? ' data-msg="' + o[2] + '"' : '') + (o[0] === cur ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('');
   }
@@ -899,27 +906,90 @@
   }
 
   // data-health checks: inline edit
+  // ---- business-critical data: edits are kept per row until saved, so nothing typed is lost when the list refreshes
+  var CHECK_FIELDS = ['instances', 'freshness', 'volumeDeviation', 'minRows', 'maxRows'];
+  var drafts = {};   // check key -> { field: typed value }
+  function checkKey(k) { return [k.dataspace, k.dataset, k.table].join('|'); }
+  function checkValue(k, f) {
+    var v = f === 'instances' ? (k.instances || '*') : k[f];
+    return v === null || v === undefined ? '' : String(v).trim();
+  }
+  function shown(k, f) { var d = drafts[checkKey(k)]; return d && d[f] !== undefined ? d[f] : checkValue(k, f); }
+  function dirtyChecks() {
+    var c = state.cfg || { checks: [] };
+    return (c.checks || []).filter(function (k) { return drafts[checkKey(k)]; });
+  }
+  function checkBody(k) {
+    var g = function (f) { return shown(k, f); };
+    return { dataspace: k.dataspace, dataset: k.dataset, table: k.table, instances: g('instances') || '*', freshness: g('freshness') || null,
+      volumeDeviation: g('volumeDeviation') !== '' ? Number(g('volumeDeviation')) : null, minRows: g('minRows') !== '' ? Number(g('minRows')) : null,
+      maxRows: g('maxRows') !== '' ? Number(g('maxRows')) : null, dateField: k.dateField };
+  }
+  function checkBar() {
+    var n = dirtyChecks().length;
+    $('chkBar').classList.toggle('hidden', !n);
+    $('chkBarText').textContent = n === 1 ? '1 row has unsaved changes' : n + ' rows have unsaved changes';
+    document.querySelectorAll('#cfgChecks tr[data-key]').forEach(function (tr) { tr.classList.toggle('dirty', !!drafts[tr.dataset.key]); });
+  }
+  function noteCheckEdit(ev) {
+    var el = ev.target, tr = el.closest && el.closest('tr[data-key]');
+    if (!tr || !el.dataset || CHECK_FIELDS.indexOf(el.dataset.f) < 0) return;
+    var k = (state.cfg.checks || []).filter(function (x) { return checkKey(x) === tr.dataset.key; })[0];
+    if (!k) return;
+    var d = drafts[tr.dataset.key] || {};
+    d[el.dataset.f] = el.value.trim();
+    CHECK_FIELDS.forEach(function (f) { if (d[f] !== undefined && d[f] === checkValue(k, f)) delete d[f]; });
+    if (Object.keys(d).length) drafts[tr.dataset.key] = d; else delete drafts[tr.dataset.key];
+    checkBar();
+  }
+  $('cfgChecks').addEventListener('input', noteCheckEdit);
+  $('cfgChecks').addEventListener('change', noteCheckEdit);
+  function saveChecks(list) {
+    // one after the other: each save rewrites the settings file
+    var done = 0, failed = null;
+    return list.reduce(function (p, k) {
+      return p.then(function () {
+        if (failed) return;
+        return api('POST', 'api/v1/config/checks?index=' + k.index, checkBody(k))
+          .then(function () { delete drafts[checkKey(k)]; done++; })
+          .catch(function (e) { failed = (k.table || '').replace('/root/', '') + ': ' + e.message; });
+      });
+    }, Promise.resolve()).then(function () {
+      if (failed) toast((done ? done + ' saved. ' : '') + failed + ' (your other changes are kept)', true);
+      else toast(done === 1 ? 'Saved' : done + ' rows saved');
+      loadConfig();
+    });
+  }
+  $('chkSaveAll').onclick = function () { var l = dirtyChecks(); if (l.length) saveChecks(l); };
+  $('chkUndo').onclick = function () { drafts = {}; renderChecks(state.cfg); };
+  window.addEventListener('beforeunload', function (e) { if (dirtyChecks().length) { e.preventDefault(); e.returnValue = ''; } });
+
   function renderChecks(c) {
+    // forget drafts of rows that are gone (removed here or in the settings file)
+    var keys = {}; (c.checks || []).forEach(function (k) { keys[checkKey(k)] = 1; });
+    Object.keys(drafts).forEach(function (key) { if (!keys[key]) delete drafts[key]; });
     $('cfgChecks').innerHTML = c.checks.length ? c.checks.map(function (k) {
       var ro = !state.me.admin ? ' disabled' : '';
-      return '<tr data-idx="' + k.index + '"><td><b>' + esc((k.table || '').replace('/root/', '')) + '</b><div class="hint">' + esc(k.dataspace) + ' / ' + esc(k.dataset) + ' · ' + esc(k.table) + '</div></td>' +
-        '<td><select data-f="instances"' + ro + '>' + envOptions(c.instances, k.instances) + '</select></td><td><input data-f="freshness" value="' + esc(k.freshness || '') + '" placeholder="off"' + ro + '></td>' +
-        '<td><input data-f="volumeDeviation" value="' + esc(k.volumeDeviation === null || k.volumeDeviation === undefined ? '' : k.volumeDeviation) + '" placeholder="off"' + ro + '></td>' +
-        '<td><input data-f="minRows" value="' + esc(k.minRows || '') + '"' + ro + '></td><td><input data-f="maxRows" value="' + esc(k.maxRows || '') + '"' + ro + '></td>' +
-        '<td style="white-space:nowrap">' + (state.me.admin ? '<button class="small" data-savecheck="' + k.index + '">' + ic('check', 'sm') + '</button> <button class="danger small" data-delcheck="' + k.index + '">' + ic('trash', 'sm') + '</button>' : '') + '</td></tr>';
+      var v = function (f) { return esc(shown(k, f)); };
+      return '<tr data-idx="' + k.index + '" data-key="' + esc(checkKey(k)) + '"><td><b>' + esc((k.table || '').replace('/root/', '')) + '</b><div class="hint">' + esc(k.dataspace) + ' / ' + esc(k.dataset) + ' · ' + esc(k.table) + '</div></td>' +
+        '<td><select data-f="instances"' + ro + '>' + envOptions(c.instances, shown(k, 'instances')) + '</select></td><td><input data-f="freshness" value="' + v('freshness') + '" placeholder="off"' + ro + '></td>' +
+        '<td><input data-f="volumeDeviation" value="' + v('volumeDeviation') + '" placeholder="off"' + ro + '></td>' +
+        '<td><input data-f="minRows" value="' + v('minRows') + '"' + ro + '></td><td><input data-f="maxRows" value="' + v('maxRows') + '"' + ro + '></td>' +
+        '<td style="white-space:nowrap">' + (state.me.admin ? '<button class="small" data-savecheck="' + k.index + '" title="Save this row">' + ic('check', 'sm') + '</button> <button class="danger small" data-delcheck="' + k.index + '" title="Remove">' + ic('trash', 'sm') + '</button>' : '') + '</td></tr>';
     }).join('') : '<tr><td colspan="7" class="empty">No data chosen yet. Use "Choose data from EBX" below.</td></tr>';
     if (window.OBSF) OBSF.enhance($('cfgChecks'));
+    checkBar();
     document.querySelectorAll('[data-savecheck]').forEach(function (b) {
       b.onclick = function () {
-        var tr = b.closest('tr'), k = c.checks.filter(function (x) { return String(x.index) === b.dataset.savecheck; })[0];
-        var g = function (f) { return tr.querySelector('[data-f="' + f + '"]').value.trim(); };
-        api('POST', 'api/v1/config/checks?index=' + k.index, { dataspace: k.dataspace, dataset: k.dataset, table: k.table, instances: g('instances') || '*', freshness: g('freshness') || null,
-          volumeDeviation: g('volumeDeviation') ? Number(g('volumeDeviation')) : null, minRows: g('minRows') ? Number(g('minRows')) : null, maxRows: g('maxRows') ? Number(g('maxRows')) : null, dateField: k.dateField })
-          .then(function () { toast('Saved'); loadConfig(); }).catch(function (e) { toast(e.message, true); });
+        var k = c.checks.filter(function (x) { return String(x.index) === b.dataset.savecheck; })[0];
+        saveChecks([k]);   // the other rows keep what was typed in them
       };
     });
     document.querySelectorAll('[data-delcheck]').forEach(function (b) {
-      b.onclick = function () { api('DELETE', 'api/v1/config/checks/' + b.dataset.delcheck).then(function () { toast('Removed'); loadConfig(); }).catch(function (e) { toast(e.message, true); }); };
+      b.onclick = function () {
+        var k = c.checks.filter(function (x) { return String(x.index) === b.dataset.delcheck; })[0];
+        api('DELETE', 'api/v1/config/checks/' + b.dataset.delcheck).then(function () { if (k) delete drafts[checkKey(k)]; toast('Removed'); loadConfig(); }).catch(function (e) { toast(e.message, true); });
+      };
     });
   }
 
@@ -927,7 +997,7 @@
   function pickerInit() {
     var envs = state.cfg.instances.filter(function (i) { return i.enabled; });
     var sel = $('pkEnv'), cur = sel.value;
-    sel.innerHTML = envs.map(function (i) { return '<option>' + esc(i.id) + '</option>'; }).join('');
+    sel.innerHTML = envs.map(envOpt).join('');
     if (cur) sel.value = cur;
     if (state.pick.env !== sel.value) { state.pick.env = sel.value; loadSpaces(null, $('pkSpaces'), 0); }
     renderBasket();
@@ -1023,10 +1093,71 @@
       'obs.thresholds.heap-warning-percent': val('tHeapW'), 'obs.thresholds.heap-critical-percent': val('tHeapC'), 'obs.thresholds.gc-time-percent': val('tGc'),
       'obs.thresholds.tomcat-threads-percent': val('tThreads'), 'obs.thresholds.http-5xx-percent': val('t5xx'), 'obs.thresholds.db-slow': val('tDb') }, 'Monitoring settings saved');
   };
+  // failover: one optional hot standby per environment, woken by remote activation
+  var SB_MODES = [['none', 'None'], ['activate', 'Remote activation']];
+  function renderStandbys(insts) {
+    var admin = state.me.admin, ro = admin ? '' : ' disabled';
+    $('foCards').innerHTML = insts.map(function (i) {
+      var sb = i.standby || { mode: 'none' };
+      var f = function (name, label, val, extra) {
+        return '<div class="field"><label>' + label + '</label><input data-f="' + name + '" value="' + esc(val || '') + '"' + (extra || '') + ro + ' translate="no"></div>';
+      };
+      return '<div class="sbcard" data-id="' + esc(i.id) + '" data-mode="' + esc(sb.mode) + '">' +
+        '<div class="sbhead"><b translate="no">' + esc(i.label || i.id) + '</b>' + chip(i.environment, 'envtag') + '<span style="flex:1"></span>' +
+          (sb.legacy ? '<span class="hint">from obs.failover.*</span>' : '') + '</div>' +
+        '<div class="segmented small" role="radiogroup">' + SB_MODES.map(function (m) {
+          return '<label title="' + m[1] + '"><input type="radio" name="sb-' + esc(i.id) + '" value="' + m[0] + '"' + (sb.mode === m[0] ? ' checked' : '') + ro + '><span>' + m[1] + '</span></label>';
+        }).join('') + '</div>' +
+        '<div class="sbbody sb-activate">' +
+          f('sbUrl', 'Activation URL', sb.url, ' placeholder="http://ebx-standby:8080"') +
+          '<div class="field"><label>Activation key</label><input data-f="sbKey" type="password" autocomplete="new-password" placeholder="' +
+            esc(sb.activationKey && sb.activationKey !== '(not set)' ? 'keep ' + sb.activationKey : 'ebx.repository.ownership.activationkey') + '"' + ro + '></div>' +
+          (sb.curl ? '<details class="sbcurl"><summary>curl</summary><div class="curlbox"><pre translate="no">' + esc(sb.curl) + '</pre>' +
+            '<button class="secondary small" type="button" data-copycurl>' + ic('copy', 'sm') + 'Copy</button></div>' +
+            '<div class="hint">Set EBX_ACTIVATION_KEY first. Line 1 reads the state (S waiting, O owns the repository); line 2 activates.</div></details>' : '') +
+        '</div>' +
+        '<div class="sbfoot sb-any"><span class="hint sbstate" translate="no">' + esc(sb.mode === 'none' ? '' : sb.state || '') + '</span><span style="flex:1"></span>' +
+          (admin ? '<button class="secondary small" type="button" data-sbtest>' + ic('zap', 'sm') + 'Test</button>' +
+            '<button class="danger small" type="button" data-sbactivate>' + ic('swap', 'sm') + 'Activate now</button>' : '') + '</div>' +
+        '<div class="sbres"></div></div>';
+    }).join('') || '<div class="empty">Add an environment first.</div>';
+    if (window.OBSF) OBSF.enhance($('foCards'));
+    document.querySelectorAll('#foCards .sbcard').forEach(function (card) {
+      card.querySelectorAll('input[type=radio]').forEach(function (r) { r.onchange = function () { card.dataset.mode = r.value; }; });
+      var copy = card.querySelector('[data-copycurl]');
+      if (copy) copy.onclick = function () {
+        var t = card.querySelector('.sbcurl pre').textContent;
+        try { navigator.clipboard.writeText(t).then(function () { toast('Copied'); }, function () { toast('Select the text and copy it', true); }); } catch (e) { toast('Select the text and copy it', true); }
+      };
+      var test = card.querySelector('[data-sbtest]');
+      if (test) test.onclick = function () { testStandby(card); };
+      var act = card.querySelector('[data-sbactivate]');
+      if (act) act.onclick = function () {
+        if (!confirm('Activate the standby of ' + card.querySelector('.sbhead b').textContent + ' now? It takes over the repository; the main EBX, if it still runs, is shut down cleanly by EBX. Save your changes first.')) return;
+        api('POST', 'api/v1/config/failover/activate?id=' + encodeURIComponent(card.dataset.id), { confirm: true })
+          .then(function (r) { toast(r.message); card.querySelector('.sbstate').textContent = r.state; }).catch(function (e) { toast(e.message, true); });
+      };
+    });
+  }
+  function sbLine(ok, k, v) { return '<div class="' + (ok ? 'pathok' : 'pathbad') + '">' + ic(ok ? 'check' : 'warn', 'sm') + '<b>' + esc(k) + '</b> <span translate="no">' + esc(v) + '</span></div>'; }
+  function testStandby(card) {
+    var out = card.querySelector('.sbres');
+    out.innerHTML = '<div class="hint">Checking...</div>';
+    api('POST', 'api/v1/config/failover/test?id=' + encodeURIComponent(card.dataset.id), {}).then(function (r) {
+      if (r.error) { out.innerHTML = sbLine(false, 'Standby', r.error); return; }
+      out.innerHTML = sbLine(!!r.answered && r.state !== 'N' && r.state !== 'D', 'Standby', r.standby || '-') + sbLine(!!r.keyOk, 'Activation key', r.key || '-') +
+        (r.ready ? '<div class="hint">Ready: the standby waits and the key is set.</div>' : '');
+    }).catch(function (e) { out.innerHTML = sbLine(false, 'Test', e.message); });
+  }
   $('saveFailover').onclick = function () {
-    saveValues({ 'obs.failover.enabled': String($('foOn').checked), 'obs.failover.instance': $('foMain').value, 'obs.failover.standby': $('foStandby').value,
-      'obs.failover.after-failures': val('foAfter'), 'obs.failover.cooldown': val('foCool'), 'obs.failover.require-database-up': String($('foDb').checked),
-      'obs.failover.start-command': val('foCmd'), 'obs.failover.working-dir': val('foDir') }, 'Failover settings saved');
+    var standbys = [];
+    document.querySelectorAll('#foCards .sbcard').forEach(function (card) {
+      var g = function (f) { var el = card.querySelector('[data-f="' + f + '"]'); return el ? el.value.trim() : ''; };
+      standbys.push({ id: card.dataset.id, mode: card.dataset.mode || 'none', url: g('sbUrl'), activationKey: g('sbKey') || null });   // empty key box: keep the saved key
+    });
+    api('PUT', 'api/v1/config/failover', { enabled: $('foOn').checked, afterFailures: val('foAfter'), cooldown: val('foCool'),
+      activationTimeout: val('foWait'), requireDatabaseUp: $('foDb').checked, standbys: standbys })
+      .then(function (r) { toast('Failover settings saved'); renderWarnings(r.warnings || []); loadConfig(); }).catch(function (e) { toast(e.message, true); });
   };
   $('saveAi').onclick = function () {
     var v = { 'obs.ai.llm.provider': $('aiProv').value, 'obs.ai.llm.model': val('aiModel'), 'obs.ai.llm.endpoint': val('aiEndpoint'), 'obs.ai.llm.proxy': val('aiProxy'),
@@ -1150,7 +1281,8 @@
   function openWizard(i) {
     i = i || {};
     state.editingId = i.id || null;
-    $('wId').value = i.id || ''; $('wId').disabled = !!i.id;
+    $('wLabel').value = i.label || i.id || '';
+    $('wId').value = i.id || '';
     $('wEnv').value = i.environment || 'prod';
     $('wUrl').value = i.baseUrl || '';
     $('wUser').value = i.user || '';
@@ -1173,8 +1305,15 @@
     step(1);
     $('wizard').scrollIntoView({ behavior: 'smooth' });
   }
+  // the id shown under the name: a preview of what the service makes from it (it adds -2 when taken)
+  function slugId(label) {
+    var x = String(label || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    x = x.slice(0, 40).replace(/-+$/, '');
+    return x || 'ebx';
+  }
+  $('wLabel').addEventListener('input', function () { if (!state.editingId) $('wId').value = val('wLabel') ? slugId(val('wLabel')) : ''; });
   function instanceForm() {
-    return { id: val('wId'), environment: val('wEnv'), baseUrl: val('wUrl'), user: val('wUser'), password: val('wPwd'),
+    return { id: state.editingId || null, label: val('wLabel'), environment: val('wEnv'), baseUrl: val('wUrl'), user: val('wUser'), password: val('wPwd'),
       logDir: val('wLogDir'), ebxProperties: val('wProps'), databaseEnabled: $('wDbOn').checked,
       databaseSource: val('wDbUrl') ? 'url' : 'auto', tomcatLogDir: val('wTomcatLogs'),
       jmxEnabled: jmxMode() !== 'off', jmxLocal: jmxMode() === 'local', jmxLocalMatch: val('wJmxMatch'),
@@ -1216,7 +1355,7 @@
   };
   $('addEnv').onclick = function () { openWizard(null); };
   $('wCancel').onclick = function () { $('wizard').classList.add('hidden'); };
-  $('wNext1').onclick = function () { if (!val('wId') || !val('wUrl')) { toast('Id and EBX URL are required', true); return; } step(2); runTest(); };
+  $('wNext1').onclick = function () { if (!val('wLabel') || !val('wUrl')) { toast('Name and EBX URL are required', true); return; } step(2); runTest(); };
   $('wBack2').onclick = function () { step(1); };
   $('wRetest').onclick = runTest;
   $('wNext2').onclick = function () {

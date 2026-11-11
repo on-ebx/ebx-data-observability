@@ -82,7 +82,10 @@ public class ObsConfig {
 
     // ------------------------------------------------------------------
     public static class Instance {
+        /** Internal key (history, alerts, URLs): letters, digits, - and _. Made from the label when not given. */
         private String id;
+        /** Name shown on screens and in alerts; any text, spaces and dots included. Empty: the id is shown. */
+        private String label;
         private String environment = "custom";
         private String baseUrl;
         private String user;
@@ -97,6 +100,10 @@ public class ObsConfig {
         private Database database = new Database();
         private Tomcat tomcat = new Tomcat();
         private Jmx jmx = new Jmx();
+        /** Optional standby EBX of this environment, used by failover (obs.failover.*). */
+        private Standby standby = new Standby();
+        public Standby getStandby() { return standby; }
+        public void setStandby(Standby standby) { this.standby = standby == null ? new Standby() : standby; }
 
         public Tomcat getTomcat() { return tomcat; }
         public void setTomcat(Tomcat tomcat) { this.tomcat = tomcat; }
@@ -104,6 +111,10 @@ public class ObsConfig {
         public void setJmx(Jmx jmx) { this.jmx = jmx; }
         public String getId() { return id; }
         public void setId(String id) { this.id = id; }
+        public String getLabel() { return label; }
+        public void setLabel(String label) { this.label = label; }
+        /** The label, or the id when there is no label. */
+        public String displayName() { return label != null && !label.isBlank() ? label.trim() : id; }
         public String getEnvironment() { return environment; }
         public void setEnvironment(String environment) { this.environment = environment; }
         public String getBaseUrl() { return baseUrl; }
@@ -169,6 +180,31 @@ public class ObsConfig {
     }
 
     /** JMX connection to the Tomcat / EBX JVM: heap, GC, threads, CPU, Tomcat thread pool. */
+    /**
+     * The standby EBX of one environment: a hot standby that already runs with
+     * ebx.repository.ownership.mode=failoverstandby at url. When the environment stays down it is sent
+     * GET url/ebx?activationKeyFromStandbyMode=activation-key. mode: none (default) or activate.
+     */
+    public static class Standby {
+        public static final List<String> MODES = List.of("none", "activate");
+        private String mode;
+        private String url;
+        /** ebx.repository.ownership.activationkey of this environment's EBX (a secret) */
+        private String activationKey;
+
+        public String effectiveMode() {
+            String m = mode == null ? "" : mode.trim().toLowerCase(java.util.Locale.ROOT);
+            return MODES.contains(m) ? m : "none";
+        }
+        public boolean configured() { return "activate".equals(effectiveMode()); }
+        public String getMode() { return mode; }
+        public void setMode(String mode) { this.mode = mode; }
+        public String getUrl() { return url; }
+        public void setUrl(String url) { this.url = url; }
+        public String getActivationKey() { return activationKey; }
+        public void setActivationKey(String activationKey) { this.activationKey = activationKey; }
+    }
+
     public static class Jmx {
         private boolean enabled;
         /** true = attach to a JVM on this machine (like VisualVM's Local node), no JMX port needed */
@@ -606,7 +642,7 @@ public class ObsConfig {
     }
 
     public static class Server {
-        private int port = 8090;
+        private int port = 48090;
         /** network address to listen on; blank = all addresses */
         private String address;
         private Http http = new Http();
@@ -847,36 +883,43 @@ public class ObsConfig {
     }
 
     /** Starts a standby EBX when the main one stays down (both editions). Never stops anything. */
+    /**
+     * Failover rules for all environments. Each environment's standby is in obs.instances[n].standby.*.
+     * instance, standby, standby-url and activation-key are the older single-environment settings: still read,
+     * and moved to their environment when the Failover tab is saved.
+     */
     public static class Failover {
         private boolean enabled;
-        /** id of the main environment watched */
-        private String instance;
-        /** id of the standby environment (must also be listed in obs.instances) */
-        private String standby;
         private int afterFailures = 5;
-        /** command that starts the standby EBX, for example a Tomcat startup script or a service start */
-        private String startCommand;
-        private String workingDir;
         private Duration cooldown = Duration.ofMinutes(30);
-        /** only start the standby when the repository database answers */
+        /** only fail over when the repository database answers */
         private boolean requireDatabaseUp = true;
+        /** how long an activated standby has to own the repository before an alert says it did not */
+        private Duration activationTimeout = Duration.ofMinutes(5);
+        // older single-environment settings
+        private String instance;
+        private String standby;
+        private String standbyUrl;
+        private String activationKey;
 
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
-        public String getInstance() { return instance; }
-        public void setInstance(String instance) { this.instance = instance; }
-        public String getStandby() { return standby; }
-        public void setStandby(String standby) { this.standby = standby; }
         public int getAfterFailures() { return afterFailures; }
         public void setAfterFailures(int afterFailures) { this.afterFailures = afterFailures; }
-        public String getStartCommand() { return startCommand; }
-        public void setStartCommand(String startCommand) { this.startCommand = startCommand; }
-        public String getWorkingDir() { return workingDir; }
-        public void setWorkingDir(String workingDir) { this.workingDir = workingDir; }
         public Duration getCooldown() { return cooldown; }
         public void setCooldown(Duration cooldown) { this.cooldown = cooldown; }
         public boolean isRequireDatabaseUp() { return requireDatabaseUp; }
         public void setRequireDatabaseUp(boolean requireDatabaseUp) { this.requireDatabaseUp = requireDatabaseUp; }
+        public Duration getActivationTimeout() { return activationTimeout; }
+        public void setActivationTimeout(Duration activationTimeout) { this.activationTimeout = activationTimeout; }
+        public String getInstance() { return instance; }
+        public void setInstance(String instance) { this.instance = instance; }
+        public String getStandby() { return standby; }
+        public void setStandby(String standby) { this.standby = standby; }
+        public String getStandbyUrl() { return standbyUrl; }
+        public void setStandbyUrl(String standbyUrl) { this.standbyUrl = standbyUrl; }
+        public String getActivationKey() { return activationKey; }
+        public void setActivationKey(String activationKey) { this.activationKey = activationKey; }
     }
 
     /** Companion mode: send alerts as events to tools the customer already has. */

@@ -31,7 +31,7 @@ import java.security.KeyStore;
 /**
  * Ports of the report, from ebx-data-observability.properties (read at start):
  * <pre>
- *   obs.server.port=8090                 HTTP
+ *   obs.server.port=48090                 HTTP
  *   obs.server.https.enabled=true        adds HTTPS on obs.server.https.port (8443)
  *   obs.server.http.enabled=false        HTTPS only
  *   obs.server.https.redirect-http=true  HTTP requests are sent to the HTTPS address

@@ -161,7 +161,7 @@ JMX gives:
 
 There are two ways to connect, as in VisualVM:
 
-- **This machine (local attach).** Use `jmx.enabled=true` and `jmx.local=true`. No port is needed. The service must run on the same machine as Tomcat, on a JDK (not a JRE), under the same OS user.
+- **This machine (local attach).** Use `jmx.enabled=true` and `jmx.local=true`. No port is needed. The service must run on the same machine as Tomcat, under the same OS user. On a JDK it uses the JDK's Attach API; on a JRE it falls back to Byte Buddy Agent (free, Apache 2.0, through JNA), so a JDK is not required. The log says which one is used at the first local lookup (`Local Java process discovery: ...`).
   - `jmx.local-match` chooses the process. It takes a project root or other folder (for example `C:/on/ebx/FT`), a process id, or text in the process name. Folders are compared, ignoring case and slash direction, with the process's working folder and with `ebx.home`, `ebx.properties` and `catalina.base` (relative values are resolved against the working folder).
   - `jmx.local-http-port` (for example `8080`) also requires the process's Tomcat to serve that HTTP port, which tells two local Tomcats apart.
   - With `jmx.host` and `jmx.port` set as well, that JMX port is tried first and local attach is the fallback.
@@ -187,9 +187,39 @@ Database monitoring is on by default. To keep the module away from the repositor
 
 This stops the database ping and the heartbeat alerts for that environment. In Full it also stops the deeper database checks, and failover then needs `obs.failover.require-database-up=false`.
 
+### Failover to a hot standby EBX
+
+**Configuration → Failover.** The rules apply to all environments: failover on or off, failed checks in a row (5), cooldown (30m), how long to wait for the take-over (5m), and whether the repository database must answer first. Each environment can then have its own hot standby, optional:
+
+| Setting | Meaning |
+|---|---|
+| `obs.instances[n].standby.mode` | `activate` for remote activation; `none` (default) for no standby |
+| `obs.instances[n].standby.url` | Address of the standby EBX, which already runs with `ebx.repository.ownership.mode=failoverstandby`. A full activation URL can be pasted: only the address is kept |
+| `obs.instances[n].standby.activation-key` | `ebx.repository.ownership.activationkey` of the main EBX: letters and digits, more than 8. Stored like a password (`ENC(...)`, `env:`, `file:` or `vault:`), never logged or shown |
+
+When that environment stays down, its standby is sent `GET <url>/ebx?activationKeyFromStandbyMode=<key>`, then read with `GET <url>/ebx?repositoryInformationRequest` until it owns the repository (state `O`). EBX makes the hand-over safe: the activated standby asks the main EBX (if it still runs) to shut down cleanly, and only then uses the repository. The service never starts or stops anything. Every step is an event and a critical alert.
+
+Each card has **Test** (reads the standby state and checks the key, changes nothing), **Activate now** for a manual failover (asks first), and the same requests as curl commands to copy:
+
+```
+curl -sS "http://ebx-standby:8080/ebx?repositoryInformationRequest"
+curl -sS "http://ebx-standby:8080/ebx?activationKeyFromStandbyMode=$EBX_ACTIVATION_KEY"
+```
+
+The older single-environment settings (`obs.failover.instance` with `standby` or `standby-url`, and `activation-key`) keep working; saving the Failover tab once moves them to their environment. Start scripts (`start-command`) are no longer used.
+
 ### Adding environments
 
 Add an environment by adding one `obs.instances[n]` block, or use **Configuration → Add environment**. The wizard has 3 steps: Connect, Test, Key tables.
+
+Each environment has a **name** (`label`) and an **id**:
+
+- The name is what the report and alerts show. Any text works, spaces and dots included: `Production EU 6.3`.
+- The id is the internal key for history, alerts and addresses. On screen it is made from the name (`production-eu-6-3`, with `-2` added if taken) and never changes, so renaming an environment keeps its history. In the file, keep `id` as it is and change `label`.
+
+### Business-critical data: several changes at once
+
+Edit as many rows as you like in **Configuration → Business-critical data**. Changed rows are highlighted and a bar shows **Save all changes** and **Undo changes**. Edits stay in place when the list refreshes or when you save one row with its own button; the browser warns before you leave with unsaved changes.
 
 ### Web server: ports and HTTPS
 
@@ -197,7 +227,7 @@ Section 2 of the properties file, or Configuration → **Server and storage**. P
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `obs.server.port` | `8090` | HTTP port of the report |
+| `obs.server.port` | `48090` | HTTP port of the report |
 | `obs.server.address` | all | Address to listen on; `127.0.0.1` = this machine only |
 | `obs.server.https.enabled` | `false` | Adds HTTPS |
 | `obs.server.https.port` | `8443` | HTTPS port |
@@ -285,7 +315,7 @@ Double-click in the project folder:
 | **Stop EBX Observability.cmd** | Asks the service to stop: it saves what it still holds and exits (forced after 30 s if needed). |
 | **Restart EBX Observability.cmd** | Stop, then start and open the report. Use it after changing ports or other settings marked (restart). |
 
-The windows close by themselves after a few seconds; when something goes wrong they stay open with the reason. The same from a command prompt: `scripts\start.cmd` (add `--no-browser` to skip the browser), `scripts\stop.cmd`, `scripts\restart.cmd`; on Linux `scripts/start.sh`, `stop.sh`, `restart.sh`.
+The windows close by themselves after a few seconds; when something goes wrong they stay open with the reason. The same from a command prompt: `scripts\start.cmd` (add `--no-browser` to skip the browser, `--logs` to show the log live), `scripts\stop.cmd`, `scripts\restart.cmd`; on Linux and macOS `scripts/start.sh` (also `--logs`), `stop.sh`, `restart.sh`. With `--logs` the log is shown from its first line while the service starts, then followed live; Ctrl+C stops showing it and the service keeps running. If the service stops while starting, the start script says so at once and shows the last log lines.
 
 Other settings file: `set OBS_CONFIG=C:\path\my.properties` before starting. More memory for many environments: `set OBS_JAVA_OPTS=-Xmx1g`. To run it as a Windows service or a systemd unit, see the `service` folder.
 
@@ -308,7 +338,7 @@ scrape_configs:
   - job_name: ebx-observability
     metrics_path: /actuator/prometheus
     static_configs:
-      - targets: ['obs-host:8090']
+      - targets: ['obs-host:48090']
 ```
 
 Useful series include:
@@ -357,7 +387,7 @@ Each client has its own token (`obs.ai.mcp.tokens[n]`). Claude Desktop example, 
   "mcpServers": {
     "ebx-observability": {
       "command": "npx",
-      "args": ["-y", "mcp-remote", "http://localhost:8090/mcp", "--header", "Authorization: Bearer ${OBS_MCP_TOKEN_CLAUDE}"],
+      "args": ["-y", "mcp-remote", "http://localhost:48090/mcp", "--header", "Authorization: Bearer ${OBS_MCP_TOKEN_CLAUDE}"],
       "env": { "OBS_MCP_TOKEN_CLAUDE": "same-token-as-the-service" }
     }
   }

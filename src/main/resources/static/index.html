@@ -149,7 +149,8 @@
                 <legend><svg class="i sm"><use href="#i-server"/></svg>Environment</legend>
                 <p class="fdesc">How this EBX is named in the report and alerts, and where it answers.</p>
                 <div class="fgrid">
-                  <div class="field"><label>Id</label><input id="wId" placeholder="prod"></div>
+                  <div class="field"><label>Name</label><input id="wLabel" placeholder="Production EU" maxlength="80" translate="no"></div>
+                  <div class="field"><label>Id</label><input id="wId" readonly tabindex="-1" class="autoid" translate="no"><div class="hint">Made from the name; never changes</div></div>
                   <div class="field"><label>Type</label><input id="wEnv" placeholder="prod"></div>
                   <div class="field full"><label>EBX URL</label><input id="wUrl" placeholder="https://ebx-prod:8443"></div>
                 </div>
@@ -199,7 +200,7 @@
                   <div class="fgrid">
                     <div class="field wide"><label>Which Java process</label><input id="wJmxMatch" placeholder="C:/on/ebx/FT  (blank = the first process running EBX)"></div>
                     <div class="field"><label>HTTP port</label><input id="wJmxHttpPort" placeholder="8080"></div>
-                    <div class="hint wide">Project root or other folder, process id, or text in the process name. Needs this service on the same machine, with a JDK, under the same OS user as Tomcat.</div>
+                    <div class="hint wide">Project root or other folder, process id, or text in the process name. Needs this service on the same machine, under the same OS user as Tomcat (a JDK or a JRE).</div>
                     <div class="fbtn"><button class="secondary" id="wJmxFind"><svg class="i sm"><use href="#i-search"/></svg>Find local JVMs</button></div>
                   </div>
                   <div id="wJmxList"></div>
@@ -241,6 +242,8 @@
               <div><h2 style="margin:0"><svg class="i"><use href="#i-shield"/></svg>Business-critical data</h2><div class="hint">Checked every <b id="dataEvery">-</b>. Alerts when data stops changing (freshness) or its record count moves unexpectedly.</div></div>
             </div>
             <table style="margin-top:10px"><thead><tr><th>Data</th><th data-help-key="h:instances">Environments</th><th data-help-key="h:freshness">No change for longer than</th><th data-help-key="h:volumeDeviation">Change vs 24 h average</th><th data-help-key="h:minRows">Min records</th><th data-help-key="h:maxRows">Max records</th><th></th></tr></thead><tbody id="cfgChecks"></tbody></table>
+            <div id="chkBar" class="savebar hidden" role="status"><svg class="i sm"><use href="#i-edit"/></svg><span id="chkBarText"></span><span style="flex:1"></span>
+              <button class="secondary small" id="chkUndo">Undo changes</button> <button class="small" id="chkSaveAll"><svg class="i sm"><use href="#i-check"/></svg>Save all changes</button></div>
           </div>
           <div class="panel admin-only">
             <h3><svg class="i sm"><use href="#i-plus"/></svg>Choose data from EBX</h3>
@@ -316,21 +319,24 @@
       <!-- failover -->
       <div data-cfgpane="failover" class="hidden">
         <div class="panel">
-          <h2><svg class="i"><use href="#i-swap"/></svg>Start a standby EBX when the main one stays down</h2>
-          <p class="hint" style="margin-top:-8px">After the set number of failed checks in a row, the service checks that the repository database answers, then runs the start command of the standby node once. It never stops or restarts anything.</p>
-          <div class="grid3">
+          <h2><svg class="i"><use href="#i-swap"/></svg>Failover</h2>
+          <p class="hint" style="margin-top:-8px">When an environment with a standby stays down and its repository database answers, its standby takes over. EBX makes the hand-over safe: the main EBX, if it still runs, shuts down cleanly first.</p>
+          <div class="fochecks">
             <div class="field"><label class="plain"><input type="checkbox" id="foOn"> Failover enabled</label></div>
-            <div class="field"><label>Main environment</label><select id="foMain"></select></div>
-            <div class="field"><label>Standby environment</label><select id="foStandby"></select></div>
-            <div class="field"><label>Failed checks before acting</label><input id="foAfter" placeholder="5"></div>
+            <div class="field"><label class="plain"><input type="checkbox" id="foDb" checked> Only if the database answers</label></div>
+          </div>
+          <div class="fgrid bottom">
+            <div class="field"><label>Failed checks</label><input id="foAfter" placeholder="5" inputmode="numeric"></div>
             <div class="field"><label>Cooldown</label><input id="foCool" placeholder="30m"></div>
-            <div class="field"><label class="plain"><input type="checkbox" id="foDb" checked> Only when the database answers</label></div>
+            <div class="field"><label>Wait for take-over</label><input id="foWait" placeholder="5m"></div>
           </div>
-          <div class="row">
-            <div class="field" style="flex:2 1 360px"><label>Start command</label><input id="foCmd" placeholder="C:/ebx/standby/tomcat/bin/startup.bat"></div>
-            <div class="field"><label>Working folder</label><input id="foDir"><div id="foDirMsg"></div></div>
-          </div>
-          <div class="row"><div class="hint" id="foState"></div><div class="auto admin-only"><button id="saveFailover"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
+        </div>
+        <div class="panel">
+          <h3><svg class="i sm"><use href="#i-server"/></svg>Standby per environment</h3>
+          <p class="hint" style="margin-top:-4px">Optional. <b>Remote activation</b> wakes a hot standby that already runs with <code>ebx.repository.ownership.mode=failoverstandby</code>, using the main EBX's activation key. Nothing is started or stopped by this service.</p>
+          <div id="foLegacy" class="hint pathbad hidden">Older failover settings (obs.failover.instance) are shown on their environment; Save moves them there.</div>
+          <div class="sbgrid" id="foCards"></div>
+          <div class="row" style="align-items:center"><div class="hint" id="foState"></div><div class="auto admin-only"><button id="saveFailover"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
         </div>
       </div>
 
@@ -364,7 +370,7 @@
           <div class="facts" id="srvNow" style="margin-bottom:14px"></div>
           <div class="grid3">
             <div class="field"><label class="plain"><input type="checkbox" id="srvHttpOn"> HTTP on</label></div>
-            <div class="field"><label>HTTP port</label><input id="srvPort" inputmode="numeric" placeholder="8090"></div>
+            <div class="field"><label>HTTP port</label><input id="srvPort" inputmode="numeric" placeholder="48090"></div>
             <div class="field"><label>Listen on address</label><input id="srvAddr" placeholder="all addresses"></div>
             <div class="field"><label class="plain"><input type="checkbox" id="srvHttpsOn"> HTTPS on</label></div>
             <div class="field"><label>HTTPS port</label><input id="srvHttpsPort" inputmode="numeric" placeholder="8443"></div>

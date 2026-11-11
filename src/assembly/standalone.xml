@@ -26,6 +26,7 @@
             <includes>
                 <include>*.bat</include>
                 <include>bin/*.cmd</include>
+                <include>bin/*.ps1</include>
             </includes>
             <lineEnding>dos</lineEnding>
         </fileSet>

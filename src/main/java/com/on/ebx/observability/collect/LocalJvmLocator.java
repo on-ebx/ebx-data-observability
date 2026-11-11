@@ -1,5 +1,7 @@
 package com.on.ebx.observability.collect;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import javax.management.MBeanServerConnection;
@@ -7,18 +9,29 @@ import javax.management.ObjectName;
 import javax.management.remote.JMXConnector;
 import javax.management.remote.JMXConnectorFactory;
 import javax.management.remote.JMXServiceURL;
+import java.io.File;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Properties;
+import java.util.stream.Stream;
 
 /**
  * Finds Java processes on this machine and opens their local JMX connector,
  * the way VisualVM does (Attach API, no JMX port needed). Works when this
  * service runs on the same host, with a JDK, under the same OS user as the
- * Tomcat that runs EBX. The Attach API is used by reflection so the module
- * still starts on a runtime without jdk.attach (local mode then reports why).
+ * Tomcat that runs EBX.
+ *
+ * <p>Two ways to attach, tried in this order:
+ * <ol>
+ *   <li>the JDK's Attach API (jdk.attach), used by reflection so the service also starts on a JRE;</li>
+ *   <li>on a JRE without jdk.attach: Byte Buddy Agent, which speaks the same attach protocol in plain Java
+ *       through JNA. Java processes are then found from the hsperfdata folder and the process list.</li>
+ * </ol>
  *
  * <p>A process is selected by any combination of: its process id, a text or
  * folder (for example the project root C:/on/ebx/FT) found in its name, working
@@ -31,14 +44,53 @@ public class LocalJvmLocator {
     public record LocalJvm(String pid, String displayName, boolean ebx, String ebxHome, String catalinaBase,
                            String workingDir, List<Integer> httpPorts, String javaVersion, String error) { }
 
+    private static final Logger log = LoggerFactory.getLogger(LocalJvmLocator.class);
     private static final String VM = "com.sun.tools.attach.VirtualMachine";
     private static final String DESCRIPTOR = "com.sun.tools.attach.VirtualMachineDescriptor";
+    static final String NOT_AVAILABLE = "Local Java processes cannot be reached: this Java has no Attach API (jdk.attach) "
+            + "and the Byte Buddy fallback could not load JNA. Run the service with a JDK, or use a JMX port instead.";
 
+    /** How this service attaches to other Java processes on this machine. */
+    interface Attacher {
+        String name();
+        /** pid -> display name (main class or command) of the Java processes this user can see */
+        Map<String, String> list() throws Exception;
+        Properties systemProperties(String pid) throws Exception;
+        String startLocalManagementAgent(String pid) throws Exception;
+    }
+
+    private volatile Attacher attacher;
+    private volatile boolean resolved;
+
+    /** True when local Java processes can be listed and attached to (JDK, or Byte Buddy on a JRE). */
     public boolean available() {
+        return attacher() != null;
+    }
+
+    /** "JDK Attach API", "Byte Buddy (no JDK)", or null when neither works. */
+    public String method() {
+        Attacher a = attacher();
+        return a == null ? null : a.name();
+    }
+
+    private Attacher attacher() {
+        if (!resolved) {
+            synchronized (this) {
+                if (!resolved) {
+                    attacher = jdkAvailable() ? new JdkAttacher() : ByteBuddyAttacher.create();
+                    resolved = true;
+                    log.info("Local Java process discovery: {}", attacher == null ? "not available (no jdk.attach, no JNA)" : attacher.name());
+                }
+            }
+        }
+        return attacher;
+    }
+
+    static boolean jdkAvailable() {
         try {
             Class.forName(VM);
             return true;
-        } catch (ClassNotFoundException e) {
+        } catch (ClassNotFoundException | LinkageError e) {
             return false;
         }
     }
@@ -46,23 +98,24 @@ public class LocalJvmLocator {
     /** Lists local JVMs; EBX ones are flagged, and Tomcat ones show their HTTP connector ports. */
     public List<LocalJvm> list() {
         List<LocalJvm> out = new ArrayList<>();
-        if (!available()) {
-            out.add(new LocalJvm(null, null, false, null, null, null, List.of(), null,
-                    "The Attach API (jdk.attach) is not available: run this service with a JDK, not a JRE."));
+        Attacher a = attacher();
+        if (a == null) {
+            out.add(new LocalJvm(null, null, false, null, null, null, List.of(), null, NOT_AVAILABLE));
             return out;
         }
         String self = String.valueOf(ProcessHandle.current().pid());
         try {
-            for (Object d : descriptors()) {
-                String pid = id(d);
+            for (Map.Entry<String, String> d : a.list().entrySet()) {
+                String pid = d.getKey();
                 if (pid.equals(self)) {
                     continue;
                 }
-                String name = displayName(d);
+                String name = d.getValue();
                 try {
-                    Properties p = systemProperties(d);
+                    Properties p = a.systemProperties(pid);
+                    name = displayName(name, p);
                     boolean tomcat = p.getProperty("catalina.base") != null;
-                    List<Integer> ports = tomcat ? httpPorts(startAgent(d)) : List.of();
+                    List<Integer> ports = tomcat ? httpPorts(a.startLocalManagementAgent(pid)) : List.of();
                     out.add(new LocalJvm(pid, name, isEbx(p), absolute(p, "ebx.home"), absolute(p, "catalina.base"),
                             p.getProperty("user.dir"), ports, p.getProperty("java.version"), null));
                 } catch (Exception e) {
@@ -86,21 +139,22 @@ public class LocalJvmLocator {
      * {@code httpPort} = a Tomcat HTTP connector port (null = any).
      */
     public String connectorAddress(String match, Integer httpPort) throws Exception {
-        if (!available()) {
-            throw new IllegalStateException("The Attach API (jdk.attach) is not available: run this service with a JDK.");
+        Attacher a = attacher();
+        if (a == null) {
+            throw new IllegalStateException(NOT_AVAILABLE);
         }
         String self = String.valueOf(ProcessHandle.current().pid());
         String m = match == null ? "" : match.trim();
         boolean byPid = !m.isEmpty() && m.chars().allMatch(Character::isDigit);
         String needle = norm(m);
-        for (Object d : descriptors()) {
-            String pid = id(d);
+        for (Map.Entry<String, String> d : a.list().entrySet()) {
+            String pid = d.getKey();
             if (pid.equals(self) || (byPid && !pid.equals(m))) {
                 continue;
             }
             Properties p;
             try {
-                p = systemProperties(d);
+                p = a.systemProperties(pid);
             } catch (Exception e) {
                 continue;
             }
@@ -110,7 +164,7 @@ public class LocalJvmLocator {
             } else if (needle.isEmpty()) {
                 textHit = isEbx(p);
             } else {
-                textHit = norm(displayName(d)).contains(needle)
+                textHit = norm(displayName(d.getValue(), p)).contains(needle)
                         || norm(p.getProperty("user.dir")).contains(needle)
                         || norm(absolute(p, "ebx.home")).contains(needle)
                         || norm(absolute(p, "ebx.properties")).contains(needle)
@@ -119,7 +173,7 @@ public class LocalJvmLocator {
             if (!textHit) {
                 continue;
             }
-            String address = startAgent(d);
+            String address = a.startLocalManagementAgent(pid);
             if (httpPort == null || httpPorts(address).contains(httpPort)) {
                 return address;
             }
@@ -220,45 +274,163 @@ public class LocalJvmLocator {
         return n;
     }
 
-    private static List<?> descriptors() throws Exception {
-        return (List<?>) Class.forName(VM).getMethod("list").invoke(null);
+    /** The name a process gives itself (main class or jar), else what the process list says. */
+    static String displayName(String listed, Properties p) {
+        String cmd = p == null ? null : p.getProperty("sun.java.command");
+        return cmd != null && !cmd.isBlank() ? cmd.trim() : listed;
     }
 
-    private static String id(Object descriptor) throws Exception {
-        return (String) Class.forName(DESCRIPTOR).getMethod("id").invoke(descriptor);
-    }
+    // ---------------------------------------------------------------- 1. the JDK's Attach API
+    /** jdk.attach by reflection, so this class also loads on a JRE. */
+    static final class JdkAttacher implements Attacher {
+        public String name() { return "JDK Attach API"; }
 
-    private static String displayName(Object descriptor) throws Exception {
-        return (String) Class.forName(DESCRIPTOR).getMethod("displayName").invoke(descriptor);
-    }
+        public Map<String, String> list() throws Exception {
+            Map<String, String> out = new LinkedHashMap<>();
+            Class<?> desc = Class.forName(DESCRIPTOR);
+            for (Object d : (List<?>) Class.forName(VM).getMethod("list").invoke(null)) {
+                out.put((String) desc.getMethod("id").invoke(d), (String) desc.getMethod("displayName").invoke(d));
+            }
+            return out;
+        }
 
-    private static Properties systemProperties(Object descriptor) throws Exception {
-        Object vm = attach(descriptor);
-        try {
-            return (Properties) Class.forName(VM).getMethod("getSystemProperties").invoke(vm);
-        } finally {
-            detach(vm);
+        public Properties systemProperties(String pid) throws Exception {
+            Object vm = attach(pid);
+            try {
+                return (Properties) Class.forName(VM).getMethod("getSystemProperties").invoke(vm);
+            } finally {
+                detach(vm);
+            }
+        }
+
+        public String startLocalManagementAgent(String pid) throws Exception {
+            Object vm = attach(pid);
+            try {
+                return (String) Class.forName(VM).getMethod("startLocalManagementAgent").invoke(vm);
+            } finally {
+                detach(vm);
+            }
+        }
+
+        private static Object attach(String pid) throws Exception {
+            return Class.forName(VM).getMethod("attach", String.class).invoke(null, pid);
+        }
+
+        private static void detach(Object vm) {
+            try {
+                Class.forName(VM).getMethod("detach").invoke(vm);
+            } catch (Exception ignored) {
+                // already detached
+            }
         }
     }
 
-    private static String startAgent(Object descriptor) throws Exception {
-        Object vm = attach(descriptor);
-        try {
-            return (String) Class.forName(VM).getMethod("startLocalManagementAgent").invoke(vm);
-        } finally {
-            detach(vm);
+    // ---------------------------------------------------------------- 2. backup: Byte Buddy Agent (JRE)
+    /**
+     * Byte Buddy Agent's {@code net.bytebuddy.agent.VirtualMachine}: the HotSpot (or OpenJ9) attach protocol
+     * in plain Java over JNA (Unix socket, Windows named pipe). Used only when jdk.attach is missing.
+     */
+    static final class ByteBuddyAttacher implements Attacher {
+        private final Class<? extends net.bytebuddy.agent.VirtualMachine> type;
+
+        private ByteBuddyAttacher(Class<? extends net.bytebuddy.agent.VirtualMachine> type) {
+            this.type = type;
         }
-    }
 
-    private static Object attach(Object descriptor) throws Exception {
-        return Class.forName(VM).getMethod("attach", Class.forName(DESCRIPTOR)).invoke(null, descriptor);
-    }
+        /** Null when Byte Buddy or JNA (or its native library for this OS) cannot be loaded. */
+        static ByteBuddyAttacher create() {
+            try {
+                Class<? extends net.bytebuddy.agent.VirtualMachine> t = net.bytebuddy.agent.VirtualMachine.Resolver.INSTANCE.run();
+                if (com.sun.jna.Native.POINTER_SIZE <= 0) {   // reading it loads JNA's native library now, not on the first check
+                    throw new IllegalStateException("JNA native library not loaded");
+                }
+                return new ByteBuddyAttacher(t);
+            } catch (Throwable e) {
+                log.warn("Byte Buddy attach fallback not usable: {}", e.toString());
+                return null;
+            }
+        }
 
-    private static void detach(Object vm) {
-        try {
-            Class.forName(VM).getMethod("detach").invoke(vm);
-        } catch (Exception ignored) {
-            // already detached
+        public String name() { return "Byte Buddy (no JDK)"; }
+
+        /**
+         * HotSpot lists its processes as files named after their pid in {@code <tmp>/hsperfdata_<user>}: the same
+         * source the JDK uses. Java processes started with -XX:-UsePerfData are not there, so java executables
+         * from the process list are added too.
+         */
+        public Map<String, String> list() {
+            Map<String, String> out = new LinkedHashMap<>();
+            for (Path dir : perfDataFolders()) {
+                try (Stream<Path> files = Files.list(dir)) {
+                    files.map(f -> f.getFileName().toString())
+                            .filter(n -> !n.isEmpty() && n.chars().allMatch(Character::isDigit))
+                            .filter(n -> ProcessHandle.of(Long.parseLong(n)).map(ProcessHandle::isAlive).orElse(false))
+                            .forEach(n -> out.putIfAbsent(n, command(Long.parseLong(n))));
+                } catch (Exception ignored) {
+                    // folder not readable
+                }
+            }
+            ProcessHandle.allProcesses().forEach(h -> {
+                String cmd = h.info().command().orElse("");
+                if (isJavaLauncher(cmd)) {
+                    out.putIfAbsent(String.valueOf(h.pid()), cmd);
+                }
+            });
+            return out;
+        }
+
+        public Properties systemProperties(String pid) throws Exception {
+            net.bytebuddy.agent.VirtualMachine vm = attach(pid);
+            try {
+                return vm.getSystemProperties();
+            } finally {
+                vm.detach();
+            }
+        }
+
+        public String startLocalManagementAgent(String pid) throws Exception {
+            net.bytebuddy.agent.VirtualMachine vm = attach(pid);
+            try {
+                return vm.startLocalManagementAgent();
+            } finally {
+                vm.detach();
+            }
+        }
+
+        private net.bytebuddy.agent.VirtualMachine attach(String pid) throws Exception {
+            // ForHotSpot.attach(String) or ForOpenJ9.attach(String)
+            return (net.bytebuddy.agent.VirtualMachine) type.getMethod("attach", String.class).invoke(null, pid);
+        }
+
+        static List<Path> perfDataFolders() {
+            String user = System.getProperty("user.name", "");
+            List<Path> dirs = new ArrayList<>();
+            for (String tmp : new String[] {System.getProperty("java.io.tmpdir"), "/tmp", System.getenv("TEMP"), System.getenv("TMP")}) {
+                if (tmp == null || tmp.isBlank()) {
+                    continue;
+                }
+                Path d = Path.of(tmp, "hsperfdata_" + user);
+                if (Files.isDirectory(d) && !dirs.contains(d)) {
+                    dirs.add(d);
+                }
+            }
+            return dirs;
+        }
+
+        private static String command(long pid) {
+            return ProcessHandle.of(pid).flatMap(h -> h.info().command()).orElse("pid " + pid);
+        }
+
+        /** java, javaw, or a Windows Tomcat service runner (tomcat9.exe, tomcat10.exe ...) that hosts a JVM */
+        static boolean isJavaLauncher(String command) {
+            if (command == null || command.isBlank()) {
+                return false;
+            }
+            String n = new File(command).getName().toLowerCase(Locale.ROOT);
+            if (n.endsWith(".exe")) {
+                n = n.substring(0, n.length() - 4);
+            }
+            return n.equals("java") || n.equals("javaw") || n.matches("tomcat\\d*");
         }
     }
 

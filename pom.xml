@@ -21,7 +21,9 @@
         <java.version>21</java.version>
         <!-- Matches the H2 server shipped with EBX 6.3 so the TCP client can talk to it -->
         <h2.version>2.1.212</h2.version>
-        <duckdb.version>1.1.3</duckdb.version>
+        <duckdb.version>1.5.6.0</duckdb.version>
+        <!-- Byte Buddy Agent (version managed by Spring Boot) needs JNA to attach without a JDK -->
+        <jna.version>5.17.0</jna.version>
         <!-- Timing tests (@Tag("performance")) depend on the machine, so a normal build never runs them.
              Run them on purpose with: mvn verify -Pperformance -->
         <it.excludedGroups>performance</it.excludedGroups>
@@ -63,6 +65,23 @@
             <version>${duckdb.version}</version>
         </dependency>
 
+        <!-- Backup for finding local EBX Java processes when the service runs on a JRE (no jdk.attach).
+             The JDK's own Attach API is always tried first. -->
+        <dependency>
+            <groupId>net.bytebuddy</groupId>
+            <artifactId>byte-buddy-agent</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>net.java.dev.jna</groupId>
+            <artifactId>jna</artifactId>
+            <version>${jna.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>net.java.dev.jna</groupId>
+            <artifactId>jna-platform</artifactId>
+            <version>${jna.version}</version>
+        </dependency>
+
         <!-- JDBC drivers for the EBX-supported repository databases (SAP HANA is not supported) -->
         <dependency>
             <groupId>com.h2database</groupId>
@@ -98,6 +117,19 @@
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+
+            <!-- JNA (Byte Buddy attach backup) calls native code: allowed up front, so Java 22+ prints no warning -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <configuration>
+                    <archive>
+                        <manifestEntries>
+                            <Enable-Native-Access>ALL-UNNAMED</Enable-Native-Access>
+                        </manifestEntries>
+                    </archive>
+                </configuration>
             </plugin>
 
             <!-- One application jar only. Spring Boot keeps the plain (non-executable) jar as

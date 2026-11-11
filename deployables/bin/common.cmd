@@ -42,7 +42,7 @@ rem ---- settings the scripts need: data folder and the report address ---------
 :read_settings
 if not defined OBS_CONFIG set "OBS_CONFIG=%APP_HOME%\ebx-data-observability.properties"
 set "OBS_HOME=observability-data"
-set "OBS_PORT=8090"
+set "OBS_PORT=48090"
 set "OBS_HTTPS_PORT=8443"
 set "HTTPS_ON=false"
 set "HTTP_ON=true"

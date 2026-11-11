@@ -5,6 +5,8 @@ rem =====================================================================
 rem   start.bat                 start in the background and open the report
 rem   start.bat --no-browser    start in the background, do not open a browser
 rem   start.bat --foreground    run in this window (for a Windows service)
+rem   start.bat --logs          start in the background and show the log live
+rem                             (Ctrl+C stops showing it; the service keeps running)
 rem
 rem Needs Java 21 or later. Looked for in this order: .\jre (a runtime copied
 rem next to this script), %JAVA_HOME%, then java on the PATH.
@@ -18,10 +20,13 @@ set "APP_HOME=%~dp0"
 set "APP_HOME=%APP_HOME:~0,-1%"
 set "MODE=background"
 set "BROWSER=yes"
+set "LOGS=no"
+set "RECENT="
 :args
 if "%~1"=="" goto argsdone
 if /i "%~1"=="--foreground" (set "MODE=foreground" & shift & goto args)
 if /i "%~1"=="--no-browser" (set "BROWSER=no" & shift & goto args)
+if /i "%~1"=="--logs" (set "LOGS=yes" & shift & goto args)
 if /i "%~1"=="--help" (findstr /b "rem" "%~f0" & exit /b 0)
 echo Unknown option: %~1 (try --help)
 exit /b 2
@@ -35,6 +40,7 @@ call "%APP_HOME%\bin\common.cmd" :is_running
 if not errorlevel 1 (
   echo Already running ^(PID %PID%^): %URL%
   if "%MODE%"=="background" if "%BROWSER%"=="yes" start "" "%URL%"
+  if "%LOGS%"=="yes" (set "RECENT=-Recent" & goto follow)
   exit /b 0
 )
 
@@ -51,6 +57,10 @@ echo Starting EBX Data Observability
 echo   settings: %OBS_CONFIG%
 echo   java:     %JAVA% (%JAVA_VERSION%)
 call "%APP_HOME%\bin\common.cmd" :launch || exit /b 1
+if "%LOGS%"=="yes" (
+  if "%FIRST%"=="yes" call "%APP_HOME%\bin\common.cmd" :print_setup
+  goto follow
+)
 
 rem wait until the report answers (at most 2 minutes)
 set /a TRIES=0
@@ -81,6 +91,14 @@ echo   history: %OBS_HOME%\data      logs: %OBS_HOME%\logs
 if "%FIRST%"=="yes" call "%APP_HOME%\bin\common.cmd" :print_setup
 if "%BROWSER%"=="yes" start "" "%URL%"
 exit /b 0
+
+:follow
+rem the log from its first line, then live; says when the report answers
+set "OPEN="
+rem (already running: the browser was opened above)
+if "%BROWSER%"=="yes" if not defined RECENT set "OPEN=-OpenBrowser"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%APP_HOME%\bin\follow-log.ps1" -Log "%OBS_HOME%\logs\console.log" -ErrLog "%OBS_HOME%\logs\console-error.log" -ProcessId %PID% -Url "%URL%" %OPEN% %RECENT%
+exit /b %errorlevel%
 
 :foreground
 echo Starting EBX Data Observability in the foreground: %URL%

@@ -24,7 +24,7 @@ class SetupServiceTest {
 
     private static ConfigController.InstanceForm env(String id, String url) {
         return new ConfigController.InstanceForm(id, "dev", url, "admin", "ebx-pass", null, null, null, null, true, null,
-                null, null, null, null, false, false, null, null, null, null, null, null, null);
+                null, null, null, null, false, false, null, null, null, null, null, null, null, null);
     }
 
     private SetupService service(ConfigService cfg) {
@@ -100,8 +100,8 @@ class SetupServiceTest {
         SetupService setup = service(cfg);
         assertThatThrownBy(() -> setup.complete(new SetupService.Form("", null, null, List.of(env("ft", "http://h")),
                 null, null, null, null, null, null, null, false, null))).hasMessageContaining("admin password");
-        assertThatThrownBy(() -> setup.complete(new SetupService.Form("admin-pass-1", null, null, List.of(env("my ebx", "http://h")),
-                null, null, null, null, null, null, null, false, null))).hasMessageContaining("no spaces");
+        assertThatThrownBy(() -> setup.complete(new SetupService.Form("admin-pass-1", null, null, List.of(env("a\nb", "http://h")),
+                null, null, null, null, null, null, null, false, null))).hasMessageContaining("line break");
         assertThatThrownBy(() -> setup.complete(new SetupService.Form("admin-pass-1", null, null, List.of(env("ft", "localhost:8080")),
                 null, null, null, null, null, null, null, false, null))).hasMessageContaining("http://");
         assertThatThrownBy(() -> setup.complete(new SetupService.Form("admin-pass-1", null, null, List.of(),
@@ -120,5 +120,18 @@ class SetupServiceTest {
         assertThat(SetupService.suggestId("C:/on/ebx/623/koch-workspace")).isEqualTo("koch");
         assertThat(SetupService.ebxLogDir(home.toString(), home.resolve("ebx.properties").toString())).endsWith("ebxLog");
         assertThat(SetupService.embeddedDatabase(home.resolve("ebx.properties").toString())).isTrue();
+    }
+
+    @Test
+    void namesWithSpacesAndDotsGetAnAutomaticId() throws Exception {
+        Path file = dir.resolve("ebx-data-observability.properties");
+        ConfigService cfg = new ConfigService(new MockEnvironment().withProperty("obs.config", file.toString()));
+        service(cfg).complete(new SetupService.Form("admin-pass-1", null, "lite", List.of(env("FT Phil 6.3", "http://localhost:8080")),
+                null, null, null, null, null, null, null, false, null));
+        assertThat(Files.readString(file)).contains("obs.instances[0].label=FT Phil 6.3");
+        var in = cfg.get().getInstances().get(0);
+        assertThat(in.getId()).isEqualTo("ft-phil-6-3");
+        assertThat(in.getLabel()).isEqualTo("FT Phil 6.3");
+        assertThat(in.displayName()).isEqualTo("FT Phil 6.3");
     }
 }

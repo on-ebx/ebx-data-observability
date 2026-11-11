@@ -145,7 +145,7 @@ public final class Advisor {
     static String jmxFix(ObsConfig.Instance in, String error) {
         String e = error == null ? "" : error.toLowerCase(Locale.ROOT);
         if (e.contains("attach api")) {
-            return "Run this service with a JDK (not a JRE), or open a JMX port on Tomcat and set jmx.host / jmx.port.";
+            return "Neither the JDK Attach API nor its Byte Buddy backup works on this Java: check that the JNA files are in the build, run the service with a JDK, or open a JMX port on Tomcat and set jmx.host / jmx.port.";
         }
         if (e.contains("no local java process")) {
             return "Check that this EBX Tomcat is running, under the same Windows/Linux user as this service, and that jmx.local-match ("

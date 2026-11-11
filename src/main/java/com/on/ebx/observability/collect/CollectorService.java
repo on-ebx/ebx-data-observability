@@ -231,6 +231,7 @@ public class CollectorService {
         Snapshot prev = latest.get(in.getId());
         Snapshot s = new Snapshot();
         s.setId(in.getId());
+        s.setLabel(in.displayName());
         s.setEnvironment(in.getEnvironment());
         s.setBaseUrl(in.getBaseUrl());
         s.setEbxUrl(stripSlash(in.getBaseUrl()) + "/ebx/");
@@ -353,8 +354,8 @@ public class CollectorService {
         s.setAdvice(Advisor.advise(cfg, in, s));
         latest.put(in.getId(), s);
         metrics.publish(s);
-        if (cfg.getFailover().isEnabled() && in.getId().equalsIgnoreCase(cfg.getFailover().getInstance())) {
-            failover.evaluate(cfg, latest());
+        if (cfg.getFailover().isEnabled()) {
+            failover.evaluate(cfg, in.getId(), latest());   // acts only when this environment has a standby
         }
     }
 

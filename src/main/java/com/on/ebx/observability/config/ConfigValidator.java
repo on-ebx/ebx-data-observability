@@ -307,24 +307,60 @@ public class ConfigValidator {
 
     private void validateFailover(ObsConfig c, List<Warning> w) {
         ObsConfig.Failover fo = c.getFailover();
+        // each environment's own hot standby
+        for (int i = 0; i < c.getInstances().size(); i++) {
+            ObsConfig.Instance in = c.getInstances().get(i);
+            ObsConfig.Standby sb = in.getStandby();
+            String p = "obs.instances[" + i + "].standby";
+            if (sb == null || sb.getMode() == null || sb.getMode().isBlank()) {
+                continue;
+            }
+            if (!ObsConfig.Standby.MODES.contains(sb.getMode().trim().toLowerCase(java.util.Locale.ROOT))) {
+                w.add(new Warning(Level.ERROR, p + ".mode", "Unknown standby mode '" + sb.getMode() + "' for " + in.getId() + ": use none or activate."));
+                continue;
+            }
+            if (!sb.configured()) {
+                continue;
+            }
+            checkStandby(w, p, in.getId(), sb.getUrl(), sb.getActivationKey());
+            if (fo.isEnabled() && fo.isRequireDatabaseUp() && !ObsConfig.databaseMonitored(in)) {
+                w.add(new Warning(Level.ERROR, "obs.failover.require-database-up",
+                        "Failover of " + in.getId() + " needs its database to be monitored, or set require-database-up=false."));
+            }
+        }
         if (!fo.isEnabled()) {
             return;
         }
-        ObsConfig.Instance main = fo.getInstance() == null ? null : c.findInstance(fo.getInstance());
-        if (main == null) {
-            w.add(new Warning(Level.ERROR, "obs.failover.instance", "Failover watches an unknown environment '" + fo.getInstance() + "'."));
-        } else if (fo.isRequireDatabaseUp() && !ObsConfig.databaseMonitored(main)) {
-            w.add(new Warning(Level.ERROR, "obs.failover.require-database-up",
-                    "Failover needs the database of '" + main.getId() + "' to be monitored, or set require-database-up=false."));
+        // older single-environment settings (obs.failover.instance ...)
+        if (fo.getInstance() != null && !fo.getInstance().isBlank()) {
+            ObsConfig.Instance main = c.findInstance(fo.getInstance());
+            if (main == null) {
+                w.add(new Warning(Level.ERROR, "obs.failover.instance", "Failover watches an unknown environment '" + fo.getInstance() + "'."));
+            } else if (!main.getStandby().configured()) {
+                if (fo.isRequireDatabaseUp() && !ObsConfig.databaseMonitored(main)) {
+                    w.add(new Warning(Level.ERROR, "obs.failover.require-database-up",
+                            "Failover needs the database of '" + main.getId() + "' to be monitored, or set require-database-up=false."));
+                }
+                String url = !blank(fo.getStandbyUrl()) ? fo.getStandbyUrl()
+                        : fo.getStandby() != null && c.findInstance(fo.getStandby()) != null ? c.findInstance(fo.getStandby()).getBaseUrl() : null;
+                checkStandby(w, "obs.failover", main.getId(), url, fo.getActivationKey());
+            }
+            return;
         }
-        if (fo.getStandby() != null && c.findInstance(fo.getStandby()) == null) {
-            w.add(new Warning(Level.WARNING, "obs.failover.standby", "Standby '" + fo.getStandby() + "' is not listed in obs.instances; its state cannot be checked."));
+        if (c.getInstances().stream().noneMatch(i -> i.getStandby().configured())) {
+            w.add(new Warning(Level.WARNING, "obs.failover.enabled", "Failover is on, but no environment has a standby yet (Configuration > Failover)."));
         }
-        if (blank(fo.getStartCommand())) {
-            w.add(new Warning(Level.ERROR, "obs.failover.start-command", "Failover is on but no start command is set."));
+    }
+
+    private void checkStandby(List<Warning> w, String p, String id, String url, String key) {
+        if (blank(url) || !url.trim().matches("(?i)https?://\\S+")) {
+            w.add(new Warning(Level.ERROR, p + ".url", "The standby of " + id + " needs its activation URL (http:// or https://)."));
         }
-        if (!blank(fo.getWorkingDir()) && !Files.isDirectory(Path.of(fo.getWorkingDir()))) {
-            w.add(new Warning(Level.WARNING, "obs.failover.working-dir", "Folder not reachable: " + fo.getWorkingDir() + "."));
+        if (blank(key)) {
+            w.add(new Warning(Level.ERROR, p + ".activation-key",
+                    "The standby of " + id + " needs the activation key (ebx.repository.ownership.activationkey of its main EBX)."));
+        } else {
+            checkSecret(w, p + ".activation-key", key, false);
         }
     }
 

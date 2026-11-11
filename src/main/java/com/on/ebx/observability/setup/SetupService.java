@@ -4,6 +4,7 @@ import com.on.ebx.observability.api.ConfigController;
 import com.on.ebx.observability.collect.LocalJvmLocator;
 import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.config.EbxPropertiesReader;
+import com.on.ebx.observability.config.InstanceIds;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretCipher;
 import com.on.ebx.observability.config.SecretResolver;
@@ -99,22 +100,36 @@ public class SetupService {
         if (f.adminUser() != null && !f.adminUser().isBlank() && !f.adminUser().trim().matches("[A-Za-z0-9._@-]{1,40}")) {
             throw new IllegalArgumentException("Admin user name: letters, digits, . _ - or @ (no spaces).");
         }
+        // each environment has a free name (label); its id is made from the name, or kept when it already exists
+        List<String> taken = new ArrayList<>();
+        if (Files.exists(config.file())) {
+            config.get().getInstances().forEach(x -> taken.add(x.getId()));
+        }
         Set<String> seen = new HashSet<>();
+        List<ConfigController.InstanceForm> named = new ArrayList<>();
         for (ConfigController.InstanceForm e : envs) {
-            String id = e.id() == null ? "" : e.id().trim();
-            if (!id.matches("[A-Za-z0-9_-]{1,40}")) {
-                throw new IllegalArgumentException("Name '" + id + "': use letters, digits, - or _ (no spaces).");
+            String label = e.label() != null && !e.label().isBlank() ? e.label().trim() : (e.id() == null ? "" : e.id().trim());
+            String problem = InstanceIds.labelProblem(label);
+            if (problem != null) {
+                throw new IllegalArgumentException(problem);
             }
-            if (!seen.add(id.toLowerCase(Locale.ROOT))) {
-                throw new IllegalArgumentException("Two environments are called '" + id + "'.");
+            if (!seen.add(label.toLowerCase(Locale.ROOT))) {
+                throw new IllegalArgumentException("Two environments are called '" + label + "'.");
             }
             if (e.baseUrl() == null || !e.baseUrl().trim().matches("(?i)https?://\\S+")) {
-                throw new IllegalArgumentException("The address of '" + id + "' must start with http:// or https://.");
+                throw new IllegalArgumentException("The address of '" + label + "' must start with http:// or https://.");
             }
             if (e.environment() != null && !e.environment().trim().matches("[A-Za-z0-9_-]{1,30}")) {
-                throw new IllegalArgumentException("Type of '" + id + "': one word, such as dev, test or prod.");
+                throw new IllegalArgumentException("Type of '" + label + "': one word, such as dev, test or prod.");
             }
+            String id = e.id() == null ? "" : e.id().trim();
+            if (!(InstanceIds.validId(id) && taken.stream().anyMatch(id::equalsIgnoreCase))) {
+                id = InstanceIds.newId(label, taken);   // a new environment: the id comes from its name
+            }
+            taken.add(id);
+            named.add(e.withIdAndLabel(id, label));
         }
+        envs = named;
 
         boolean fresh = !Files.exists(config.file());
         if (fresh) {
@@ -151,6 +166,8 @@ public class SetupService {
             in.setPassword(protect.apply(in.getPassword()));
             in.getJmx().setPassword(protect.apply(in.getJmx().getPassword()));
             in.getDatabase().setPassword(protect.apply(in.getDatabase().getPassword()));
+            list.stream().filter(x -> x.getId() != null && x.getId().equalsIgnoreCase(in.getId())).findFirst()
+                    .ifPresent(old -> in.setStandby(old.getStandby()));   // keep its failover standby
             list.removeIf(x -> x.getId() != null && x.getId().equalsIgnoreCase(in.getId()));
             list.add(in);
         }

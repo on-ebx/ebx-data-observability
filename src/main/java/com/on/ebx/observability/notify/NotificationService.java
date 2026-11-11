@@ -291,7 +291,7 @@ public class NotificationService {
         if (a.getDetail() != null) {
             sb.append(a.getDetail()).append("\n\n");
         }
-        sb.append("Environment: ").append(in.getId()).append(" (").append(in.getEnvironment()).append(")\n");
+        sb.append("Environment: ").append(in.displayName()).append(" (").append(in.getEnvironment()).append(")\n");
         sb.append("EBX: ").append(in.getBaseUrl()).append('\n');
         sb.append("Alert id: ").append(a.getId()).append("   Rule: ").append(a.getRuleKey()).append('\n');
         sb.append("First seen: ").append(TIME.format(a.getFirstSeen())).append('\n');

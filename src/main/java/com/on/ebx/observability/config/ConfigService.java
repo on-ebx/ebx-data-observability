@@ -251,6 +251,7 @@ public class ConfigService {
         String p = "obs.instances[" + i + "].";
         List<String> l = new ArrayList<>();
         add(l, p + "id", in.getId());
+        add(l, p + "label", in.getLabel());
         add(l, p + "environment", in.getEnvironment());
         add(l, p + "base-url", in.getBaseUrl());
         add(l, p + "user", in.getUser());
@@ -293,6 +294,12 @@ public class ConfigService {
             add(l, p + "database.url", db.getUrl());
             add(l, p + "database.user", db.getUser());
             add(l, p + "database.password", db.getPassword());
+        }
+        ObsConfig.Standby sb = in.getStandby();
+        if (sb != null && sb.configured()) {
+            add(l, p + "standby.mode", sb.effectiveMode());
+            add(l, p + "standby.url", sb.getUrl());
+            add(l, p + "standby.activation-key", sb.getActivationKey());
         }
         return l;
     }

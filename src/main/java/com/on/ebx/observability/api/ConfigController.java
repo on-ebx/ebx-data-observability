@@ -9,11 +9,14 @@ import com.on.ebx.observability.collect.Probes;
 import com.on.ebx.observability.collect.Snapshot;
 import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.config.ConfigValidator;
+import com.on.ebx.observability.config.InstanceIds;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretCipher;
 import com.on.ebx.observability.config.SecretResolver;
 import com.on.ebx.observability.ebx.EbxCatalog;
 import com.on.ebx.observability.failover.FailoverService;
+import com.on.ebx.observability.failover.FailoverPlan;
+import com.on.ebx.observability.failover.StandbyClient;
 import com.on.ebx.observability.full.FullEdition;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -52,11 +55,19 @@ public class ConfigController {
                                String logDir, String ebxProperties, Boolean enabled, Boolean databaseEnabled, String databaseSource,
                                String databaseUrl, String databaseUser, String databasePassword, String tomcatLogDir,
                                Boolean jmxEnabled, Boolean jmxLocal, String jmxLocalMatch, Integer jmxLocalHttpPort, String jmxUrl, String jmxHost,
-                               Integer jmxPort, String jmxUser, String jmxPassword) {
+                               Integer jmxPort, String jmxUser, String jmxPassword, String label) {
+
+        /** The same form with the id and name the service settled on. */
+        public InstanceForm withIdAndLabel(String newId, String newLabel) {
+            return new InstanceForm(newId, environment, baseUrl, user, password, logs, logDir, ebxProperties, enabled, databaseEnabled,
+                    databaseSource, databaseUrl, databaseUser, databasePassword, tomcatLogDir, jmxEnabled, jmxLocal, jmxLocalMatch,
+                    jmxLocalHttpPort, jmxUrl, jmxHost, jmxPort, jmxUser, jmxPassword, newLabel);
+        }
 
         public ObsConfig.Instance toInstance() {
             ObsConfig.Instance in = new ObsConfig.Instance();
             in.setId(trim(id));
+            in.setLabel(trim(label));
             in.setEnvironment(trim(environment) == null ? "custom" : trim(environment).toLowerCase());
             in.setBaseUrl(trim(baseUrl));
             in.setUser(trim(user));
@@ -182,20 +193,19 @@ public class ConfigController {
         ObsConfig.Failover fo = c.getFailover();
         Map<String, Object> fm = new LinkedHashMap<>();
         fm.put("enabled", fo.isEnabled());
-        fm.put("instance", fo.getInstance());
-        fm.put("standby", fo.getStandby());
         fm.put("afterFailures", fo.getAfterFailures());
-        fm.put("startCommand", fo.getStartCommand());
-        fm.put("workingDir", fo.getWorkingDir());
-        fm.put("workingDirReachable", fo.getWorkingDir() == null || fo.getWorkingDir().isBlank() || Files.isDirectory(Path.of(fo.getWorkingDir())));
         fm.put("cooldown", ConfigServiceDurations.text(fo.getCooldown()));
         fm.put("requireDatabaseUp", fo.isRequireDatabaseUp());
+        fm.put("activationTimeout", ConfigServiceDurations.text(fo.getActivationTimeout()));
+        fm.put("legacy", fo.getInstance() != null && !fo.getInstance().isBlank());
         fm.put("state", failover.state());
         out.put("failover", fm);
         List<Map<String, Object>> instances = new ArrayList<>();
         for (ObsConfig.Instance in : c.getInstances()) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", in.getId());
+            m.put("label", in.displayName());
+            m.put("standby", standbyView(c, in));
             m.put("environment", in.getEnvironment());
             m.put("baseUrl", in.getBaseUrl());
             m.put("user", in.getUser());
@@ -445,10 +455,117 @@ public class ConfigController {
         return validator.validateCached(config.get(), config.loadError());
     }
 
+    // ---------------------------------------------------------------- failover (one standby per environment)
+    /** The standby of one environment as the Failover tab shows it (older obs.failover.* settings included). */
+    private Map<String, Object> standbyView(ObsConfig c, ObsConfig.Instance in) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        FailoverPlan plan = FailoverPlan.of(c, in.getId());
+        m.put("mode", plan == null ? "none" : "activate");
+        m.put("legacy", plan != null && plan.legacy());
+        m.put("url", plan == null ? null : plan.address());
+        m.put("activationKey", SecretResolver.describe(plan == null ? null : plan.activationKey()));
+        m.put("curl", plan == null ? null : StandbyClient.curlCommands(plan.address()));
+        m.put("state", failover.state(in.getId()));
+        return m;
+    }
+
+    public record StandbyForm(String id, String mode, String url, String activationKey) { }
+
+    public record FailoverForm(Boolean enabled, String afterFailures, String cooldown, Boolean requireDatabaseUp, String activationTimeout,
+                               List<StandbyForm> standbys) { }
+
+    /**
+     * Saves the whole Failover tab at once: the policy (obs.failover.*) and each environment's standby
+     * (obs.instances[n].standby.*). Older single-environment settings are moved to their environment.
+     */
+    @PutMapping("/config/failover")
+    public Map<String, Object> saveFailover(@RequestBody FailoverForm form) throws IOException {
+        List<ObsConfig.Instance> list = new ArrayList<>(config.get().getInstances());
+        if (form.standbys() != null) {
+            for (StandbyForm sf : form.standbys()) {
+                ObsConfig.Instance in = sf.id() == null ? null : config.get().findInstance(sf.id());
+                if (in == null) {
+                    throw new IllegalArgumentException("Unknown environment '" + sf.id() + "'.");
+                }
+                FailoverPlan before = FailoverPlan.of(config.get(), in.getId());
+                String mode = sf.mode() == null ? "none" : sf.mode().trim().toLowerCase(java.util.Locale.ROOT);
+                if (!ObsConfig.Standby.MODES.contains(mode)) {
+                    throw new IllegalArgumentException("Standby of " + in.displayName() + ": choose none or activate.");
+                }
+                ObsConfig.Standby sb = new ObsConfig.Standby();
+                sb.setMode(mode);
+                if (mode.equals("activate")) {
+                    String url = FailoverPlan.toAddress(sf.url());
+                    if (url == null || !url.matches("(?i)https?://\\S+")) {
+                        throw new IllegalArgumentException("Standby of " + in.displayName() + ": the activation URL must start with http:// or https://.");
+                    }
+                    sb.setUrl(url);
+                    String key = sf.activationKey();
+                    if (blank(key)) {
+                        key = before != null ? before.activationKey() : null;   // empty box: keep the saved key
+                    } else {
+                        String problem = SecretResolver.isReference(key.trim()) || SecretResolver.isEncrypted(key) ? null
+                                : StandbyClient.keyProblem(key.trim());
+                        if (problem != null) {
+                            throw new IllegalArgumentException("Standby of " + in.displayName() + ": " + problem);
+                        }
+                        key = secrets.protect(key.trim());
+                    }
+                    if (blank(key)) {
+                        throw new IllegalArgumentException("Standby of " + in.displayName() + ": enter the activation key.");
+                    }
+                    sb.setActivationKey(key);
+                }
+                ObsConfig.Instance copy = list.get(list.indexOf(in));
+                copy.setStandby(sb);
+            }
+        }
+        config.saveInstances(list);
+        Map<String, String> values = new LinkedHashMap<>();
+        if (form.enabled() != null) {
+            values.put("obs.failover.enabled", String.valueOf(form.enabled()));
+        }
+        if (form.requireDatabaseUp() != null) {
+            values.put("obs.failover.require-database-up", String.valueOf(form.requireDatabaseUp()));
+        }
+        values.put("obs.failover.after-failures", form.afterFailures());
+        values.put("obs.failover.cooldown", form.cooldown());
+        values.put("obs.failover.activation-timeout", form.activationTimeout());
+        // the older single-environment settings now live on the environment itself
+        for (String k : List.of("instance", "standby", "method", "start-command", "working-dir", "standby-url", "activation-key")) {   // older settings
+            values.put("obs.failover." + k, null);
+        }
+        config.setValues(values);
+        return Map.of("saved", true, "warnings", warnings());
+    }
+
+    /** Reads the standby's repository state (?repositoryInformationRequest) and checks the key; changes nothing. */
+    @PostMapping("/config/failover/test")
+    public Map<String, Object> testFailover(@RequestParam String id) {
+        return failover.test(config.get(), id, secrets);
+    }
+
+    /** Sends the activation request to an environment's standby now. Its main EBX, if it runs, is shut down cleanly by EBX. */
+    @PostMapping("/config/failover/activate")
+    public Map<String, Object> activateStandby(@RequestParam String id, @RequestBody(required = false) Map<String, Object> body,
+                                               java.security.Principal who) {
+        if (body == null || !Boolean.TRUE.equals(body.get("confirm"))) {
+            throw new IllegalArgumentException("Confirm the activation: the main EBX hands over the repository and stops.");
+        }
+        StandbyClient.Activation a = failover.activateNow(config.get(), id, who == null ? null : who.getName());
+        if (!a.accepted()) {
+            throw new IllegalArgumentException(a.message());
+        }
+        return Map.of("message", a.message(), "state", failover.state(id));
+    }
+
     // ---------------------------------------------------------------- environments
     @PostMapping("/config/instances/test")
     public Map<String, Object> testInstance(@RequestBody InstanceForm form) {
         ObsConfig.Instance in = form.toInstance();
+        if (blank(in.getId())) {
+            in.setId("test-" + InstanceIds.slug(in.getLabel()));   // not saved yet: a throwaway key for the probes
+        }
         ObsConfig.Instance existing = config.get().findInstance(in.getId());
         if (blank(in.getPassword()) && existing != null) {
             in.setPassword(existing.getPassword());
@@ -476,8 +593,19 @@ public class ConfigController {
     @PostMapping("/config/instances")
     public Map<String, Object> saveInstance(@RequestBody InstanceForm form) throws IOException {
         ObsConfig.Instance in = form.toInstance();
-        if (blank(in.getId()) || !in.getId().matches("[A-Za-z0-9_-]{1,40}")) {
-            throw new IllegalArgumentException("Id is required: letters, digits, - or _ (for example prod or uat-eu).");
+        List<String> taken = config.get().getInstances().stream().map(ObsConfig.Instance::getId).toList();
+        if (blank(in.getId())) {
+            // a new environment: the id is made from the name and never changes afterwards
+            String problem = InstanceIds.labelProblem(in.getLabel());
+            if (problem != null) {
+                throw new IllegalArgumentException(problem);
+            }
+            in.setId(InstanceIds.newId(in.getLabel(), taken));
+        } else if (!InstanceIds.validId(in.getId())) {
+            throw new IllegalArgumentException("Id: letters, digits, - or _ (for example prod or uat-eu).");
+        }
+        if (!blank(in.getLabel()) && InstanceIds.labelProblem(in.getLabel()) != null) {
+            throw new IllegalArgumentException(InstanceIds.labelProblem(in.getLabel()));
         }
         if (blank(in.getBaseUrl()) || !in.getBaseUrl().matches("(?i)https?://.+")) {
             throw new IllegalArgumentException("EBX URL must start with http:// or https://");
@@ -498,6 +626,7 @@ public class ConfigController {
         }
         protect(in);
         if (existing != null) {
+            in.setStandby(existing.getStandby());   // set on the Failover tab, not in this wizard
             in.setTimeout(existing.getTimeout());
             in.setSlowThreshold(existing.getSlowThreshold());
             in.setTimezone(existing.getTimezone());
@@ -506,7 +635,7 @@ public class ConfigController {
             list.add(in);
         }
         config.saveInstances(list);
-        return Map.of("saved", in.getId(), "warnings", warnings());
+        return Map.of("saved", in.displayName(), "id", in.getId(), "warnings", warnings());
     }
 
     @DeleteMapping("/config/instances/{id}")

@@ -1,6 +1,6 @@
 @echo off
 rem Starts ebx-data-observability in the background (Windows) and opens the report.
-rem Usage: scripts\start.cmd [--no-browser]     (from any folder, or double-click
+rem Usage: scripts\start.cmd [--no-browser] [--logs]   (from any folder, or double-click
 rem "Start EBX Observability.cmd" in the project folder)
 rem Builds the application first when target\ebx-data-observability.jar is missing.
 setlocal
@@ -9,7 +9,16 @@ for %%r in ("%ROOT%") do set "ROOT=%%~fr"
 if "%OBS_CONFIG%"=="" set "OBS_CONFIG=%ROOT%\ebx-data-observability.properties"
 set "JAR=%ROOT%\target\ebx-data-observability.jar"
 set "BROWSER=yes"
-if /i "%~1"=="--no-browser" set "BROWSER=no"
+set "LOGS=no"
+set "RECENT="
+rem --logs: show the service log live (Ctrl+C stops showing it; the service keeps running)
+:args
+if "%~1"=="" goto argsdone
+if /i "%~1"=="--no-browser" (set "BROWSER=no" & shift & goto args)
+if /i "%~1"=="--logs" (set "LOGS=yes" & shift & goto args)
+echo Unknown option: %~1   (use --no-browser and/or --logs)
+exit /b 2
+:argsdone
 if not exist "%OBS_CONFIG%" echo No settings yet: the browser opens a short setup that creates them.
 call :settings
 
@@ -24,31 +33,60 @@ set /p PID=<"%OBS_HOME%\ebx-data-observability.pid"
 tasklist /FI "PID eq %PID%" 2>nul | find "%PID%" >nul
 if errorlevel 1 (del "%OBS_HOME%\ebx-data-observability.pid" >nul 2>&1 & goto launch)
 echo Already running ^(PID %PID%^): %URL%
+if "%LOGS%"=="yes" (set "RECENT=-Recent" & goto follow)
 goto open
 
 :launch
 if not exist "%OBS_HOME%\logs" mkdir "%OBS_HOME%\logs"
+del "%OBS_HOME%\ebx-data-observability.stop" >nul 2>&1
 echo Starting ebx-data-observability
 echo   settings: %OBS_CONFIG%
-pushd "%ROOT%"
-start "ebx-data-observability" /MIN cmd /c java %OBS_JAVA_OPTS% -jar "%JAR%" ^> "%OBS_HOME%\logs\console.log" 2^>^&1
-popd
+rem Java runs hidden, without a console window of its own: closing a window or pressing Ctrl+C
+rem somewhere cannot stop it while it starts. Its PID is kept for stop.cmd.
+set "OBS_ARGS=%OBS_JAVA_OPTS% -jar "%JAR%""
+set "OBS_LOG=%OBS_HOME%\logs\console.log"
+set "OBS_ERR=%OBS_HOME%\logs\console-error.log"
+set "PID="
+for /f %%p in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "(Start-Process -FilePath java -ArgumentList $env:OBS_ARGS -WorkingDirectory $env:ROOT -RedirectStandardOutput $env:OBS_LOG -RedirectStandardError $env:OBS_ERR -WindowStyle Hidden -PassThru).Id"') do set "PID=%%p"
+if not defined PID (
+  echo Could not start Java. Is java 21 or later on the PATH? See "%OBS_ERR%".
+  exit /b 1
+)
+if "%LOGS%"=="yes" goto follow
 
-rem wait until the report answers (at most 2 minutes)
-where curl >nul 2>&1 || (timeout /t 15 /nobreak >nul & goto started)
+rem wait until the report answers (at most 2 minutes); stop waiting as soon as Java exits
 set /a TRIES=0
 :wait
 set /a TRIES+=1
 timeout /t 2 /nobreak >nul
+tasklist /FI "PID eq %PID%" 2>nul | find "%PID%" >nul
+if errorlevel 1 goto died
+where curl >nul 2>&1 || (if %TRIES% geq 8 goto started)
 set "CODE="
 for /f %%c in ('curl -k -s -o nul -w "%%{http_code}" "%URL%actuator/health" 2^>nul') do set "CODE=%%c"
 if "%CODE%"=="200" goto started
 if %TRIES% geq 60 (
-  echo The service did not answer within 2 minutes. See %OBS_HOME%\logs\console.log
+  echo.
+  echo The service did not answer within 2 minutes. See %OBS_LOG%
   exit /b 1
 )
 <nul set /p "=."
 goto wait
+
+:follow
+rem the log from its first line, then live; says when the report answers
+set "OPEN="
+if "%BROWSER%"=="yes" set "OPEN=-OpenBrowser"
+if not defined OBS_LOG set "OBS_LOG=%OBS_HOME%\logs\console.log"
+if not defined OBS_ERR set "OBS_ERR=%OBS_HOME%\logs\console-error.log"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0follow-log.ps1" -Log "%OBS_LOG%" -ErrLog "%OBS_ERR%" -ProcessId %PID% -Url "%URL%" %OPEN% %RECENT%
+exit /b %errorlevel%
+
+:died
+echo.
+echo The service stopped while starting. Last lines of %OBS_LOG%:
+powershell -NoProfile -Command "Get-Content -Tail 15 $env:OBS_LOG; if ((Test-Path $env:OBS_ERR) -and (Get-Item $env:OBS_ERR).Length) { Get-Content -Tail 15 $env:OBS_ERR }"
+exit /b 1
 
 :started
 echo.
@@ -61,7 +99,7 @@ exit /b 0
 
 :settings
 set "OBS_HOME=%ROOT%\observability-data"
-set "OBS_PORT=8090"
+set "OBS_PORT=48090"
 set "OBS_HTTPS_PORT=8443"
 set "HTTPS_ON=false"
 set "HTTP_ON=true"

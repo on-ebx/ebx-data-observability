@@ -53,7 +53,7 @@ public class AlertEngine {
 
     public List<Candidate> candidates(ObsConfig cfg, ObsConfig.Instance in, Snapshot s) {
         List<Candidate> c = new ArrayList<>();
-        String id = in.getId();
+        String id = in.displayName();   // for the alert texts; the key below uses in.getId()
         Snapshot.Health h = s.getHealth();
         boolean down = "UNREACHABLE".equals(h.status()) || "DOWN".equals(h.status());
         if (down) {

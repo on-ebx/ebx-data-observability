@@ -22,14 +22,15 @@ Created at the first start, in this folder: `ebx-data-observability.properties` 
 
 ## Requirements
 
-- **Java 21 or later** (a JRE is enough; a JDK is needed only to read memory from an EBX on the same machine
-  without a JMX port). The scripts look for Java in this order:
+- **Java 21 or later**. A JRE is enough. To read memory from an EBX on the same machine without a JMX port,
+  the service uses the JDK's Attach API when it runs on a JDK, and a built-in backup (Byte Buddy) on a JRE.
+  The scripts look for Java in this order:
   1. a runtime copied into `jre/` in this folder (makes the package fully self-contained),
   2. `JAVA_HOME`,
   3. `java` on the `PATH`.
 - Network access from this machine to each EBX (its HTTP or HTTPS port) and, optionally, to its repository
   database and JMX port.
-- One free port for the report: 8090 by default (`obs.server.port`).
+- One free port for the report: 48090 by default (`obs.server.port`).
 
 ## Install and first start
 
@@ -55,8 +56,8 @@ The first start prints two addresses:
 
 ```
 First start: open the guided setup
-  on this machine:      http://localhost:8090/setup.html
-  from another machine: http://monitor-01:8090/setup.html?token=3f9c...e1
+  on this machine:      http://localhost:48090/setup.html
+  from another machine: http://monitor-01:48090/setup.html?token=3f9c...e1
 ```
 
 Open the second one from your own computer. The token works only until the setup is saved; after that,
@@ -69,6 +70,7 @@ only a signed-in admin can change settings. You can also skip the setup: copy
 |---|---|---|
 | Start | `start.bat` | `./start.sh` |
 | Start without opening a browser | `start.bat --no-browser` | `./start.sh --no-browser` |
+| Start and show the log live (Ctrl+C stops showing it; the service keeps running) | `start.bat --logs` | `./start.sh --logs` |
 | Run in the foreground (services, containers) | `start.bat --foreground` | `./start.sh --foreground` |
 | Stop | `stop.bat` | `./stop.sh` |
 | Restart (after changing ports or log settings) | `restart.bat` | `./restart.sh` |

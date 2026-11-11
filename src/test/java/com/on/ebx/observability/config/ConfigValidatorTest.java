@@ -74,7 +74,6 @@ class ConfigValidatorTest {
         assertThat(has(ws, ConfigValidator.Level.ERROR, "pagerduty-routing-key")).isTrue();
         assertThat(has(ws, ConfigValidator.Level.ERROR, "obs.full.archive.url")).isTrue();
         assertThat(has(ws, ConfigValidator.Level.ERROR, "obs.failover.instance")).isTrue();
-        assertThat(has(ws, ConfigValidator.Level.ERROR, "obs.failover.start-command")).isTrue();
     }
 
     @Test
@@ -83,8 +82,9 @@ class ConfigValidatorTest {
                 "obs.edition=full",
                 "obs.instances[0].database.enabled=false",
                 "obs.failover.enabled=true",
-                "obs.failover.instance=prod",
-                "obs.failover.start-command=echo start",
+                "obs.instances[0].standby.mode=activate",
+                "obs.instances[0].standby.url=http://ebx-standby:8080",
+                "obs.instances[0].standby.activation-key=Standby2026Key",
                 ""));
         assertThat(has(ws, ConfigValidator.Level.ERROR, "require-database-up")).isTrue();
         assertThat(has(ws, ConfigValidator.Level.INFO, "database.enabled")).isTrue();
@@ -117,4 +117,15 @@ class ConfigValidatorTest {
         assertThat(ConfigService.bind(text).policyFor("FT").getAlerts().getCritical()).isEqualTo("none");
     }
 
+
+    @Test
+    void eachEnvironmentStandbyIsChecked() throws Exception {
+        List<ConfigValidator.Warning> ws = validate(BASE + String.join("\n",
+                "obs.instances[0].standby.mode=activate",
+                "obs.instances[0].standby.url=ebx-standby:8080",
+                "obs.failover.enabled=true",
+                ""));
+        assertThat(has(ws, ConfigValidator.Level.ERROR, "obs.instances[0].standby.url")).isTrue();
+        assertThat(has(ws, ConfigValidator.Level.ERROR, "obs.instances[0].standby.activation-key")).isTrue();
+    }
 }

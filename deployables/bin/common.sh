@@ -41,7 +41,7 @@ read_settings() {
   OBS_HOME="$(prop obs.home)"; OBS_HOME="${OBS_HOME:-observability-data}"
   case "$OBS_HOME" in /*) ;; *) OBS_HOME="$APP_HOME/$OBS_HOME" ;; esac
   PIDFILE="$OBS_HOME/ebx-data-observability.pid"
-  PORT="$(prop obs.server.port)"; PORT="${PORT:-8090}"
+  PORT="$(prop obs.server.port)"; PORT="${PORT:-48090}"
   HTTPS_PORT="$(prop obs.server.https.port)"; HTTPS_PORT="${HTTPS_PORT:-8443}"
   URL="http://localhost:$PORT/"
   if [ "$(prop obs.server.https.enabled)" = true ] && [ "$(prop obs.server.http.enabled)" = false ]; then
@@ -64,10 +64,34 @@ wait_healthy() {
     [ "$code" = 200 ] && return 0
     [ "$code" = unknown ] && { sleep 15; return 0; }
     is_running || return 1
-    sleep 2; i=$((i + 2)); printf '.'
+    sleep 2; i=$((i + 2)); [ "${QUIET_WAIT:-}" = yes ] || printf '.'
   done
   return 1
 }
+
+# --logs: show the log live while the service starts ($1 = from-start | recent).
+# Ctrl+C stops showing it; the service runs on (it was started in the background,
+# where Ctrl+C does not reach it).
+start_following() {
+  if [ "$1" = recent ]; then tail -n 40 -F "$2" 2>/dev/null &
+  else tail -n +1 -F "$2" 2>/dev/null & fi
+  TAIL_PID=$!
+  echo "Showing the log: $2   (Ctrl+C stops showing it; the service keeps running)"
+}
+
+keep_following() {
+  trap 'kill "$TAIL_PID" 2>/dev/null; echo; echo "Stopped showing the log; the service keeps running."; exit 0' INT TERM
+  while kill -0 "$TAIL_PID" 2>/dev/null; do
+    if ! is_running; then
+      sleep 1; kill "$TAIL_PID" 2>/dev/null
+      echo; echo "The service stopped."
+      exit 1
+    fi
+    sleep 2
+  done
+}
+
+stop_following() { [ -n "${TAIL_PID:-}" ] && kill "$TAIL_PID" 2>/dev/null; return 0; }
 
 new_token() {
   if command -v openssl >/dev/null 2>&1; then openssl rand -hex 16

@@ -140,7 +140,7 @@ public class SummaryService {
             if (instanceId != null && !instanceId.isBlank() && !s.getId().equalsIgnoreCase(instanceId)) {
                 continue;
             }
-            f.append("Environment ").append(s.getId()).append(" (").append(s.getEnvironment()).append("): ").append(stateLine(s)).append('\n');
+            f.append("Environment ").append(s.getLabel()).append(" (").append(s.getEnvironment()).append("): ").append(stateLine(s)).append('\n');
         }
         f.append("\nOpen alerts:\n");
         int n = 0;

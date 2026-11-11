@@ -84,7 +84,7 @@
     document.querySelectorAll('[data-use]').forEach(function (b) {
       b.onclick = function () {
         var f = st.found[Number(b.dataset.use)];
-        addEnv({ id: f.id, environment: f.environment, baseUrl: f.baseUrl, user: 'admin', logDir: f.logDir, ebxProperties: f.ebxProperties,
+        addEnv({ id: f.id, label: f.id, environment: f.environment, baseUrl: f.baseUrl, user: 'admin', logDir: f.logDir, ebxProperties: f.ebxProperties,
           tomcatLogDir: f.tomcatLogDir, jmxEnabled: true, jmxLocal: true, jmxLocalMatch: f.jmxLocalMatch, jmxLocalHttpPort: f.httpPort,
           databaseEnabled: !f.databaseEmbedded, embedded: f.databaseEmbedded });
         renderFound();
@@ -97,7 +97,7 @@
   function addEnv(e) {
     readEnvs(); // keep what was already typed in the other cards
     e.key = 'e' + Math.random().toString(36).slice(2, 8);
-    if (!e.id) e.id = st.envs.length ? 'ebx-' + (st.envs.length + 1) : 'ebx';
+    if (!e.label) e.label = e.id || (st.envs.length ? 'EBX ' + (st.envs.length + 1) : 'EBX');
     if (!e.environment) e.environment = 'dev';
     if (!e.user) e.user = 'admin';
     st.envs.push(e);
@@ -117,7 +117,7 @@
       return '<div class="ecard" data-key="' + e.key + '"><div class="ehead"><b>' + ic('server') + esc(e.baseUrl || 'New EBX') + '</b><span style="flex:1"></span>' +
         '<button class="secondary small" data-test="' + e.key + '">' + ic('zap') + 'Test</button> <button class="danger small" data-rm="' + e.key + '">' + ic('trash') + '</button></div>' +
         '<div class="grid3">' +
-        f('id', 'Name (shown in alerts)', e.id, ' placeholder="prod"') +
+        f('label', 'Name (shown in alerts)', e.label, ' placeholder="Production EU" maxlength="80" translate="no"') +
         '<div class="field"><label>Type</label><input data-f="environment" list="envTypes" value="' + esc(e.environment) + '"></div>' +
         f('baseUrl', 'EBX address', e.baseUrl, ' placeholder="http://localhost:8080"') +
         f('user', 'EBX user', e.user, '') +
@@ -142,7 +142,8 @@
     });
   }
   function form(e) {
-    return { id: e.id, environment: e.environment, baseUrl: e.baseUrl, user: e.user, password: e.password, logDir: e.logDir || null,
+    // the id is made by the service from the name (spaces and dots are fine in the name)
+    return { id: e.id || null, label: e.label, environment: e.environment, baseUrl: e.baseUrl, user: e.user, password: e.password, logDir: e.logDir || null,
       ebxProperties: e.ebxProperties || null, tomcatLogDir: e.tomcatLogDir || null, databaseEnabled: e.databaseEnabled !== false,
       jmxEnabled: !!e.jmxEnabled, jmxLocal: !!e.jmxEnabled, jmxLocalMatch: e.jmxLocalMatch || null,
       jmxLocalHttpPort: e.jmxLocalHttpPort ? Number(e.jmxLocalHttpPort) : null };
@@ -174,7 +175,7 @@
     var untested = st.envs.filter(function (e) { return e.tested === undefined; });
     Promise.all(untested.map(test)).then(function () {
       var down = st.envs.filter(function (e) { return e.tested === false; });
-      if (down.length && !confirm(down.map(function (e) { return e.id; }).join(', ') + ' did not answer. Continue anyway? (It is watched from now on and shows as down until it answers.)')) return;
+      if (down.length && !confirm(down.map(function (e) { return e.label; }).join(', ') + ' did not answer. Continue anyway? (It is watched from now on and shows as down until it answers.)')) return;
       step(3);
     });
   };
@@ -184,7 +185,7 @@
     var ed = document.querySelector('input[name="sEd"]:checked').value;
     var line = function (k, v) { return '<span class="ic">' + ic('check') + '</span><span class="k">' + k + '</span><span class="v">' + v + '</span>'; };
     $('summary').innerHTML = line('Watching', ed === 'full' ? 'EBX health and business data' : 'EBX health') +
-      st.envs.map(function (e) { return line(esc(e.id) + ' <span class="muted">(' + esc(e.environment) + ')</span>', esc(e.baseUrl)); }).join('') +
+      st.envs.map(function (e) { return line(esc(e.label) + ' <span class="muted">(' + esc(e.environment) + ')</span>', esc(e.baseUrl)); }).join('') +
       line('Serious problems', $('sCrit').value ? esc($('sCrit').value) : '<span class="muted">on screen only</span>') +
       line('Warnings', $('sWarn').value ? esc($('sWarn').value) : '<span class="muted">on screen only</span>') +
       ($('sCrit').value || $('sWarn').value ? line('Mail server', $('sHost').value ? esc($('sHost').value) : '<span class="pathbad">not set yet: email waits until it is</span>') : '') +

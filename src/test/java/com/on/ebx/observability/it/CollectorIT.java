@@ -11,6 +11,7 @@ import com.on.ebx.observability.ebx.EbxClient;
 import com.on.ebx.observability.full.ArchiveService;
 import com.on.ebx.observability.full.DeepDatabaseProbe;
 import com.on.ebx.observability.failover.FailoverService;
+import com.on.ebx.observability.failover.StandbyClient;
 import com.on.ebx.observability.full.FullEdition;
 import com.on.ebx.observability.harness.FakeEbx;
 import com.on.ebx.observability.harness.TestEnv;
@@ -67,7 +68,7 @@ class CollectorIT {
                 env.store);
         registry = new SimpleMeterRegistry();
         collector = new CollectorService(env.config, probes, new LogTailer(), env.store, env.ignore, env.alerts,
-                new ObsMetrics(registry), jmx, full, new FailoverService(env.store, env.notifier));
+                new ObsMetrics(registry), jmx, full, new FailoverService(env.store, env.notifier, new StandbyClient(client, env.secrets)));
     }
 
     private Snapshot prod() {
@@ -199,33 +200,31 @@ class CollectorIT {
     }
 
     @Test
-    void liteFailoverStartsTheStandbyOnce() throws Exception {
-        Path marker = dir.resolve("standby-started.txt");
+    void hotStandbyIsActivatedWithTheKeyAndCheckedUntilItOwnsTheRepository() throws Exception {
         try (FakeEbx standby = new FakeEbx()) {
-            standby.route("/ebx-dataservices/rest/health/v1/check", 503, "");
+            standby.requireLogin(false);
+            standby.route("/ebx?repositoryInformationRequest", 200, "state=S\nheart_beat_count=0");
+            standby.route("/ebx?activationKeyFromStandbyMode=", 200, "");
             start(String.join("\n",
-                    "obs.instances[1].id=prod-standby",
-                    "obs.instances[1].environment=prod",
-                    "obs.instances[1].base-url=" + standby.baseUrl(),
-                    "obs.instances[1].database.enabled=false",
-                    "obs.edition=lite",
+                    "obs.instances[0].standby.mode=activate",
+                    "obs.instances[0].standby.url=" + standby.baseUrl() + "/ebx",
+                    "obs.instances[0].standby.activation-key=Standby2026Key",
                     "obs.failover.enabled=true",
-                    "obs.failover.instance=prod",
-                    "obs.failover.standby=prod-standby",
                     "obs.failover.after-failures=2",
-                    "obs.failover.require-database-up=false",
-                    "obs.failover.start-command=echo started > standby-started.txt",
-                    "obs.failover.working-dir=" + dir.toString().replace('\\', '/'), ""));
+                    "obs.failover.require-database-up=false", ""));
             ebx.route("/ebx-dataservices/rest/health/v1/check", 503, "");
             collector.runCycle();
-            assertThat(marker).doesNotExist();
+            assertThat(standby.requests()).noneMatch(q -> q.contains("activationKeyFromStandbyMode"));
             collector.runCycle();
-            for (int i = 0; i < 50 && !Files.exists(marker); i++) {
-                Thread.sleep(100);
-            }
-            assertThat(marker).exists();
+            assertThat(standby.requests()).contains("GET /ebx?activationKeyFromStandbyMode=Standby2026Key");
+            assertThat(env.store.searchEvents("Activation request sent", "prod", null, 1, 10, true)).hasSize(1);
+
+            // the standby takes the repository: the next check sees state O and reports it, once
+            standby.route("/ebx?repositoryInformationRequest", 200, "state=O\nheart_beat_count=3");
             collector.runCycle();
-            assertThat(env.store.searchEvents("Standby start command launched", "prod", null, 1, 10, true)).hasSize(1);
+            collector.runCycle();
+            assertThat(env.store.searchEvents("now owns the repository", "prod", null, 1, 10, true)).hasSize(1);
+            assertThat(standby.requests().stream().filter(q -> q.contains("activationKeyFromStandbyMode")).count()).isEqualTo(1);
         }
     }
 }

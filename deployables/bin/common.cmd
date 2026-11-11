@@ -98,7 +98,8 @@ exit /b 0
 
 rem ---- start the service in the background, hidden; sets PID -----------------------
 :launch
-set "OBS_ARGS=%OBS_JAVA_OPTS% -jar "%JAR%" "--spring.pid.file=%PIDFILE%""
+rem out of memory: exit (the service manager restarts it) rather than run on half-broken
+set "OBS_ARGS=%OBS_JAVA_OPTS% -XX:+ExitOnOutOfMemoryError -jar "%JAR%" "--spring.pid.file=%PIDFILE%""
 set "OBS_LOG=%OBS_HOME%\logs\console.log"
 set "OBS_ERR=%OBS_HOME%\logs\console-error.log"
 set "PID="

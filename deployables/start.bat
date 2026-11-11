@@ -104,7 +104,7 @@ exit /b %errorlevel%
 echo Starting EBX Data Observability in the foreground: %URL%
 if "%FIRST%"=="yes" call "%APP_HOME%\bin\common.cmd" :print_setup
 pushd "%APP_HOME%"
-"%JAVA%" %OBS_JAVA_OPTS% -jar "%JAR%" "--spring.pid.file=%PIDFILE%"
+"%JAVA%" %OBS_JAVA_OPTS% -XX:+ExitOnOutOfMemoryError -jar "%JAR%" "--spring.pid.file=%PIDFILE%"
 set "RC=%errorlevel%"
 popd
 exit /b %RC%

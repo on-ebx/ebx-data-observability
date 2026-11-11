@@ -280,6 +280,8 @@ The defaults suit dozens of environments checked every 5 s with many people watc
 - **Report**: chart data and configuration warnings are cached for a few seconds, so 50 open browsers cost about as much as one. **Check now** runs one forced cycle at a time.
 - **Web server**: up to 200 request threads, gzip, graceful stop (20 s), sessions so the password is checked once per login. After 10 wrong passwords an address is blocked for 15 minutes.
 - **Safety limits**: EBX answers above 8 MB are not read; log reading is capped at 4 MB per file per cycle; notification queue 2,000 messages; secret files above 64 KB are refused.
+- **Browser**: every page asset and answer is compressed (scripts, styles, translations, JSON). A report open in a hidden browser tab stops refreshing and catches up the moment it is shown again, so many open tabs cost nothing. In English the page is not re-scanned for translation on each refresh.
+- **Out of memory**: the JVM is always started with `-XX:+ExitOnOutOfMemoryError`, so instead of running on half-broken it exits and the service manager (WinSW, systemd, launchd) restarts it.
 - **Memory**: for 50+ environments start the JVM with `-Xmx1g` (`set OBS_JAVA_OPTS=-Xmx1g` before `scripts\start.cmd`).
 
 ## First start: guided setup
@@ -337,6 +339,7 @@ Other settings file: `set OBS_CONFIG=C:\path\my.properties` before starting. Mor
 | `/api/v1/...` | viewer (GET) / admin (changes) | Same data as JSON |
 | `/actuator/prometheus` | open (set `obs.metrics.prometheus.public=false` to require admin) | Prometheus scrape; metrics start with `ebx_obs_` |
 | `/actuator/health` | open | Liveness of the module itself |
+| `/api/v1/admin/diagnostics/{id}/...` | admin | Thread dump, class histogram, garbage collection and flight recording of an environment's EBX JVM |
 | `/api/v1/jmx/local` | admin | Java processes on this machine (EBX ones flagged), for local JMX |
 | `PUT /api/v1/config/edition` | admin | Switch between `lite` and `full` |
 | `/mcp` | MCP client token | MCP server (Streamable HTTP, JSON responses) |
@@ -406,6 +409,17 @@ Each client has its own token (`obs.ai.mcp.tokens[n]`). Claude Desktop example, 
 
 AI summaries (`obs.ai.llm.provider=anthropic|openai|azure-openai|ollama`) send only alert and event text, with emails and secrets masked. They are limited by `obs.ai.summary.daily-token-budget`. With `none`, a built-in summary is used.
 
+## Overview layout
+
+Arrange the **Overview** your way; it is saved for your sign-in (so it follows you to any browser) and kept in the browser too.
+
+- **Move**: drag the ⠿ handle of a tile, chart or environment card.
+- **Resize**: drag a card's bottom-right corner. Width snaps to 1, 2 or 3 columns, height in 20 px steps; double-click the corner for the default size. A wide environment card shows its lines in two columns.
+- **Layout**: *Standard*, *Compact* (more, smaller cards), *Environments first*, *Charts first*, or *Wall screen* (big text, full width). Tick **Tiles**, **Charts** and **Environments** to show or hide each section.
+- **Reset layout** goes back to the standard layout: order, sizes and sections.
+
+The Overview uses wide screens (up to 2200 px; Compact 2560 px; Wall screen the full width) and adds columns as the window grows, up to a limit per layout so cards never become tiny; on a phone everything stacks in one column.
+
 ## Events: pages and clean-up
 
 The **Events** tab shows 10, 50 or 100 events per page (remembered in the browser), with the total and first/previous/next/last page buttons. Administrators can delete events to keep the store small:
@@ -415,6 +429,17 @@ The **Events** tab shows 10, 50 or 100 events per page (remembered in the browse
 - **Delete all matching**: every event that matches the current search and filters.
 
 Each asks first and says how many events it will delete. The space is given back to the store file at once. To stop a recurring line instead of deleting it again and again, make it a **Known issue**.
+
+## Diagnostics (administrators)
+
+Open an environment on the **Overview**: administrators see a **Diagnostics** section there. It works through the environment's JMX connection, so JMX must be on (local attach or a remote port; a remote JMX user needs `readwrite` access, `readonly` is not enough to run these).
+
+- **Thread dump**: every thread, its stack and the locks it holds or waits for, like `jstack -l`; downloaded as a `.txt`. Safe at any time. When EBX is slow or stuck, take two or three a few seconds apart and compare them.
+- **Flight recording (JFR)**: records what EBX spends its time and memory on, for 1, 2, 5 or 10 minutes, with low overhead (the JDK's `default` settings). The page counts down; then **Download recording** gives the `.jfr` file, to open in JDK Mission Control. One recording at a time per environment; a finished one is kept on the EBX machine for an hour, then discarded. **Discard** stops and deletes it.
+- **Class histogram**: which classes fill the heap, like `jcmd GC.class_histogram`; downloaded as a `.txt`. Java runs a full garbage collection first, so EBX pauses briefly.
+- **Garbage collection**: asks Java to free unused memory now and shows the heap before and after. EBX pauses while it runs (longer on a large heap). It rarely helps: Java collects by itself, and memory that stays high after a collection is in use. Use it to confirm a leak (old generation still high afterwards), not as a fix.
+
+Each action asks first where it pauses EBX, runs one at a time per environment, and is recorded in **Events** with who ran it. The files can hold class names, thread names and SQL text from EBX: share them as you would a log.
 
 ## Known issues (ignore rules)
 
@@ -446,6 +471,7 @@ src/main/java/com/on/ebx/observability
   ebx/      EBX REST client and response readers
   collect/  probes (health, database, workflow, tables), JMX (remote and local attach),
             EBX and Tomcat log follower, collection loop
+  diag/     admin diagnostics: thread dump, class histogram, GC, flight recording (JFR)
   alert/    alert engine and known-issue rules
   notify/   email and webhook
   metrics/  Micrometer metrics (Prometheus / OTLP)

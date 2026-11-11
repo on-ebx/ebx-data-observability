@@ -63,30 +63,153 @@
   function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } return null; }
   var isFull = function () { return state.fleet && state.fleet.edition === 'full'; };
 
-  // ------------------------------------------------------------------ drag-and-drop layout (pointer events: mouse, pen and touch)
-  var drag = null;
-  function orderKey(c) { return 'obs.order.' + c.dataset.sort; }
+  // ------------------------------------------------------------------ Overview layout: preset, sections, order and card sizes
+  // Saved for the signed-in user on the server (follows them to any browser), with a copy in this browser.
+  var LAYOUTS = {
+    standard: 'Standard',
+    compact: 'Compact',
+    environments: 'Environments first',
+    charts: 'Charts first',
+    wall: 'Wall screen'
+  };
+  var SECTIONS = [['kpis', 'Tiles'], ['glance', 'Charts'], ['envs', 'Environments']];
+  var RESIZABLE = { kpis: 1, glance: 1, envs: 1 };
+  function defaultLayout() { return { v: 1, preset: 'standard', hide: {}, order: {}, size: {} }; }
+  var L = defaultLayout();
+  (function fromBrowser() {
+    try {
+      var saved = JSON.parse(store('obs.layout') || 'null');
+      if (saved && saved.v === 1) { L = Object.assign(defaultLayout(), saved); return; }
+      // older releases kept only the order, one key per container
+      Object.keys(localStorage).forEach(function (k) { if (k.indexOf('obs.order.') === 0) L.order[k.substring(10)] = JSON.parse(localStorage.getItem(k)); });
+    } catch (e) { }
+  })();
+  var layoutSaveTimer = null, layoutFromServer = false;
+  function saveLayout() {
+    store('obs.layout', JSON.stringify(L));
+    clearTimeout(layoutSaveTimer);
+    layoutSaveTimer = setTimeout(function () {
+      api('PUT', 'api/v1/me/layout', L).then(function () { $('layoutSaved').textContent = 'Saved to your account'; })
+        .catch(function () { $('layoutSaved').textContent = 'Saved in this browser'; });
+    }, 600);
+  }
+  function loadLayoutFromServer() {
+    return api('GET', 'api/v1/me/layout').then(function (saved) {
+      if (saved && saved.v === 1) { L = Object.assign(defaultLayout(), saved); store('obs.layout', JSON.stringify(L)); layoutFromServer = true; }
+      $('layoutSaved').textContent = layoutFromServer ? 'Saved to your account' : '';
+    }).catch(function () { });
+  }
+  function applyPreset() {
+    var v = $('view-overview');
+    v.dataset.layout = LAYOUTS[L.preset] ? L.preset : 'standard';
+    SECTIONS.forEach(function (sec) { $(sec[0]).classList.toggle('sec-hidden', !!L.hide[sec[0]]); });
+    $('layoutSel').value = v.dataset.layout;
+    document.querySelectorAll('#layoutShow input').forEach(function (c) { c.checked = !L.hide[c.value]; });
+  }
+  function orderKey(c) { return c.dataset.sort; }
   function keyed(c) { return Array.prototype.filter.call(c.children, function (el) { return el.dataset && el.dataset.key; }); }
   function applyOrder(c) {
     if (!c || !c.dataset.sort) return;
-    var saved = null;
-    try { saved = JSON.parse(store(orderKey(c)) || 'null'); } catch (e) { saved = null; }
-    if (!saved || !saved.length) return;
-    var items = {};
-    keyed(c).forEach(function (el) { items[el.dataset.key] = el; });
-    var rank = {};
-    saved.forEach(function (k, i) { rank[k] = i; });
-    // unknown (new) items keep their default neighbours: place them after the item that precedes them by default
-    var defaults = keyed(c).map(function (el) { return el.dataset.key; });
-    var ordered = saved.filter(function (k) { return items[k]; });
-    defaults.forEach(function (k, i) {
-      if (k in rank) return;
-      var prev = i > 0 ? ordered.indexOf(defaults[i - 1]) : -1;
-      ordered.splice(prev + 1, 0, k);
-    });
-    ordered.forEach(function (k) { c.appendChild(items[k]); });
+    var saved = L.order[orderKey(c)];
+    if (saved && saved.length) {
+      var items = {};
+      keyed(c).forEach(function (el) { items[el.dataset.key] = el; });
+      var rank = {};
+      saved.forEach(function (k, i) { rank[k] = i; });
+      // unknown (new) items keep their default neighbours: place them after the item that precedes them by default
+      var defaults = keyed(c).map(function (el) { return el.dataset.key; });
+      var ordered = saved.filter(function (k) { return items[k]; });
+      defaults.forEach(function (k, i) {
+        if (k in rank) return;
+        var prev = i > 0 ? ordered.indexOf(defaults[i - 1]) : -1;
+        ordered.splice(prev + 1, 0, k);
+      });
+      ordered.forEach(function (k) { c.appendChild(items[k]); });
+    }
+    if (RESIZABLE[c.dataset.sort]) decorate(c);
   }
-  function saveOrder(c) { store(orderKey(c), JSON.stringify(keyed(c).map(function (el) { return el.dataset.key; }))); }
+  function saveOrder(c) { L.order[orderKey(c)] = keyed(c).map(function (el) { return el.dataset.key; }); saveLayout(); }
+
+  // card sizes: width in grid columns (1-3, never more than the row has), height in px (empty = natural)
+  function sizeKey(c, el) { return c.dataset.sort + ':' + el.dataset.key; }
+  function columns(c) {
+    var t = getComputedStyle(c).gridTemplateColumns || '';
+    return Math.max(1, t.split(' ').filter(function (x) { return x && parseFloat(x) > 0; }).length);
+  }
+  function applySizes(c) {
+    var cols = columns(c);
+    keyed(c).forEach(function (el) {
+      var sz = L.size[sizeKey(c, el)] || {};
+      var w = Math.min(sz.w || 1, cols);
+      el.style.gridColumn = w > 1 ? 'span ' + w : '';
+      el.style.minHeight = sz.h && cols > 1 ? sz.h + 'px' : '';   // one column (phone): natural height
+      el.classList.toggle('sized', !!(sz.w > 1 || sz.h));
+    });
+  }
+  function decorate(c) {
+    keyed(c).forEach(function (el) {
+      if (!el.querySelector(':scope > .rsz')) {
+        var h = document.createElement('span');
+        h.className = 'rsz';
+        h.title = 'Drag to resize · double-click for the default size';
+        h.setAttribute('aria-hidden', 'true');
+        el.appendChild(h);
+      }
+    });
+    applySizes(c);
+  }
+  var rsz = null;
+  document.addEventListener('pointerdown', function (e) {
+    var h = e.target.closest && e.target.closest('.rsz');
+    if (!h || e.button > 0) return;
+    var el = h.parentElement, c = el.parentElement;
+    if (!c || !RESIZABLE[c.dataset.sort]) return;
+    e.preventDefault(); e.stopPropagation();
+    var r = el.getBoundingClientRect(), z = zoom || 1;
+    var cols = columns(c), gap = parseFloat(getComputedStyle(c).columnGap) || 12;
+    var colW = (c.getBoundingClientRect().width / z - gap * (cols - 1)) / cols;
+    el.style.minHeight = '';
+    var natural = el.getBoundingClientRect().height / z;
+    rsz = { el: el, c: c, x: e.clientX, y: e.clientY, w0: r.width / z, h0: r.height / z, natural: natural, colW: colW, gap: gap, cols: cols, z: z };
+    el.classList.add('resizing');
+    document.body.classList.add('is-resizing');
+  }, true);
+  document.addEventListener('pointermove', function (e) {
+    if (!rsz) return;
+    var d = rsz, k = sizeKey(d.c, d.el);
+    var w = Math.max(1, Math.min(Math.min(3, d.cols), Math.round((d.w0 + (e.clientX - d.x) / d.z + d.gap) / (d.colW + d.gap))));
+    var h = Math.round((d.h0 + (e.clientY - d.y) / d.z) / 20) * 20;
+    var sz = { w: w, h: h > d.natural + 10 ? h : 0 };
+    L.size[k] = sz;
+    applySizes(d.c);
+  });
+  var justResized = false;
+  // the click that ends a resize must not also open the card or tile
+  document.addEventListener('click', function (e) { if (justResized) { e.preventDefault(); e.stopPropagation(); justResized = false; } }, true);
+  function endResize() {
+    if (!rsz) return;
+    var d = rsz; rsz = null;
+    justResized = true;
+    setTimeout(function () { justResized = false; }, 0);
+    d.el.classList.remove('resizing');
+    document.body.classList.remove('is-resizing');
+    var k = sizeKey(d.c, d.el), sz = L.size[k];
+    if (sz && sz.w <= 1 && !sz.h) delete L.size[k];
+    saveLayout();
+    redrawCharts();
+  }
+  document.addEventListener('pointerup', endResize);
+  document.addEventListener('pointercancel', endResize);
+  document.addEventListener('dblclick', function (e) {
+    var h = e.target.closest && e.target.closest('.rsz');
+    if (!h) return;
+    var el = h.parentElement, c = el.parentElement;
+    delete L.size[sizeKey(c, el)];
+    applySizes(c); saveLayout(); redrawCharts();
+  });
+  function refitSizes() { ['kpis', 'glance', 'envs'].forEach(function (id) { if ($(id)) applySizes($(id)); }); }
+
+  var drag = null;
   function endDrag(cancel) {
     if (!drag) return;
     var d = drag;
@@ -150,12 +273,23 @@
     saveOrder(c);
     el.querySelector('.grip').focus();
   });
-  window.addEventListener('resize', function () { clearTimeout(redrawCharts.h); redrawCharts.h = setTimeout(redrawCharts, 150); });
+  window.addEventListener('resize', function () { clearTimeout(redrawCharts.h); redrawCharts.h = setTimeout(function () { refitSizes(); redrawCharts(); }, 150); });
   function resetLayout() {
-    try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf('obs.order.') === 0) localStorage.removeItem(k); }); } catch (e) { }
-    toast('Layout reset');
+    L = defaultLayout();
+    try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf('obs.order.') === 0 || k === 'obs.layout') localStorage.removeItem(k); }); } catch (e) { }
+    api('DELETE', 'api/v1/me/layout').catch(function () { });
+    $('layoutSaved').textContent = '';
+    applyPreset();
+    toast('Back to the standard layout');
     if (state.fleet) { renderKpis(state.fleet); renderGlance(state.fleet); renderEnvs(state.fleet.instances || []); if (state.selected) renderDetail(state.selected, false); }
   }
+  $('layoutSel').innerHTML = Object.keys(LAYOUTS).map(function (k) { return '<option value="' + k + '">' + LAYOUTS[k] + '</option>'; }).join('');
+  $('layoutShow').innerHTML = SECTIONS.map(function (sec) { return '<label class="plain"><input type="checkbox" value="' + sec[0] + '" checked> ' + sec[1] + '</label>'; }).join('');
+  $('layoutSel').onchange = function () { L.preset = $('layoutSel').value; applyPreset(); saveLayout(); setTimeout(function () { refitSizes(); redrawCharts(); }, 0); };
+  document.querySelectorAll('#layoutShow input').forEach(function (c) {
+    c.onchange = function () { if (c.checked) delete L.hide[c.value]; else L.hide[c.value] = true; applyPreset(); saveLayout(); setTimeout(redrawCharts, 0); };
+  });
+  applyPreset();
 
   // ------------------------------------------------------------------ zoom
   var zoom = Number(store('obs.zoom')) || 1;
@@ -177,6 +311,7 @@
   // ------------------------------------------------------------------ navigation
   function show(tab) {
     state.tab = tab;
+    document.body.dataset.tab = tab;
     document.querySelectorAll('.sub a.tab').forEach(function (a) { a.classList.toggle('active', a.dataset.tab === tab); });
     ['overview', 'alerts', 'events', 'known', 'config'].forEach(function (v) { $('view-' + v).classList.toggle('hidden', v !== tab); });
     if (tab === 'alerts') loadAlerts();
@@ -245,7 +380,15 @@
       schedule((f.interval || 5) * 1000);
     }).catch(function (e) { $('liveText').textContent = 'Report unavailable: ' + e.message; $('live').classList.add('stale'); schedule(10000); });
   }
-  function schedule(ms) { clearTimeout(state.timer); state.timer = setTimeout(loadFleet, Math.max(3000, ms)); }
+  // a hidden browser tab does not poll: nobody looks at it, and many open tabs would load the server for nothing.
+  // It refreshes at once when it is shown again.
+  function schedule(ms) {
+    clearTimeout(state.timer);
+    state.timer = setTimeout(function () { if (document.hidden) { state.paused = true; return; } loadFleet(); }, Math.max(3000, ms));
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && state.paused) { state.paused = false; loadFleet(); }
+  });
 
   function renderWarnings(ws) {
     var important = ws.filter(function (w) { return w.level !== 'INFO'; });
@@ -276,7 +419,7 @@
     $('kpis').innerHTML = tiles.map(function (k) {
       return '<div class="kpi tone-' + k.tone + '" data-key="' + k.icon + '" data-go="' + k.go + '">' + grip() + '<div class="badge">' + ic(k.icon, 'lg') + '</div><div><div class="v">' + esc(k.v) + '</div><div class="l">' + esc(k.l) + '</div><div class="s">' + esc(k.s) + '</div></div></div>';
     }).join('');
-    document.querySelectorAll('.kpi[data-go]').forEach(function (el) { el.onclick = function (e) { if (!e.target.closest('.grip')) location.hash = el.dataset.go; }; });
+    document.querySelectorAll('.kpi[data-go]').forEach(function (el) { el.onclick = function (e) { if (!e.target.closest('.grip') && !e.target.closest('.rsz')) location.hash = el.dataset.go; }; });
     applyOrder($('kpis'));
   }
 
@@ -417,7 +560,7 @@
     }).join('');
     document.querySelectorAll('.env').forEach(function (el) {
       el.addEventListener('click', function (e) {
-        if (e.target.closest('a') || e.target.closest('[data-why]') || e.target.closest('.grip')) return;
+        if (e.target.closest('a') || e.target.closest('[data-why]') || e.target.closest('.grip') || e.target.closest('.rsz')) return;
         state.selected = state.selected === el.dataset.id ? null : el.dataset.id;
         renderEnvs(state.fleet.instances);
         renderDetail(state.selected, true);
@@ -443,6 +586,105 @@
     ['Requests per minute', 'http_requests_per_min', ''], ['HTTP 5xx per minute', 'http_5xx_per_min', ''], ['Repository heartbeat', 'db_heartbeat_ms', ' ms'],
     ['Workflow service', 'workflow_latency_ms', ' ms'], ['Free machine RAM', 'machine_free_ram_mb', ' MB']
   ];
+
+  // ------------------------------------------------------------------ diagnostics on the EBX JVM (administrators)
+  // Thread dump, flight recording (JFR), class histogram and garbage collection, over the JMX connection.
+  var diag = {};   // environment id -> { rec: recording status, msg: last result, busy: action running }
+  function diagState(id) { return diag[id] || (diag[id] = { rec: null, msg: '', busy: '' }); }
+  function diagBody(s) {
+    var j = s.jvm || {};
+    if (!j.status || j.status === 'OFF') {
+      return '<div class="hint">Turn on memory and threads monitoring (JMX) for this environment to use the diagnostics.</div>';
+    }
+    var d = diagState(s.id), rec = d.rec || { state: 'none' }, busy = d.busy;
+    var dis = busy ? ' disabled' : '';
+    var recHtml;
+    if (rec.state === 'running') {
+      recHtml = '<span class="diagrec">' + ic('timer', 'sm') + 'Recording: <b>' + dur(rec.secondsLeft) + '</b> left</span>' +
+        '<button class="secondary small" type="button" data-diag="cancel"' + dis + '>Discard</button>';
+    } else if (rec.state === 'ready') {
+      recHtml = '<button class="small" type="button" data-diag="download"' + dis + '>' + ic('file', 'sm') + 'Download recording (.jfr' + (rec.sizeBytes ? ', ' + Math.max(1, Math.round(rec.sizeBytes / 1048576)) + ' MB' : '') + ')</button>' +
+        '<button class="secondary small" type="button" data-diag="cancel"' + dis + '>Discard</button>';
+    } else {
+      var secs = d.secs || 120;
+      recHtml = '<select id="diagSecs">' + [[60, '1 minute'], [120, '2 minutes'], [300, '5 minutes'], [600, '10 minutes']].map(function (o) {
+        return '<option value="' + o[0] + '"' + (o[0] === secs ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+        '<button class="secondary small" type="button" data-diag="record"' + dis + '>' + ic('zap', 'sm') + 'Start recording</button>';
+    }
+    return '<div class="diag">' +
+      '<div class="drow"><div><b>Thread dump</b><div class="hint">Every thread and what it waits for, like jstack. Safe at any time: take two or three, a few seconds apart, when EBX is slow or stuck.</div></div>' +
+        '<button class="secondary small" type="button" data-diag="threads"' + dis + '>' + ic('file', 'sm') + 'Download (.txt)</button></div>' +
+      '<div class="drow"><div><b>Flight recording (JFR)</b><div class="hint">What EBX spends its time and memory on, with low overhead. Open it in JDK Mission Control.</div></div>' +
+        '<span class="dact">' + recHtml + '</span></div>' +
+      '<div class="drow"><div><b>Class histogram</b><div class="hint">Which classes fill the memory. Runs a full garbage collection first: EBX pauses briefly.</div></div>' +
+        '<button class="secondary small" type="button" data-diag="histogram"' + dis + '>' + ic('file', 'sm') + 'Download (.txt)</button></div>' +
+      '<div class="drow"><div><b>Garbage collection</b><div class="hint">Asks Java to free unused memory now. EBX pauses while it runs, and it rarely helps: Java does this by itself.</div></div>' +
+        '<button class="danger small" type="button" data-diag="gc"' + dis + '>' + ic('refresh', 'sm') + 'Run now</button></div>' +
+      (busy ? '<div class="hint diagmsg">' + esc(busy) + '...</div>' : d.msg ? '<div class="diagmsg ' + (d.err ? 'pathbad' : 'pathok') + '">' + esc(d.msg) + '</div>' : '') +
+      '<div class="hint">Administrators only. Each action is recorded in Events.</div></div>';
+  }
+  function diagUrl(id, path) { return 'api/v1/admin/diagnostics/' + encodeURIComponent(id) + '/' + path; }
+  // a file answer (thread dump, histogram, recording) becomes a download in the browser
+  function diagDownload(method, url, fallbackName) {
+    return fetch(url, { method: method, credentials: 'same-origin' }).then(function (r) {
+      if (!r.ok) return r.text().then(function (t) { var m; try { m = JSON.parse(t).error; } catch (e) { m = null; } throw new Error(m || ('HTTP ' + r.status)); });
+      var cd = r.headers.get('Content-Disposition') || '', m = /filename="?([^";]+)"?/.exec(cd);
+      return r.blob().then(function (b) {
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(b); a.download = m ? m[1] : fallbackName;
+        document.body.appendChild(a); a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+        return b.size;
+      });
+    });
+  }
+  function diagRefresh(id) { if (state.selected === id) renderDetail(id, false); }
+  function diagPoll(id) {
+    var d = diagState(id);
+    clearTimeout(d.timer);
+    api('GET', diagUrl(id, 'recording')).then(function (rec) {
+      d.rec = rec;
+      diagRefresh(id);
+      if (rec.state === 'running') d.timer = setTimeout(function () { diagPoll(id); }, Math.min(5000, Math.max(1000, (rec.secondsLeft || 1) * 1000)));
+    }).catch(function () { });
+  }
+  function wireDiag(s) {
+    var id = s.id, d = diagState(id);
+    if (!d.polled) { d.polled = true; diagPoll(id); }   // a recording started earlier, maybe by someone else
+    function run(label, p) {
+      d.busy = label; d.msg = ''; d.err = false; diagRefresh(id);
+      return p.then(function (msg) { d.busy = ''; d.msg = msg; d.err = false; diagRefresh(id); })
+        .catch(function (e) { d.busy = ''; d.msg = e.message; d.err = true; diagRefresh(id); });
+    }
+    if ($('diagSecs')) $('diagSecs').onchange = function () { d.secs = Number($('diagSecs').value); };
+    document.querySelectorAll('#detail [data-diag]').forEach(function (b) {
+      b.onclick = function () {
+        var a = b.dataset.diag, name = nm(id);
+        if (a === 'threads') run('Taking a thread dump', diagDownload('POST', diagUrl(id, 'thread-dump'), id + '-threads.txt').then(function (n) { return 'Thread dump downloaded (' + Math.max(1, Math.round(n / 1024)) + ' KB).'; }));
+        if (a === 'histogram') {
+          if (!confirm('Take a class histogram of ' + name + '? Java runs a full garbage collection first, so EBX pauses briefly.')) return;
+          run('Taking a class histogram', diagDownload('POST', diagUrl(id, 'class-histogram'), id + '-classes.txt').then(function (n) { return 'Class histogram downloaded (' + Math.max(1, Math.round(n / 1024)) + ' KB).'; }));
+        }
+        if (a === 'gc') {
+          if (!confirm('Run a full garbage collection on ' + name + ' now? EBX pauses while it runs (longer on a large heap).')) return;
+          run('Running garbage collection', api('POST', diagUrl(id, 'gc')).then(function (r) {
+            return 'Heap ' + r.beforeMb + ' MB before, ' + r.afterMb + ' MB after: ' + r.freedMb + ' MB freed in ' + r.tookMs + ' ms.';
+          }));
+        }
+        if (a === 'record') {
+          var secs = Number(($('diagSecs') || {}).value || 120);
+          run('Starting the recording', api('POST', diagUrl(id, 'recording?seconds=' + secs)).then(function (rec) { d.rec = rec; diagPoll(id); return 'Recording started.'; }));
+        }
+        if (a === 'download') run('Downloading the recording', diagDownload('GET', diagUrl(id, 'recording/download'), id + '.jfr').then(function (n) {
+          d.rec = { state: 'none' }; return 'Recording downloaded (' + Math.max(1, Math.round(n / 1048576)) + ' MB).';
+        }));
+        if (a === 'cancel') {
+          if (!confirm('Discard this recording?')) return;
+          run('Discarding', api('DELETE', diagUrl(id, 'recording')).then(function () { d.rec = { state: 'none' }; return 'Recording discarded.'; }));
+        }
+      };
+    });
+  }
 
   function renderDetail(id, scroll) {
     var box = $('detail');
@@ -512,6 +754,7 @@
       return '<span class="k">' + (slow ? ic('warn', 'sm') + ' ' : '') + esc(k) + '</span><span class="bar' + (slow ? ' slow' : '') + '"><i style="width:' + Math.max(2, 100 * ms / maxMs).toFixed(1) + '%"></i></span><span class="v' + (slow ? ' slow' : '') + '">' + (ms >= 1000 ? (ms / 1000).toFixed(1) + ' s' : ms + ' ms') + '</span>';
     }).join('') + '</div><div class="hint" style="margin-top:8px">Every call has a time limit, so EBX is never kept busy. Anything slower than ' + Math.round(slowMs / 1000) + ' s raises a warning.</div>');
 
+    if (state.me.admin) sec('diag', 6, 'cpu', 'Diagnostics', diagBody(s));
     if (s.logs && s.logs.lastError) sec('lasterror', 6, 'file', 'Last error in the EBX logs', '<div class="mono logline">' + esc(s.logs.lastError) + '</div>');
     html += '<div class="dgrid" data-sort="detail-' + (s.edition === 'full' ? 'full' : 'lite') + '">' + secs.join('') + '</div>';
 
@@ -520,9 +763,10 @@
     box.innerHTML = html;
     if (aiOpen) { $('aiOneOut').classList.remove('hidden'); $('aiOneOut').textContent = aiOpen; }
     $('aiOne').onclick = function () { aiSummary(s.id, $('aiOneOut')); };
+    if (state.me.admin) wireDiag(s);
     $('closeDetail').onclick = function () { state.selected = null; renderEnvs(state.fleet.instances); renderDetail(null); };
     document.querySelectorAll('#ranges [data-range]').forEach(function (b) { b.onclick = function () { state.range = Number(b.dataset.range); renderDetail(s.id, false); }; });
-    document.querySelectorAll('.chart').forEach(function (c) { c.onclick = function (e) { if (!e.target.closest('.grip')) openModal(s.id, c.dataset.metric, c.dataset.title, c.dataset.unit); }; });
+    document.querySelectorAll('.chart').forEach(function (c) { c.onclick = function (e) { if (!e.target.closest('.grip') && !e.target.closest('.rsz')) openModal(s.id, c.dataset.metric, c.dataset.title, c.dataset.unit); }; });
     box.querySelectorAll('[data-sort]').forEach(applyOrder);
     document.querySelectorAll('[data-goto]').forEach(function (a) { a.onclick = function () { state.cfgPane = a.dataset.goto; }; });
     CHARTS.forEach(function (c) { loadChart(s.id, c[1], c[2]); });
@@ -1473,6 +1717,10 @@
   };
 
   // ------------------------------------------------------------------ start
+  loadLayoutFromServer().then(function () {
+    applyPreset();
+    if (state.fleet) { renderKpis(state.fleet); renderGlance(state.fleet); renderEnvs(state.fleet.instances || []); }
+  });
   api('GET', 'api/v1/me').then(function (me) {
     state.me = me;
     $('user').textContent = me.user + (me.admin ? ' · admin' : ' · viewer');

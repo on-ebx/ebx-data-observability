@@ -63,6 +63,16 @@ public class WebServerConfig {
         }
     }
 
+    /** The translation files are UTF-8 text (not a download), so they can be compressed and cached like the rest. */
+    @Bean
+    WebServerFactoryCustomizer<TomcatServletWebServerFactory> obsMimeTypes() {
+        return factory -> {
+            org.springframework.boot.web.server.MimeMappings m = new org.springframework.boot.web.server.MimeMappings(factory.getMimeMappings());
+            m.add("properties", "text/plain;charset=UTF-8");
+            factory.setMimeMappings(m);
+        };
+    }
+
     @Bean
     WebServerFactoryCustomizer<TomcatServletWebServerFactory> obsPorts(ConfigService config, SecretResolver secrets) {
         return (LastCustomizer) factory -> {

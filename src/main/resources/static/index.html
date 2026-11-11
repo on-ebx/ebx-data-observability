@@ -42,8 +42,13 @@
     <section id="view-overview">
       <div class="ovbar">
         <div><h2 style="margin:0"><svg class="i"><use href="#i-grid"/></svg>EBX Platform Health</h2>
-          <div class="hint">Drag the <svg class="i sm"><use href="#i-grip"/></svg> handle on any tile, card, panel or chart to arrange the page your way. Your layout is kept in this browser.</div></div>
-        <button class="secondary small" id="resetLayout" title="Put every tile back in its default place"><svg class="i sm"><use href="#i-undo"/></svg>Reset layout</button>
+          <div class="hint">Drag <svg class="i sm"><use href="#i-grip"/></svg> to move a tile, chart or card; drag its bottom-right corner to resize it (double-click the corner for the default size).</div></div>
+        <div class="layoutbar">
+          <label class="plain">Layout <select id="layoutSel"></select></label>
+          <span class="layoutshow" id="layoutShow"></span>
+          <span class="hint" id="layoutSaved"></span>
+          <button class="secondary small" id="resetLayout" title="Back to the standard layout: order, sizes and sections"><svg class="i sm"><use href="#i-undo"/></svg>Reset layout</button>
+        </div>
       </div>
       <div class="kpis" id="kpis" data-sort="kpis"></div>
       <div class="glance" id="glance" data-sort="glance"></div>

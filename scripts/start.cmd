@@ -43,7 +43,7 @@ echo Starting ebx-data-observability
 echo   settings: %OBS_CONFIG%
 rem Java runs hidden, without a console window of its own: closing a window or pressing Ctrl+C
 rem somewhere cannot stop it while it starts. Its PID is kept for stop.cmd.
-set "OBS_ARGS=%OBS_JAVA_OPTS% -jar "%JAR%""
+set "OBS_ARGS=%OBS_JAVA_OPTS% -XX:+ExitOnOutOfMemoryError -jar "%JAR%""
 set "OBS_LOG=%OBS_HOME%\logs\console.log"
 set "OBS_ERR=%OBS_HOME%\logs\console-error.log"
 set "PID="

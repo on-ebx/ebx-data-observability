@@ -20,7 +20,8 @@ find_java() {
     echo "Install Java 21, set JAVA_HOME, or copy a Java 21 runtime into $APP_HOME/jre."
     return 1
   fi
-  JAVA_OPTS="${OBS_JAVA_OPTS:--Xms256m -Xmx1g}"
+  # out of memory: exit (the service manager restarts it) rather than run on half-broken
+  JAVA_OPTS="${OBS_JAVA_OPTS:--Xms256m -Xmx1g} -XX:+ExitOnOutOfMemoryError"
 }
 
 # ---- the application: next to the scripts (package), or a build in ../target (source checkout)

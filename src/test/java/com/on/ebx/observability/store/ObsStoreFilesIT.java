@@ -93,4 +93,22 @@ class ObsStoreFilesIT {
             s.close();
         }
     }
+
+    @Test
+    void eachUserKeepsTheirOwnLayout() throws Exception {
+        ObsStore s = new ObsStore(config());
+        try {
+            assertThat(s.pref("admin", "overview-layout")).isNull();
+            s.savePref("admin", "overview-layout", "{\"v\":1,\"preset\":\"compact\"}");
+            s.savePref("viewer", "overview-layout", "{\"v\":1,\"preset\":\"wall\"}");
+            s.savePref("admin", "overview-layout", "{\"v\":1,\"preset\":\"charts\"}");   // replaces
+            assertThat(s.pref("admin", "overview-layout")).contains("charts");
+            assertThat(s.pref("viewer", "overview-layout")).contains("wall");
+            s.deletePref("admin", "overview-layout");
+            assertThat(s.pref("admin", "overview-layout")).isNull();
+            assertThat(s.pref("viewer", "overview-layout")).isNotNull();
+        } finally {
+            s.close();
+        }
+    }
 }

@@ -57,6 +57,8 @@ public class SecurityConfig {
                     // first-run setup: the controller itself allows it only while needed, from this machine or for an admin
                     a.requestMatchers("/api/v1/setup/**").permitAll();
                     a.requestMatchers("/api/v1/admin/**").hasRole("ADMIN");
+                    // a user's own screen preferences: viewers may change them too
+                    a.requestMatchers("/api/v1/me/**").hasRole("VIEWER");
                     a.requestMatchers(HttpMethod.GET, "/api/**").hasRole("VIEWER");
                     a.requestMatchers("/api/**").hasRole("ADMIN");
                     a.requestMatchers("/actuator/**").hasRole("ADMIN");

@@ -528,3 +528,93 @@ input.autoid { background: transparent; color: var(--muted); border-style: dashe
 .pager select { width: auto; padding: 4px 8px; margin-left: 6px; }
 .evtable th.evck, .evtable td.evck { width: 28px; padding-right: 0; }
 .evtable tr.sel td { background: var(--main-soft); }
+
+/* ================================================================ Overview: layouts, sizes, look */
+/* the Overview may use wide screens (other tabs keep a readable width); each layout sets how far */
+body[data-tab="overview"] main { max-width: var(--ov-max, 2200px); }
+#view-overview:not(.hidden) { display: flex; flex-direction: column;
+  --env-min: 330px; --env-cols: 5; --kpi-min: 220px; --kpi-cols: 6; --glance-min: 250px; --glance-cols: 6; --card-pad: 16px; --card-radius: 14px; }
+#view-overview > .ovbar { order: 0; }
+#view-overview > #kpis { order: 1; }
+#view-overview > #glance { order: 2; }
+#view-overview > #envs { order: 3; }
+#view-overview > #detail { order: 9; }
+#view-overview .sec-hidden { display: none !important; }
+#view-overview[data-layout="compact"] { --env-min: 270px; --env-cols: 7; --kpi-min: 180px; --kpi-cols: 8; --glance-min: 210px; --glance-cols: 8; --card-pad: 12px; --card-radius: 12px; }
+body[data-tab="overview"]:has(#view-overview[data-layout="compact"]) main { --ov-max: 2560px; }
+#view-overview[data-layout="environments"] { --env-min: 360px; }
+#view-overview[data-layout="environments"] > #envs { order: 1; margin-bottom: 16px; }
+#view-overview[data-layout="environments"] > #kpis { order: 2; }
+#view-overview[data-layout="environments"] > #glance { order: 3; }
+#view-overview[data-layout="charts"] > #glance { order: 1; }
+#view-overview[data-layout="charts"] > #kpis { order: 2; }
+#view-overview[data-layout="wall"] { --env-min: 420px; --env-cols: 4; --kpi-min: 260px; --kpi-cols: 4; --glance-min: 300px; --glance-cols: 5; --card-pad: 20px; --card-radius: 16px; }
+body[data-tab="overview"]:has(#view-overview[data-layout="wall"]) main { --ov-max: 100%; }
+#view-overview[data-layout="wall"] > #envs { order: 2; margin-bottom: 16px; }
+#view-overview[data-layout="wall"] > #glance { order: 3; }
+#view-overview[data-layout="wall"] .kpi .v { font-size: 34px; }
+#view-overview[data-layout="wall"] .env .name { font-size: 21px; }
+#view-overview[data-layout="wall"] .lines { font-size: 15px; }
+#view-overview[data-layout="compact"] .kpi .badge { width: 40px; height: 40px; border-radius: 11px; }
+#view-overview[data-layout="compact"] .kpi .v { font-size: 21px; }
+#view-overview[data-layout="compact"] .lines { gap: 4px 8px; font-size: 12.5px; }
+
+/* columns grow with the window, but never past a set number: wide screens get more, not huge, cards */
+#view-overview #envs { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(var(--env-min), calc((100% - (var(--env-cols) - 1) * 14px) / var(--env-cols)))), 1fr)); }
+#view-overview #kpis { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(var(--kpi-min), calc((100% - (var(--kpi-cols) - 1) * 12px) / var(--kpi-cols)))), 1fr)); }
+#view-overview #glance { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(var(--glance-min), calc((100% - (var(--glance-cols) - 1) * 12px) / var(--glance-cols)))), 1fr)); }
+#view-overview #envs, #view-overview #kpis, #view-overview #glance { grid-auto-flow: row dense; align-items: stretch; }
+
+/* toolbar */
+.layoutbar { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; }
+.layoutbar select { width: auto; padding: 5px 28px 5px 10px; margin-left: 6px; }
+.layoutshow { display: inline-flex; gap: 12px; flex-wrap: wrap; padding: 4px 12px; border: 1px solid var(--line); border-radius: 20px; background: var(--panel); }
+.layoutshow label.plain { font-size: 13px; }
+.layoutbar #resetLayout { width: auto; }
+
+/* the look: soft depth, rounded corners, a status glow at the top of each environment */
+#view-overview .kpi, #view-overview .gcard, #view-overview .env {
+  border-radius: var(--card-radius); border: 1px solid #E7E6F0;
+  box-shadow: 0 1px 2px rgba(7,7,60,.04), 0 8px 24px -16px rgba(7,7,60,.22);
+  transition: box-shadow .2s, transform .2s, border-color .2s; }
+#view-overview .kpi { padding: var(--card-pad); background: linear-gradient(160deg, #fff 55%, #FAF8FF); }
+#view-overview .kpi:hover, #view-overview .env:hover, #view-overview .gcard:hover { box-shadow: 0 2px 4px rgba(7,7,60,.05), 0 14px 32px -16px rgba(7,7,60,.30); border-color: #DCD8EE; }
+#view-overview .kpi .badge { box-shadow: inset 0 0 0 1px rgba(255,255,255,.6); }
+#view-overview .gcard { padding: var(--card-pad); background: #fff; }
+#view-overview .gcard .th h3 { font-size: 12px; letter-spacing: .06em; color: var(--label); }
+#view-overview .env { padding: var(--card-pad); border-top-width: 4px; container-type: inline-size; }
+#view-overview .env.OK { background: linear-gradient(180deg, rgba(31,157,107,.07), #fff 72px); }
+#view-overview .env.WARNING { background: linear-gradient(180deg, rgba(178,106,0,.09), #fff 72px); }
+#view-overview .env.CRITICAL { background: linear-gradient(180deg, rgba(215,38,61,.09), #fff 72px); }
+#view-overview .env.selected { outline: none; box-shadow: 0 0 0 2px var(--main), 0 14px 32px -16px rgba(127,23,255,.45); }
+#view-overview .env .url { margin-bottom: 12px; }
+/* a wide environment card shows its lines in two columns instead of stretching them */
+@container (min-width: 600px) {
+  .env .lines { grid-template-columns: 22px auto 1fr 22px auto 1fr; column-gap: 10px; }
+}
+
+/* resize corner */
+#view-overview #kpis > [data-key], #view-overview #glance > [data-key], #view-overview #envs > [data-key] { position: relative; }
+.rsz { position: absolute; right: 3px; bottom: 3px; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none; opacity: 0; transition: opacity .15s; z-index: 2;
+  background: linear-gradient(135deg, transparent 0 45%, var(--label) 45% 52%, transparent 52% 64%, var(--label) 64% 71%, transparent 71% 83%, var(--label) 83% 90%, transparent 90%); border-radius: 0 0 8px 0; }
+[data-key]:hover > .rsz, .resizing > .rsz { opacity: .85; }
+.rsz:hover { opacity: 1; background-color: var(--main-soft); }
+@media (hover: none) { .rsz { opacity: .5; } }
+.resizing { outline: 2px dashed var(--main); outline-offset: 2px; transition: none !important; }
+body.is-resizing, body.is-resizing * { cursor: nwse-resize !important; user-select: none; }
+#view-overview .sized { z-index: 0; }
+@media (max-width: 700px) { .layoutshow { border: 0; padding: 0; } }
+/* long environment names shorten with an ellipsis instead of wrapping the header */
+#view-overview .env .head { min-width: 0; flex-wrap: wrap; row-gap: 4px; }
+#view-overview .env .name { min-width: 0; max-width: 100%; overflow: hidden; }
+#view-overview .env .name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#view-overview .env .name svg { flex: none; }
+/* diagnostics on the EBX JVM (administrators) */
+.diag { display: flex; flex-direction: column; gap: 12px; }
+.diag .drow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.diag .drow > div { flex: 1 1 260px; min-width: 0; }
+.diag .drow button, .diag .dact button { width: auto; flex: 0 0 auto; }
+.diag .dact { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.diag .dact select { width: auto; padding: 4px 8px; }
+.diag .diagrec { display: inline-flex; align-items: center; gap: 6px; color: var(--main); font-weight: 600; font-size: 13px; }
+.diag .diagmsg { font-size: 13px; }

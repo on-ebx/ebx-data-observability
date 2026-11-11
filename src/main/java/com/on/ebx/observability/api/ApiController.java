@@ -159,6 +159,44 @@ public class ApiController {
         return Map.of(dry ? "count" : "deleted", n);
     }
 
+    // ---------------------------------------------------------------- the signed-in user's Overview layout
+    static final String LAYOUT = "overview-layout";
+    static final int MAX_LAYOUT = 64 * 1024;
+
+    /** The saved layout of the signed-in user ({} when none: the default layout). */
+    @GetMapping(value = "/me/layout", produces = "application/json")
+    public String layout(Authentication auth) {
+        String v = auth == null ? null : store.pref(auth.getName(), LAYOUT);
+        return v == null || v.isBlank() ? "{}" : v;
+    }
+
+    /** Saves the layout for the signed-in user (viewers too: it only changes their own screen). */
+    @org.springframework.web.bind.annotation.PutMapping(value = "/me/layout", consumes = "application/json")
+    public Map<String, Object> saveLayout(@RequestBody String json, Authentication auth) {
+        if (auth == null) {
+            throw new IllegalArgumentException("Sign in first.");
+        }
+        if (json == null || json.length() > MAX_LAYOUT || !json.trim().startsWith("{")) {
+            throw new IllegalArgumentException("The layout must be a JSON object under 64 KB.");
+        }
+        try {
+            new com.fasterxml.jackson.databind.ObjectMapper().readTree(json);
+        } catch (Exception e) {
+            throw new IllegalArgumentException("The layout is not valid JSON.");
+        }
+        store.savePref(auth.getName(), LAYOUT, json.trim());
+        return Map.of("saved", true);
+    }
+
+    /** Back to the standard layout. */
+    @org.springframework.web.bind.annotation.DeleteMapping("/me/layout")
+    public Map<String, Object> resetLayout(Authentication auth) {
+        if (auth != null) {
+            store.deletePref(auth.getName(), LAYOUT);
+        }
+        return Map.of("reset", true);
+    }
+
     @GetMapping("/ai/summary")
     public Map<String, Object> aiSummary(@RequestParam(required = false) String instance) {
         return summary.summarize(instance);

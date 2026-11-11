@@ -68,6 +68,19 @@ public class JmxProbe {
         connectPool.shutdownNow();
     }
 
+    /** The (cached) JMX connection to an environment's JVM, for the admin diagnostics. */
+    public MBeanServerConnection mbeanServer(ObsConfig.Instance in) throws Exception {
+        if (!enabled(in)) {
+            throw new IllegalStateException("Memory and threads monitoring (JMX) is off for " + in.displayName() + ": turn it on in its environment settings first.");
+        }
+        try {
+            return connection(in);
+        } catch (Exception e) {
+            drop(in.getId());
+            throw e;
+        }
+    }
+
     public boolean enabled(ObsConfig.Instance in) {
         return in.getJmx() != null && in.getJmx().isEnabled() && (in.getJmx().isLocal() || in.getJmx().serviceUrl() != null);
     }

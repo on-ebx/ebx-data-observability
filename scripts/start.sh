@@ -34,7 +34,7 @@ if running; then
 fi
 mkdir -p "$OBS_HOME/logs"
 cd "$ROOT" || exit 1
-nohup java $OBS_JAVA_OPTS -jar "$JAR" > "$LOG" 2>&1 &
+nohup java $OBS_JAVA_OPTS -XX:+ExitOnOutOfMemoryError -jar "$JAR" > "$LOG" 2>&1 &   # out of memory: exit rather than run on half-broken
 echo $! > "$PIDFILE"
 echo "Started, PID $!. Log: $OBS_HOME/logs/ebx-data-observability.log"
 [ "$LOGS" = yes ] && follow +1

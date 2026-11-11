@@ -403,6 +403,9 @@
   function watch() {
     if (observer || !window.MutationObserver) return;
     observer = new MutationObserver(function (list) {
+      // in English the screen already reads right: nothing to walk on every refresh
+      // (switching language translates or restores the whole page itself)
+      if (lang === 'en') return;
       list.forEach(function (m) {
         if (m.type === 'characterData') doNode(m.target);
         else if (m.type === 'attributes') doAttrs(m.target);

@@ -84,6 +84,8 @@ public class ObsStore {
                     + "severity VARCHAR, status VARCHAR, title VARCHAR, detail VARCHAR, first_seen BIGINT, last_seen BIGINT, "
                     + "last_notified BIGINT, resolved_at BIGINT, occurrences BIGINT, suppressed_by VARCHAR)");
             s.execute("CREATE TABLE IF NOT EXISTS proposals(id VARCHAR PRIMARY KEY, ts BIGINT, client VARCHAR, payload VARCHAR, status VARCHAR, decided_by VARCHAR)");
+            // per-user screen preferences (the Overview layout)
+            s.execute("CREATE TABLE IF NOT EXISTS prefs(username VARCHAR, name VARCHAR, value VARCHAR, updated BIGINT, PRIMARY KEY(username, name))");
             try (ResultSet rs = s.executeQuery("SELECT COALESCE(MAX(id), 0) FROM events")) {
                 rs.next();
                 eventSeq.set(rs.getLong(1));
@@ -595,6 +597,43 @@ public class ObsStore {
     private static void bind(PreparedStatement ps, List<Object> args) throws SQLException {
         for (int i = 0; i < args.size(); i++) {
             ps.setObject(i + 1, args.get(i));
+        }
+    }
+
+    // ---------------------------------------------------------------- per-user preferences
+    /** A user's saved preference (for example "overview-layout"), or null. */
+    public synchronized String pref(String user, String name) {
+        try (PreparedStatement ps = conn.prepareStatement("SELECT value FROM prefs WHERE username = ? AND name = ?")) {
+            ps.setString(1, user);
+            ps.setString(2, name);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        } catch (SQLException e) {
+            LOG.warn("reading preference {} failed: {}", name, e.getMessage());
+            return null;
+        }
+    }
+
+    public synchronized void savePref(String user, String name, String value) {
+        try (PreparedStatement ps = conn.prepareStatement("INSERT OR REPLACE INTO prefs(username, name, value, updated) VALUES (?, ?, ?, ?)")) {
+            ps.setString(1, user);
+            ps.setString(2, name);
+            ps.setString(3, value);
+            ps.setLong(4, System.currentTimeMillis());
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("Could not save the preference: " + e.getMessage(), e);
+        }
+    }
+
+    public synchronized void deletePref(String user, String name) {
+        try (PreparedStatement ps = conn.prepareStatement("DELETE FROM prefs WHERE username = ? AND name = ?")) {
+            ps.setString(1, user);
+            ps.setString(2, name);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("Could not reset the preference: " + e.getMessage(), e);
         }
     }
 

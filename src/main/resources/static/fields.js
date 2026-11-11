@@ -44,7 +44,7 @@
     tDb: { kind: 'ms', def: '500ms', values: ['100ms', '250ms', '500ms', '1000ms', '2000ms'] },
     foAfter: { kind: 'checks', def: '5', values: ['3', '5', '10', '20'] },
     foCool: { kind: 'dur', def: '30m', values: ['10m', '30m', '1h', '2h', '4h'] },
-    foWait: { kind: 'dur', def: '5m', values: ['2m', '5m', '10m', '15m'] },
+    foWait: { kind: 'dur', def: '5m', values: ['2m', '5m', '10m', '15m', '30m'] },
     aiTimeout: { kind: 'dur', def: '1m', values: ['30s', '1m', '2m', '5m'] },
     aiBudget: { kind: 'tokens', def: '200000', values: ['50000', '100000', '200000', '500000', '1000000'] },
     aiVer: { kind: 'raw', empty: 'plain', values: ['2024-10-21', '2024-06-01', '2025-01-01-preview'] },

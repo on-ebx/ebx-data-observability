@@ -354,9 +354,8 @@ public class CollectorService {
         s.setAdvice(Advisor.advise(cfg, in, s));
         latest.put(in.getId(), s);
         metrics.publish(s);
-        if (cfg.getFailover().isEnabled()) {
-            failover.evaluate(cfg, in.getId(), latest());   // acts only when this environment has a standby
-        }
+        // acts only when this environment has a standby; follows an activation even when automatic failover is off
+        failover.evaluate(cfg, in.getId(), latest());
     }
 
     private static Duration max(Duration a, Duration b) {

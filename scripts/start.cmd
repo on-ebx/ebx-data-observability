@@ -47,7 +47,13 @@ set "OBS_ARGS=%OBS_JAVA_OPTS% -jar "%JAR%""
 set "OBS_LOG=%OBS_HOME%\logs\console.log"
 set "OBS_ERR=%OBS_HOME%\logs\console-error.log"
 set "PID="
-for /f %%p in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "(Start-Process -FilePath java -ArgumentList $env:OBS_ARGS -WorkingDirectory $env:ROOT -RedirectStandardOutput $env:OBS_LOG -RedirectStandardError $env:OBS_ERR -WindowStyle Hidden -PassThru).Id"') do set "PID=%%p"
+rem The PID goes through a file, not through "for /f": Java would inherit that pipe and keep it open,
+rem so the script would wait until Java stops.
+set "OBS_PIDTMP=%OBS_HOME%\launch.pid.tmp"
+del "%OBS_PIDTMP%" >nul 2>&1
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$p = Start-Process -FilePath java -ArgumentList $env:OBS_ARGS -WorkingDirectory $env:ROOT -RedirectStandardOutput $env:OBS_LOG -RedirectStandardError $env:OBS_ERR -WindowStyle Hidden -PassThru; [IO.File]::WriteAllText($env:OBS_PIDTMP, [string]$p.Id)" <nul >nul 2>&1
+if exist "%OBS_PIDTMP%" set /p PID=<"%OBS_PIDTMP%"
+del "%OBS_PIDTMP%" >nul 2>&1
 if not defined PID (
   echo Could not start Java. Is java 21 or later on the PATH? See "%OBS_ERR%".
   exit /b 1

@@ -468,6 +468,136 @@ public class ObsStore {
         return out;
     }
 
+    /** One page of events, newest first, and how many match in all. */
+    public record EventPage(long total, int page, int size, List<StoredEvent> rows) { }
+
+    /** The search filter of the Events tab: SQL condition plus its arguments. */
+    private static String eventFilter(String query, String instance, String level, int hours, boolean includeIgnored, List<Object> args) {
+        StringBuilder sql = new StringBuilder("ts >= ?");
+        args.add(Instant.now().minus(Duration.ofHours(Math.max(1, hours))).toEpochMilli());
+        if (query != null && !query.isBlank()) {
+            sql.append(" AND (message ILIKE ? OR source ILIKE ? OR category ILIKE ?)");
+            String like = "%" + query.trim() + "%";
+            args.add(like);
+            args.add(like);
+            args.add(like);
+        }
+        if (instance != null && !instance.isBlank()) {
+            sql.append(" AND instance = ?");
+            args.add(instance);
+        }
+        if (level != null && !level.isBlank()) {
+            sql.append(" AND level = ?");
+            args.add(level.toUpperCase());
+        }
+        if (!includeIgnored) {
+            sql.append(" AND ignored_by IS NULL");
+        }
+        return sql.toString();
+    }
+
+    /** Page {@code page} (from 1) of {@code size} rows (10, 50 or 100) of the events that match the filter. */
+    public synchronized EventPage pageEvents(String query, String instance, String level, int hours, boolean includeIgnored, int page, int size) {
+        flush();
+        int sz = size <= 10 ? 10 : size <= 50 ? 50 : 100;
+        List<Object> args = new ArrayList<>();
+        String where = eventFilter(query, instance, level, hours, includeIgnored, args);
+        long total = 0;
+        List<StoredEvent> out = new ArrayList<>();
+        try {
+            try (PreparedStatement ps = conn.prepareStatement("SELECT COUNT(*) FROM events WHERE " + where)) {
+                bind(ps, args);
+                try (ResultSet rs = ps.executeQuery()) {
+                    rs.next();
+                    total = rs.getLong(1);
+                }
+            }
+            int pages = (int) Math.max(1, (total + sz - 1) / sz);
+            int pg = Math.min(Math.max(page, 1), pages);
+            try (PreparedStatement ps = conn.prepareStatement("SELECT id, ts, instance, source, category, level, message, ignored_by FROM events WHERE "
+                    + where + " ORDER BY ts DESC, id DESC LIMIT " + sz + " OFFSET " + ((long) (pg - 1) * sz))) {
+                bind(ps, args);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        out.add(new StoredEvent(rs.getLong(1), Instant.ofEpochMilli(rs.getLong(2)), rs.getString(3), rs.getString(4),
+                                rs.getString(5), rs.getString(6), rs.getString(7), rs.getString(8)));
+                    }
+                }
+            }
+            return new EventPage(total, pg, sz, out);
+        } catch (SQLException e) {
+            LOG.warn("event page failed: {}", e.getMessage());
+            return new EventPage(0, 1, sz, out);
+        }
+    }
+
+    /**
+     * "Similar" events: same environment, source, category and level, and the same message once its numbers are
+     * set aside (times, ids, counts and durations change from one occurrence to the next).
+     */
+    private static final String SIMILAR = "EXISTS (SELECT 1 FROM events s WHERE s.id IN (%s)"
+            + " AND s.instance IS NOT DISTINCT FROM e.instance AND s.source IS NOT DISTINCT FROM e.source"
+            + " AND s.category IS NOT DISTINCT FROM e.category AND s.level IS NOT DISTINCT FROM e.level"
+            + " AND regexp_replace(coalesce(s.message, ''), '[0-9]+', '#', 'g') = regexp_replace(coalesce(e.message, ''), '[0-9]+', '#', 'g'))";
+
+    /**
+     * Deletes the given events, and with {@code similar} every event like one of them (any time). With
+     * {@code dryRun} only counts. Returns the number of events (to be) deleted. The space is given back to the file.
+     */
+    public synchronized long deleteEvents(List<Long> ids, boolean similar, boolean dryRun) {
+        List<Long> list = ids == null ? List.of() : ids.stream().filter(java.util.Objects::nonNull).distinct().limit(1000).toList();
+        if (list.isEmpty()) {
+            return 0;
+        }
+        flush();
+        String in = String.join(",", java.util.Collections.nCopies(list.size(), "?"));
+        String where = similar ? "e.id IN (" + in + ") OR " + String.format(SIMILAR, in) : "e.id IN (" + in + ")";
+        List<Object> args = new ArrayList<>(list);
+        if (similar) {
+            args.addAll(list);
+        }
+        return deleteWhere(where, args, dryRun, "selected events" + (similar ? " and similar ones" : ""));
+    }
+
+    /** Deletes (or with {@code dryRun} counts) every event that matches the Events tab filter. */
+    public synchronized long deleteMatchingEvents(String query, String instance, String level, int hours, boolean includeIgnored, boolean dryRun) {
+        flush();
+        List<Object> args = new ArrayList<>();
+        String where = eventFilter(query, instance, level, hours, includeIgnored, args);
+        return deleteWhere(where, args, dryRun, "events matching the search");
+    }
+
+    private long deleteWhere(String where, List<Object> args, boolean dryRun, String what) {
+        String sql = (dryRun ? "SELECT COUNT(*) FROM events e WHERE " : "DELETE FROM events e WHERE ") + where;
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            bind(ps, args);
+            long n;
+            if (dryRun) {
+                try (ResultSet rs = ps.executeQuery()) {
+                    rs.next();
+                    n = rs.getLong(1);
+                }
+                return n;
+            }
+            n = ps.executeUpdate();
+            if (n > 0) {
+                try (Statement s = conn.createStatement()) {
+                    s.execute("CHECKPOINT");   // give the space back to the file
+                }
+                LOG.info("Deleted {} {}", n, what);
+            }
+            return n;
+        } catch (SQLException e) {
+            throw new IllegalStateException("Could not delete the events: " + e.getMessage(), e);
+        }
+    }
+
+    private static void bind(PreparedStatement ps, List<Object> args) throws SQLException {
+        for (int i = 0; i < args.size(); i++) {
+            ps.setObject(i + 1, args.get(i));
+        }
+    }
+
     /** How many events each ignore rule absorbed in the window (rule id -> count). */
     public synchronized Map<String, Long> ignoredCounts(int hours) {
         flush();

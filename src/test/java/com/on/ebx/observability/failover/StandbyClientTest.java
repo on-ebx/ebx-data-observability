@@ -65,4 +65,11 @@ class StandbyClientTest {
                 .isEqualTo("{id:28, mode:failoverstandby, state:S, stateLabel:Standby, heart beat count:0}");
         assertThat(StandbyClient.parse(302, "", null).describe()).contains("redirected");
     }
+
+    @Test
+    void aSlowAnswerToTheActivationIsNotAFailure() {
+        // EBX can hold the activation request open while it takes over the repository
+        assertThat(StandbyClient.isTimeout("HttpTimeoutException: request timed out")).isTrue();
+        assertThat(StandbyClient.isTimeout("ConnectException: Connection refused")).isFalse();
+    }
 }

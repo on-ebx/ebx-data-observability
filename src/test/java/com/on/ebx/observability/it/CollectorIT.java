@@ -213,7 +213,7 @@ class CollectorIT {
                     "obs.instances[0].standby.activation-key=Standby2026Key",
                     "obs.failover.enabled=true",
                     "obs.failover.after-failures=2",
-                    "obs.failover.require-database-up=false", ""));
+                    "obs.instances[0].standby.require-database-up=false", ""));   // the fake EBX has no database to wait for
             ebx.route("/ebx-dataservices/rest/health/v1/check", 503, "");
             collector.runCycle();
             assertThat(standby.requests()).noneMatch(q -> q.contains("activationKeyFromStandbyMode"));

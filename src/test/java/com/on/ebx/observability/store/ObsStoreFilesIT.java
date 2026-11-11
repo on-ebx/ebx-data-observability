@@ -62,4 +62,35 @@ class ObsStoreFilesIT {
             s.close();
         }
     }
+
+    @Test
+    void eventsComeInPagesAndCanBeDeletedWithSimilarOnes() throws Exception {
+        ObsStore s = new ObsStore(config());
+        try {
+            for (int i = 0; i < 23; i++) {
+                s.event("prod", "kernel.log", "c", "ERROR", "Timeout after " + (100 + i) + " ms on request " + i, null, Instant.now());
+            }
+            s.event("prod", "kernel.log", "c", "WARN", "Timeout after 5 ms on request 1", null, Instant.now());   // other level
+            s.event("uat", "kernel.log", "c", "ERROR", "Timeout after 5 ms on request 1", null, Instant.now());   // other environment
+            s.event("prod", "kernel.log", "c", "ERROR", "Disk full", null, Instant.now());
+
+            ObsStore.EventPage p1 = s.pageEvents(null, null, null, 24, false, 1, 10);
+            assertThat(p1.total()).isEqualTo(26);
+            assertThat(p1.rows()).hasSize(10);
+            assertThat(s.pageEvents(null, null, null, 24, false, 3, 10).rows()).hasSize(6);
+            assertThat(s.pageEvents(null, null, null, 24, false, 99, 10).page()).isEqualTo(3);   // past the end: the last page
+            assertThat(s.pageEvents(null, null, null, 24, false, 1, 37).size()).isEqualTo(50);   // only 10, 50 or 100
+
+            long timeoutId = s.pageEvents("on request 0", "prod", "ERROR", 24, false, 1, 10).rows().get(0).id();
+            assertThat(s.deleteEvents(java.util.List.of(timeoutId), true, true)).isEqualTo(23);   // dry run: counts only
+            assertThat(s.pageEvents(null, null, null, 24, false, 1, 10).total()).isEqualTo(26);
+            assertThat(s.deleteEvents(java.util.List.of(timeoutId), true, false)).isEqualTo(23);
+            assertThat(s.pageEvents(null, null, null, 24, false, 1, 10).total()).isEqualTo(3);   // WARN, uat and Disk full stay
+
+            assertThat(s.deleteMatchingEvents("Disk", null, null, 24, false, false)).isEqualTo(1);
+            assertThat(s.pageEvents(null, null, null, 24, false, 1, 10).total()).isEqualTo(2);
+        } finally {
+            s.close();
+        }
+    }
 }

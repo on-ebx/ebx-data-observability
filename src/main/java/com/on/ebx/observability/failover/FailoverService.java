@@ -106,13 +106,14 @@ public class FailoverService {
 
     private void evaluate(ObsConfig cfg, FailoverPlan plan, Tracker t, Map<String, Snapshot> latest) {
         ObsConfig.Failover f = cfg.getFailover();
-        if (!f.isEnabled()) {
-            t.state = "off";
-            t.phase = Phase.IDLE;
+        if (t.phase != Phase.IDLE) {
+            // an activation is under way (automatic, or Activate now): follow it until the standby is up,
+            // whatever the main does and even when automatic failover is off
+            progress(cfg, plan, t);
             return;
         }
-        if (t.phase != Phase.IDLE) {
-            progress(cfg, plan, t);   // an activation is under way: follow it whatever the main does
+        if (!f.isEnabled()) {
+            t.state = "automatic failover is off";
             return;
         }
         String main = plan.mainId();

@@ -406,6 +406,16 @@ Each client has its own token (`obs.ai.mcp.tokens[n]`). Claude Desktop example, 
 
 AI summaries (`obs.ai.llm.provider=anthropic|openai|azure-openai|ollama`) send only alert and event text, with emails and secrets masked. They are limited by `obs.ai.summary.daily-token-budget`. With `none`, a built-in summary is used.
 
+## Events: pages and clean-up
+
+The **Events** tab shows 10, 50 or 100 events per page (remembered in the browser), with the total and first/previous/next/last page buttons. Administrators can delete events to keep the store small:
+
+- **Delete selected**: the ticked rows (the header box ticks the whole page).
+- **Delete selected and similar**: also every other event, of any age, from the same environment, source, category and level whose message is the same apart from its numbers (times, ids, counts and durations change from one occurrence to the next).
+- **Delete all matching**: every event that matches the current search and filters.
+
+Each asks first and says how many events it will delete. The space is given back to the store file at once. To stop a recurring line instead of deleting it again and again, make it a **Known issue**.
+
 ## Known issues (ignore rules)
 
 When a message matches a rule, it is still stored and counted, but it does not alert. Each rule has an action:

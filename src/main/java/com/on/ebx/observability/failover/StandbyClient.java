@@ -169,8 +169,16 @@ public class StandbyClient {
         if (problem != null) {
             return new Activation(false, 0, problem);
         }
-        EbxClient.Result r = ebx.get(target(plan.address()), ACTIVATE_QUERY + EbxClient.enc(key), false);
+        // EBX may hold the activation request open while it takes over the repository: wait a while for an
+        // answer, and when none comes in time, the request did reach it: the state check that follows tells the outcome
+        ObsConfig.Instance t = target(plan.address());
+        t.setTimeout(ACTIVATION_REQUEST_TIMEOUT);
+        EbxClient.Result r = ebx.get(t, ACTIVATE_QUERY + EbxClient.enc(key), false);
         String detail = mask(r.error() != null ? r.error() : snippet(r.body()), key);
+        if (r.error() != null && isTimeout(r.error())) {
+            return new Activation(true, 0, "Activation request sent; the standby is taking over (no answer within "
+                    + ACTIVATION_REQUEST_TIMEOUT.toSeconds() + " s, which is normal while it does)");
+        }
         if (r.error() != null) {
             return new Activation(false, 0, "The standby did not answer the activation request: " + detail);
         }
@@ -178,6 +186,14 @@ public class StandbyClient {
         boolean ok = r.status() >= 200 && r.status() < 300;
         return new Activation(ok, r.status(), (ok ? "Activation request sent" : "Activation refused") + " (HTTP " + r.status() + ")"
                 + (detail.isBlank() ? "" : ": " + detail));
+    }
+
+    /** How long the activation request may stay open before the service stops waiting for its answer. */
+    static final java.time.Duration ACTIVATION_REQUEST_TIMEOUT = java.time.Duration.ofSeconds(30);
+
+    static boolean isTimeout(String error) {
+        String e = error.toLowerCase(Locale.ROOT);
+        return e.contains("httptimeoutexception") || e.contains("timed out") || e.contains("timeout");
     }
 
     /** EBX: "an alphanumeric ASCII string longer than 8 characters". */

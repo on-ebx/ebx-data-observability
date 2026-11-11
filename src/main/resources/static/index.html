@@ -78,7 +78,28 @@
           <div class="auto"><button id="evSearch"><svg class="i sm"><use href="#i-search"/></svg>Search</button></div>
         </div>
       </div>
-      <div class="panel"><table><thead><tr><th>Time</th><th>Env</th><th>Level</th><th>Source</th><th>Message</th><th></th></tr></thead><tbody id="evRows"></tbody></table></div>
+      <div class="panel">
+        <div class="evbar">
+          <span class="hint" id="evTotal"></span>
+          <span class="evgap"></span>
+          <span class="admin-only"><span class="evsel hidden" id="evSelBar">
+            <b id="evSelCount"></b>
+            <button class="danger small" type="button" id="evDelSel"><svg class="i sm"><use href="#i-trash"/></svg>Delete selected</button>
+            <button class="danger small" type="button" id="evDelSim"><svg class="i sm"><use href="#i-trash"/></svg>Delete selected and similar</button>
+          </span></span>
+          <button class="secondary small admin-only" type="button" id="evDelAll"><svg class="i sm"><use href="#i-trash"/></svg>Delete all matching</button>
+        </div>
+        <table class="evtable"><thead><tr><th class="admin-only evck"><input type="checkbox" id="evAll" title="Select this page"></th><th>Time</th><th>Env</th><th>Level</th><th>Source</th><th>Message</th><th></th></tr></thead><tbody id="evRows"></tbody></table>
+        <div class="pager">
+          <label class="plain">Rows per page <select id="evSize"><option>10</option><option selected>50</option><option>100</option></select></label>
+          <span class="evgap"></span>
+          <button class="secondary small" type="button" id="evFirst" title="First page">&laquo;</button>
+          <button class="secondary small" type="button" id="evPrev" title="Previous page">&lsaquo;</button>
+          <span id="evPageInfo" class="hint"></span>
+          <button class="secondary small" type="button" id="evNext" title="Next page">&rsaquo;</button>
+          <button class="secondary small" type="button" id="evLast" title="Last page">&raquo;</button>
+        </div>
+      </div>
     </section>
 
     <!-- Known issues ---------------------------------------------------->

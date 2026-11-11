@@ -18,6 +18,7 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -128,6 +129,34 @@ public class ApiController {
                                     @RequestParam(defaultValue = "200") int limit,
                                     @RequestParam(defaultValue = "false") boolean includeIgnored) {
         return store.searchEvents(q, instance, level, hours, limit, includeIgnored);
+    }
+
+    /** One page of events (10, 50 or 100 rows), newest first, with the total that match. */
+    @GetMapping("/events/page")
+    public ObsStore.EventPage eventPage(@RequestParam(required = false) String q,
+                                        @RequestParam(required = false) String instance,
+                                        @RequestParam(required = false) String level,
+                                        @RequestParam(defaultValue = "24") int hours,
+                                        @RequestParam(defaultValue = "false") boolean includeIgnored,
+                                        @RequestParam(defaultValue = "1") int page,
+                                        @RequestParam(defaultValue = "50") int size) {
+        return store.pageEvents(q, instance, level, hours, includeIgnored, page, size);
+    }
+
+    public record EventDelete(List<Long> ids, Boolean similar, Boolean matching, String q, String instance, String level,
+                              Integer hours, Boolean includeIgnored, Boolean dryRun) { }
+
+    /**
+     * Deletes events (administrators): the selected ones, the selected ones and all similar events, or all events
+     * that match the search. dryRun=true only counts, for the confirmation.
+     */
+    @PostMapping("/admin/events/delete")
+    public Map<String, Object> deleteEvents(@RequestBody EventDelete d) {
+        boolean dry = Boolean.TRUE.equals(d.dryRun());
+        long n = Boolean.TRUE.equals(d.matching())
+                ? store.deleteMatchingEvents(d.q(), d.instance(), d.level(), d.hours() == null ? 24 : d.hours(), Boolean.TRUE.equals(d.includeIgnored()), dry)
+                : store.deleteEvents(d.ids(), Boolean.TRUE.equals(d.similar()), dry);
+        return Map.of(dry ? "count" : "deleted", n);
     }
 
     @GetMapping("/ai/summary")

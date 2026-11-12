@@ -80,7 +80,8 @@ public final class FakeEbx implements AutoCloseable {
                 best = e.getKey().length();
             }
         }
-        boolean health = target.startsWith("/ebx-dataservices/rest/health/");
+        // the health service and the repository information requests (/ebx/?repositoryInformationRequest=...) need no login
+        boolean health = target.startsWith("/ebx-dataservices/rest/health/") || target.startsWith("/ebx/?");
         if (r == null) {
             r = new Response(404, "{\"message\":\"not found\"}");
         } else if (!health && requireLogin && !authorized(ex)) {

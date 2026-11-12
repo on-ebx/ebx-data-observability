@@ -10,8 +10,8 @@ An ON EBX accelerator: a standalone Spring Boot service that watches one or many
 | Workflow service | EBX workflow REST service |
 | Business-critical tables | Row count (`:count`) and last change time (`ebx-metadata.system.update_time`) through the data REST service |
 | Errors in the logs | Follows `ebxLog/*.log`, groups errors per file, applies known-issue rules |
-| Tomcat errors, request rate, HTTP 5xx | Follows the Tomcat `logs` folder: `catalina` / `localhost` logs and `localhost_access_log` files |
-| JVM memory, GC, threads, CPU, restarts | JMX: heap and old generation after GC, GC time, deadlocked threads, Tomcat request thread pool. Local attach (like VisualVM) or a remote JMX port |
+| Application server errors, request rate, HTTP 5xx | Follows the server's log folder: Tomcat, JBoss EAP / WildFly or WebSphere Liberty (see [Application servers](#application-servers-tomcat-jboss-eap-liberty)) |
+| JVM memory, GC, threads, CPU, restarts | JMX: heap and old generation after GC, GC time, deadlocked threads, the server's request threads. Local attach (like VisualVM) or a remote JMX connection |
 
 Every edition provides:
 
@@ -28,7 +28,7 @@ Every edition provides:
 
 | `obs.edition` | Name | What runs |
 |---|---|---|
-| `lite` (default) | **EBX Observability** | EBX and application-server health: health check, database ping, workflow, EBX and Tomcat logs, JMX; alerts; standby failover (`obs.failover.*`) |
+| `lite` (default) | **EBX Observability** | EBX and application-server health: health check, database ping, workflow, EBX and server logs, JMX; alerts; standby failover (`obs.failover.*`) |
 | `full` | **EBX Data Observability** | Everything in Lite, plus business data health (`obs.checks`, picked from a dataspace / dataset / table browser), the detailed JVM view, deeper database checks, archive, on-call and companion tools (`obs.full.*`) |
 
 Platform checks run every `obs.interval` (default 5 s); data checks every `obs.data-interval` (default 300 s). Any check slower than `obs.thresholds.slow-check` (default 10 s) raises a warning. Switch the edition in **Configuration → Monitoring** or in the file; no restart needed. See `EDITIONS.md`.
@@ -37,7 +37,7 @@ Platform checks run every `obs.interval` (default 5 s); data checks every `obs.d
 
 - KPI tiles: environments up, critical alerts, warnings, and business data health (Full) or JVMs monitored (Lite).
 - Environment cards: the name opens EBX in a new tab; the ⓘ next to a status explains why it is not OK and how to fix it.
-- Click a card to drill down: EBX, Tomcat and Java versions, max heap, machine RAM, live charts (5 min by default; 1 h, 2 h, 5 h, 12 h, 1 day, 7 days, 1 month), and how long each check took. Click a chart to enlarge it. A-/A+ zoom the page.
+- Click a card to drill down: EBX, application server and Java versions, max heap, machine RAM, live charts (5 min by default; 1 h, 2 h, 5 h, 12 h, 1 day, 7 days, 1 month), and how long each check took. Click a chart to enlarge it. A-/A+ zoom the page.
 
 ### Alert email per environment
 
@@ -70,8 +70,8 @@ This produces `target/ebx-data-observability.jar` and runs the unit tests.
 
 | Phase | Tests | What they cover |
 |---|---|---|
-| `test` (surefire, `*Test`) | `ConfigBindTest`, `ConfigValidatorTest`, `PropertiesFileEditorTest`, `IgnoreRuleServiceTest`, `AlertEngineTest`, `EbxJsonTest`, `LogTailerTest`, `RedactionTest`, `NotificationFormatTest` | Properties binding (Lite and `obs.full.*`), configuration warnings, file editing that keeps comments, known-issue rules, the alert life cycle and the JVM / Tomcat / database alerts, EBX response parsing, EBX / Tomcat / access log parsing, AI redaction |
-| `integration-test` + `verify` (failsafe, `*IT`) | `CollectorIT`, `JmxIT`, `ApplicationIT` | Full collection cycles against a fake EBX: Lite checks, Tomcat logs and HTTP 5xx; deeper database checks and archive on H2, failover. Also remote JMX against a test JMX port, and the whole service on a random port (roles, report API, edition switch, known-issue API, Prometheus, MCP) |
+| `test` (surefire, `*Test`) | `ConfigBindTest`, `ConfigValidatorTest`, `PropertiesFileEditorTest`, `IgnoreRuleServiceTest`, `AlertEngineTest`, `EbxJsonTest`, `LogTailerTest`, `AppServerTest`, `RedactionTest`, `NotificationFormatTest` | Properties binding (Lite and `obs.full.*`), configuration warnings, file editing that keeps comments, known-issue rules, the alert life cycle and the JVM / Tomcat / database alerts, EBX response parsing, EBX / Tomcat / JBoss / Liberty / access log parsing, recognizing each application server and reading its JMX figures, AI redaction |
+| `integration-test` + `verify` (failsafe, `*IT`) | `CollectorIT`, `JmxIT`, `ApplicationIT` | Full collection cycles against a fake EBX: Lite checks, Tomcat and JBoss logs and HTTP 5xx; deeper database checks and archive on H2, failover. Also remote JMX against a test JMX port, and the whole service on a random port (roles, report API, edition switch, known-issue API, Prometheus, MCP) |
 
 The harness lives in `src/test/java/com/on/ebx/observability/harness`:
 
@@ -135,18 +135,40 @@ In EBX, create a user such as `obs-reader` with **read-only** access to the data
 3. Give that role read-only access on the monitored dataspaces.
 4. Set the password environment variable named in `obs.instances[n].password`.
 
-HTTP 401 answers in the Tomcat access log mean EBX does not recognise the user or the password. If no admin password is set, the service prints a one-time password in its log.
+HTTP 401 answers in the server's access log mean EBX does not recognise the user or the password. If no admin password is set, the service prints a one-time password in its log.
 
 Database monitoring is on by default. To keep the module away from an environment's repository database, set `obs.instances[n].database.enabled=false`, or untick **Monitor the repository database** in the wizard. The ping and the heartbeat alerts then stop for that environment; everything else keeps working.
 
-### Tomcat logs
+### EBX versions: 5.9, 5.10 and 6.x
 
-Set `obs.instances[n].tomcat.log-dir` to the Tomcat `logs` folder. The service reads:
+The service works with EBX 6.x and with EBX 5.9 (checked against 5.9.27) and 5.10. It finds out which on the first check and adapts:
 
-- the `catalina` and `localhost` logs (SEVERE and WARNING lines, with their stack traces);
-- the `localhost_access_log` files, for requests per minute and the share of HTTP 5xx answers.
+| What | EBX 6.x | EBX 5.9 and 5.10 |
+|---|---|---|
+| Is EBX up | `rest/health/v1/check` (no login) | no health service: `/ebx/?repositoryInformationRequest=state` (no login), `O` = up |
+| Data health (business tables, Full) | `<table>:count`, sort on `ebx-metadata/system/update_time` | not supported: these versions lack the REST services it needs (`:count`, sorting on the update time, listing dataspaces and datasets). The report and the Data health picker say so, and no table is asked |
+| Workflow service | `rest/workflow/v1` (from 6.3) | not supported: EBX 5 answers HTTP 500 and logs an ERROR stack trace ("REST category not supported [workflow]"), so it is never called. The card shows "Not supported on EBX 5", no alert, and the Test button skips the login check (the monitoring user is not needed on EBX 5) |
+| Failover to a hot standby | activation key and repository state | the same requests |
 
-In events and known-issue rules these sources are named `tomcat:catalina.log`, `tomcat:localhost.log` and so on, without the date, so a rule keeps working after the log rolls over. Set `tomcat.access-log=false` to skip the access logs. When Tomcat runs inside Eclipse, `catalina` output goes to the Eclipse console; only the access log is in the folder.
+Logs, JMX, the repository database and the access log are read the same way. EBX 5 log lines carry a build number instead of the version, so the EBX version may show as unknown. Flight recordings need Java 11 or later on the EBX server (or Java 8 update 262 or later); thread dumps, class histograms and garbage collection work on Java 8 too.
+
+### Application servers: Tomcat, JBoss EAP, Liberty
+
+EBX runs on Tomcat 10.1, JBoss EAP 8 or WebSphere Liberty 23 and later (see "Supported environments" in the ON EBX documentation). The service works with all three; WildFly and Open Liberty, their open-source versions, work the same way.
+
+`obs.instances[n].server.type` says which one runs the environment: `tomcat`, `jboss` or `liberty`. Leave it out (or `auto`, the default) and the service finds out from JMX, else from the files in the log folder. Screens, alerts and advice then use the server's name (Tomcat, JBoss or Liberty).
+
+Set `obs.instances[n].server.log-dir` to the server's log folder. The service reads its errors (with their stack traces) and its access log, for requests per minute and the share of HTTP 5xx answers:
+
+| Server | Log folder | Errors from | Access log |
+|---|---|---|---|
+| Tomcat | `logs` under `catalina.base` | `catalina` and `localhost` logs (SEVERE, WARNING) | `localhost_access_log.*.txt` |
+| JBoss EAP / WildFly | `standalone/log` | `server.log` (WARN, ERROR, FATAL) | `access_log.log`, once an access log is turned on: `/subsystem=undertow/server=default-server/host=default-host/setting=access-log:add` |
+| Liberty | `servers/<name>/logs` | `messages.log` (W, E, F; plain or JSON format) | `http_access.log`, once `accessLogging` is set on the `httpEndpoint` |
+
+In events and known-issue rules these sources are named `tomcat:catalina.log`, `jboss:server.log`, `liberty:messages.log` and so on, without the date, so a rule keeps working after the log rolls over. JBoss and Liberty rename a log when they roll it over; the renamed copy is not read again. Set `server.access-log=false` to skip the access log. When Tomcat runs inside Eclipse, `catalina` output goes to the Eclipse console; only the access log is in the folder.
+
+Files written before other servers were supported use `obs.instances[n].tomcat.log-dir` and `tomcat.access-log`: they still work, and are written as `server.*` the next time the environment is saved.
 
 ### JVM memory and threads (JMX)
 
@@ -157,17 +179,24 @@ JMX gives:
 - GC time;
 - threads and deadlocks;
 - CPU and uptime, so restarts are detected;
-- the Tomcat request thread pool.
+- the server's request threads: Tomcat's connector thread pool, JBoss's XNIO worker (`task-max-threads`), Liberty's Default Executor (Liberty has no fixed maximum, so only the busy count is shown).
+
+In the Full edition JMX also gives each server's requests per connector, active web sessions and database connection pools. On JBoss this needs `statistics-enabled=true` on the `undertow` subsystem and on the datasource; on Liberty the `monitor-1.0` feature. JBoss's listener counters leave out requests upgraded to HTTP/2; the access log counts every request.
 
 There are two ways to connect, as in VisualVM:
 
-- **This machine (local attach).** Use `jmx.enabled=true` and `jmx.local=true`. No port is needed. The service must run on the same machine as Tomcat, under the same OS user. On a JDK it uses the JDK's Attach API; on a JRE it falls back to Byte Buddy Agent (free, Apache 2.0, through JNA), so a JDK is not required. The log says which one is used at the first local lookup (`Local Java process discovery: ...`).
-  - `jmx.local-match` chooses the process. It takes a project root or other folder (for example `C:/on/ebx/FT`), a process id, or text in the process name. Folders are compared, ignoring case and slash direction, with the process's working folder and with `ebx.home`, `ebx.properties` and `catalina.base` (relative values are resolved against the working folder).
-  - `jmx.local-http-port` (for example `8080`) also requires the process's Tomcat to serve that HTTP port, which tells two local Tomcats apart.
+- **This machine (local attach).** Use `jmx.enabled=true` and `jmx.local=true`. No port is needed. The service must run on the same machine as the application server, under the same OS user. On a JDK it uses the JDK's Attach API; on a JRE it falls back to Byte Buddy Agent (free, Apache 2.0, through JNA), so a JDK is not required. The log says which one is used at the first local lookup (`Local Java process discovery: ...`).
+  - `jmx.local-match` chooses the process. It takes a project root or other folder (for example `C:/on/ebx/FT`), a process id, or text in the process name. Folders are compared, ignoring case and slash direction, with the process's working folder and with `ebx.home`, `ebx.properties` and the server's folder (`catalina.base`, `jboss.server.base.dir`, Liberty's server folder; relative values are resolved against the working folder).
+  - `jmx.local-http-port` (for example `8080`) also requires the process's server to listen on that HTTP port, which tells two local servers apart.
   - With `jmx.host` and `jmx.port` set as well, that JMX port is tried first and local attach is the fallback.
   - When `jmx.local-match` is blank, the service uses the first Java process with an `ebx.home` or `ebx.properties` system property. Tomcat started from Eclipse may not have one; use `jmx.local-match=Bootstrap` or the `catalina.base` folder instead.
-  - **Configuration → Add environment → Find local JVMs** lists the candidates.
+  - **Configuration → Add environment → Find local JVMs** lists the candidates, with the server type, folder and HTTP ports; **Use** also fills in the server type and log folder.
+  - Liberty with the `localConnector-1.0` feature writes its JMX address to `logs/state/com.ibm.ws.jmx.local.address`. Put the Liberty server folder in `jmx.local-match` (or set `server.log-dir`) and the service reads that file. This also works when Liberty runs on IBM Semeru (OpenJ9), which a HotSpot Java cannot attach to.
 - **Remote JMX port.** Use `jmx.enabled=true` with `jmx.host` and `jmx.port`, or with a full `jmx.url`. Add `jmx.user` and `jmx.password` when the port requires a login. A JMX user with `readonly` access is enough; deadlock detection is then skipped.
+
+**JBoss EAP / WildFly remotely.** JBoss serves JMX on its management port, with its own protocol. Set `jmx.url=service:jmx:remote+http://ebx-prod-01:9990`, `jmx.client-jar` to the server's `bin/client/jboss-client.jar` (copied to this machine), and a management user (created with `add-user`) in `jmx.user` / `jmx.password`. The usual JMX port options do not work on JBoss without extra logging-manager settings, so use this or local attach.
+
+**Liberty remotely.** Add `-Dcom.sun.management.jmxremote.port=9010` and the other options below to the server's `jvm.options` (one option per line), then use `jmx.host` / `jmx.port`.
 
 To open a JMX port on Tomcat, add the options below to `bin/setenv.bat`, or `setenv.sh` on Linux. Use SSL and a password file in production.
 
@@ -368,8 +397,8 @@ Useful series include:
 - `ebx_obs_jvm_oldgen_after_gc_percent`;
 - `ebx_obs_jvm_gc_time_percent`;
 - `ebx_obs_jvm_threads`;
-- `ebx_obs_tomcat_busy_threads`;
-- `ebx_obs_tomcat_http_5xx`;
+- `ebx_obs_tomcat_busy_threads` (the server's busy request threads, whichever server it is: the name stays for existing dashboards);
+- `ebx_obs_tomcat_http_5xx` (the same for HTTP 5xx answers);
 - in Full, `ebx_obs_db_connections`, `ebx_obs_db_long_queries` and `ebx_obs_db_blocked_sessions`.
 
 Each one is labelled with `instance` and `environment`.
@@ -470,7 +499,7 @@ src/main/java/com/on/ebx/observability
   config/   properties model, loader/writer, secret references, validation
   ebx/      EBX REST client and response readers
   collect/  probes (health, database, workflow, tables), JMX (remote and local attach),
-            EBX and Tomcat log follower, collection loop
+            EBX and application-server log follower (Tomcat, JBoss, Liberty), collection loop
   diag/     admin diagnostics: thread dump, class histogram, GC, flight recording (JFR)
   alert/    alert engine and known-issue rules
   notify/   email and webhook

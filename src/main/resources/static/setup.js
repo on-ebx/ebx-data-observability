@@ -3,6 +3,7 @@
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var st = { status: null, envs: [], found: [] };
+  var SERVERS = { tomcat: 'Tomcat', jboss: 'JBoss', liberty: 'Liberty' };
 
   function esc(v) { return v === null || v === undefined ? '' : String(v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function ic(n) { return '<svg class="i sm"><use href="#i-' + n + '"/></svg>'; }
@@ -78,14 +79,15 @@
   function renderFound() {
     $('found').innerHTML = st.found.map(function (f, i) {
       var used = st.envs.some(function (e) { return e.baseUrl === f.baseUrl; });
-      return '<div class="fcard' + (used ? ' used' : '') + '"><div class="fi">' + ic('server') + '</div><div><b>' + esc(f.baseUrl || 'EBX (port unknown)') + '</b><div class="hint">' + esc(f.folder || '') + (f.javaVersion ? ' · Java ' + esc(f.javaVersion) : '') + '</div></div>' +
+      return '<div class="fcard' + (used ? ' used' : '') + '"><div class="fi">' + ic('server') + '</div><div><b>' + esc(f.baseUrl || 'EBX (port unknown)') + '</b><div class="hint">' + esc(f.folder || '') +
+        (f.serverType ? ' · ' + esc(SERVERS[f.serverType] || f.serverType) : '') + (f.javaVersion ? ' · Java ' + esc(f.javaVersion) : '') + '</div></div>' +
         '<div class="auto">' + (used ? '<span class="chip OK">added</span>' : '<button class="small" data-use="' + i + '">' + ic('plus') + 'Watch this</button>') + '</div></div>';
     }).join('');
     document.querySelectorAll('[data-use]').forEach(function (b) {
       b.onclick = function () {
         var f = st.found[Number(b.dataset.use)];
         addEnv({ id: f.id, label: f.id, environment: f.environment, baseUrl: f.baseUrl, user: 'admin', logDir: f.logDir, ebxProperties: f.ebxProperties,
-          tomcatLogDir: f.tomcatLogDir, jmxEnabled: true, jmxLocal: true, jmxLocalMatch: f.jmxLocalMatch, jmxLocalHttpPort: f.httpPort,
+          serverLogDir: f.serverLogDir, serverType: f.serverType, jmxEnabled: true, jmxLocal: true, jmxLocalMatch: f.jmxLocalMatch, jmxLocalHttpPort: f.httpPort,
           databaseEnabled: !f.databaseEmbedded, embedded: f.databaseEmbedded });
         renderFound();
       };
@@ -127,7 +129,7 @@
         '</div><details><summary>Folders and memory monitoring' + (e.logDir || e.jmxLocalMatch ? ' <span class="muted">(filled in for you)</span>' : '') + '</summary><div class="grid3" style="margin-top:8px">' +
         f('logDir', 'EBX log folder', e.logDir, ' placeholder=".../ebxLog"') +
         f('ebxProperties', 'ebx.properties file', e.ebxProperties, '') +
-        f('tomcatLogDir', 'Tomcat log folder', e.tomcatLogDir, '') +
+        f('serverLogDir', (SERVERS[e.serverType] || 'Application server') + ' log folder', e.serverLogDir, ' placeholder="Tomcat logs, JBoss standalone/log or Liberty logs"') +
         '<div class="field"><label class="plain"><input type="checkbox" data-f="jmxEnabled"' + (e.jmxEnabled ? ' checked' : '') + '> Memory and threads (JMX, this machine)</label></div>' +
         f('jmxLocalMatch', 'Its project folder', e.jmxLocalMatch, '') +
         f('jmxLocalHttpPort', 'Its HTTP port', e.jmxLocalHttpPort, ' inputmode="numeric"') +
@@ -144,7 +146,7 @@
   function form(e) {
     // the id is made by the service from the name (spaces and dots are fine in the name)
     return { id: e.id || null, label: e.label, environment: e.environment, baseUrl: e.baseUrl, user: e.user, password: e.password, logDir: e.logDir || null,
-      ebxProperties: e.ebxProperties || null, tomcatLogDir: e.tomcatLogDir || null, databaseEnabled: e.databaseEnabled !== false,
+      ebxProperties: e.ebxProperties || null, serverLogDir: e.serverLogDir || null, serverType: e.serverType || 'auto', databaseEnabled: e.databaseEnabled !== false,
       jmxEnabled: !!e.jmxEnabled, jmxLocal: !!e.jmxEnabled, jmxLocalMatch: e.jmxLocalMatch || null,
       jmxLocalHttpPort: e.jmxLocalHttpPort ? Number(e.jmxLocalHttpPort) : null };
   }
@@ -162,7 +164,7 @@
         row('Sign-in with this user', r.workflow, function (v) { return v.status === 'OK' || v.status === 'UNAVAILABLE'; }) +
         row('Database', r.database, function (v) { return v.status === 'UP' || v.status === 'OFF'; }, r.database && r.database.status === 'UP' ? r.database.product : null) +
         row('Memory (JMX)', r.jmx, function (v) { return v.status === 'OK'; }, r.jmx && r.jmx.status === 'OK' ? Math.round(r.jmx.heapPercent) + ' % heap used' : null) +
-        '<div class="trow skip">' + ic('chev') + '<span>Log folders</span><span class="muted">' + esc(r.logs) + ' · Tomcat: ' + esc(r.tomcatLogs) + '</span></div>';
+        '<div class="trow skip">' + ic('chev') + '<span>Log folders</span><span class="muted">' + esc(r.logs) + ' · ' + esc(r.serverName || 'Server') + ': ' + esc(r.serverLogs) + '</span></div>';
       return up;
     }).catch(function (err) { box.innerHTML = '<span class="pathbad">' + esc(err.message) + '</span>'; return false; });
   }

@@ -19,7 +19,10 @@ public class Snapshot {
     public record TableCheck(String subject, String dataspace, String dataset, String table, Long rows, Long ageSeconds,
                              boolean ageApproximate, Long freshnessLimitSeconds, Double baseline, String status, String error) { }
 
-    /** JVM of the Tomcat that runs EBX, read over JMX. Sizes in MB, percentages 0-100. */
+    /**
+     * JVM of the application server that runs EBX, read over JMX. Sizes in MB, percentages 0-100. tomcatBusyThreads and
+     * tomcatMaxThreads are the server's request threads, whichever server it is (the names stay for existing dashboards).
+     */
     public record Jvm(String status, Double heapUsedMb, Double heapMaxMb, Double heapPercent, Double oldGenAfterGcPercent,
                       Double nonHeapUsedMb, Double gcTimePercent, Long gcCount, Integer threads, Integer deadlocked,
                       Double cpuPercent, Long uptimeSeconds, Integer tomcatBusyThreads, Integer tomcatMaxThreads,
@@ -33,7 +36,10 @@ public class Snapshot {
         }
     }
 
-    /** Tomcat logs: errors in catalina/localhost logs and request statistics from the access log. */
+    /**
+     * Application server logs (Tomcat, JBoss or Liberty; the name "tomcat" stays in JSON for existing users):
+     * errors in its logs and request statistics from its access log.
+     */
     public record Tomcat(boolean enabled, int errors, int warnings, long requests, long errors5xx, long errors4xx,
                          Double avgResponseMs, String lastError) {
         public static Tomcat off() {
@@ -41,7 +47,10 @@ public class Snapshot {
         }
     }
 
-    /** Platform facts: versions, memory, machine. Read over JMX (and the EBX log for the EBX version). */
+    /**
+     * Platform facts: versions, memory, machine. Read over JMX (and the EBX log for the EBX version).
+     * tomcatVersion is the application server and its version, catalinaBase its folder, whichever server it is.
+     */
     public record Platform(String ebxVersion, String tomcatVersion, String javaVersion, String javaVendor, String os,
                            Integer cpus, Double machineRamMb, Double machineFreeRamMb, Double maxHeapMb, Double usedHeapMb,
                            Double committedHeapMb, Long startTime, Long uptimeSeconds, String pid, String ebxHome,
@@ -69,6 +78,20 @@ public class Snapshot {
                                Integer blockedSessions, Double sizeMb, String error) { }
 
     private String id;
+    /** tomcat, jboss or liberty */
+    private String appServer = "tomcat";
+    /** Tomcat, JBoss or Liberty: for screens */
+    private String appServerName = "Tomcat";
+    public String getAppServer() { return appServer; }
+    public void setAppServer(String appServer) { this.appServer = appServer; }
+    public String getAppServerName() { return appServerName; }
+    public void setAppServerName(String appServerName) { this.appServerName = appServerName; }
+    /** why data health does not run here (EBX 5.9 and 5.10), or null */
+    private String dataNote;
+    /** true for EBX 5.9 and 5.10: no workflow service and no data health */
+    private boolean ebx5;
+    public String getDataNote() { return dataNote; }
+    public void setDataNote(String dataNote) { this.dataNote = dataNote; }
     private String environment;
     private String baseUrl;
     private Instant collectedAt;
@@ -142,4 +165,8 @@ public class Snapshot {
     public void setOpenCritical(int openCritical) { this.openCritical = openCritical; }
     public int getOpenWarning() { return openWarning; }
     public void setOpenWarning(int openWarning) { this.openWarning = openWarning; }
+
+    public boolean isEbx5() { return ebx5; }
+
+    public void setEbx5(boolean ebx5) { this.ebx5 = ebx5; }
 }

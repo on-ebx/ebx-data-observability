@@ -95,7 +95,7 @@ public class AlertEngine {
             }
             if (j.tomcatBusyThreads() != null && j.tomcatMaxThreads() != null && j.tomcatMaxThreads() > 0
                     && 100d * j.tomcatBusyThreads() / j.tomcatMaxThreads() >= th.getTomcatThreadsPercent()) {
-                c.add(new Candidate("tomcat-threads", Alert.Severity.WARNING, "Tomcat of " + id + " is close to its request thread limit",
+                c.add(new Candidate("tomcat-threads", Alert.Severity.WARNING, s.getAppServerName() + " of " + id + " is close to its request thread limit",
                         j.tomcatBusyThreads() + " of " + j.tomcatMaxThreads() + " request threads busy"));
             }
         } else if (j != null && "ERROR".equals(j.status()) && !down) {

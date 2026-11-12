@@ -124,7 +124,7 @@
         </div>
         <div class="row">
           <div class="field"><label>Scope</label><input id="kScope" value="*"><div class="hint">* or environment ids / types, comma separated</div></div>
-          <div class="field"><label>Source</label><input id="kSource" placeholder="kernel.log, tomcat:catalina.log or alert:table-stale"><div class="hint">Optional</div></div>
+          <div class="field"><label>Source</label><input id="kSource" placeholder="kernel.log, tomcat:catalina.log, jboss:server.log or alert:table-stale"><div class="hint">Optional</div></div>
           <div class="field"><label>Owner</label><input id="kOwner"></div>
           <div class="field"><label>Expires</label><input id="kExpires" type="date"></div>
         </div>
@@ -164,7 +164,7 @@
             <div class="auto admin-only"><a class="btn secondary-link" href="setup.html" title="Finds EBX running on this machine and fills everything in"><svg class="i sm"><use href="#i-search"/></svg>Guided setup</a></div>
             <div class="auto admin-only"><button id="addEnv"><svg class="i sm"><use href="#i-plus"/></svg>Add environment</button></div>
           </div>
-          <table style="margin-top:12px"><thead><tr><th>Id</th><th>Type</th><th>EBX URL</th><th>User / password</th><th>Folders</th><th>Database</th><th>JVM / Tomcat</th><th></th></tr></thead><tbody id="cfgEnvs"></tbody></table>
+          <table style="margin-top:12px"><thead><tr><th>Id</th><th>Type</th><th>EBX URL</th><th>User / password</th><th>Folders</th><th>Database</th><th>JVM / server</th><th></th></tr></thead><tbody id="cfgEnvs"></tbody></table>
         </div>
 
         <div class="panel hidden" id="wizard">
@@ -209,10 +209,16 @@
                 </div>
               </fieldset>
               <fieldset class="fsec">
-                <legend><svg class="i sm"><use href="#i-globe"/></svg>Tomcat</legend>
-                <p class="fdesc">Optional. Tomcat errors, request rate and HTTP 5xx from its log files.</p>
+                <legend><svg class="i sm"><use href="#i-globe"/></svg>Application server</legend>
+                <p class="fdesc">Optional. The server's errors, request rate and HTTP 5xx from its log files.</p>
                 <div class="fgrid">
-                  <div class="field full"><label>Tomcat log folder (optional)</label><input id="wTomcatLogs" placeholder="C:/tomcat/logs"><div class="hint">catalina, localhost and access logs: Tomcat errors, request rate, HTTP 5xx.</div></div>
+                  <div class="field"><label>Server</label><select id="wServerType">
+                    <option value="auto">Find out (from JMX or the log folder)</option>
+                    <option value="tomcat">Tomcat</option>
+                    <option value="jboss">JBoss EAP / WildFly</option>
+                    <option value="liberty">WebSphere Liberty / Open Liberty</option>
+                  </select></div>
+                  <div class="field wide"><label>Server log folder (optional)</label><input id="wServerLogs" placeholder="C:/tomcat/logs, .../standalone/log or .../servers/ebx/logs"><div class="hint">Tomcat: catalina, localhost and access logs. JBoss: server.log and access_log.log. Liberty: messages.log and http_access.log.</div></div>
                 </div>
               </fieldset>
               <fieldset class="fsec">
@@ -226,7 +232,7 @@
                   <div class="fgrid">
                     <div class="field wide"><label>Which Java process</label><input id="wJmxMatch" placeholder="C:/on/ebx/FT  (blank = the first process running EBX)"></div>
                     <div class="field"><label>HTTP port</label><input id="wJmxHttpPort" placeholder="8080"></div>
-                    <div class="hint wide">Project root or other folder, process id, or text in the process name. Needs this service on the same machine, under the same OS user as Tomcat (a JDK or a JRE).</div>
+                    <div class="hint wide">Project root or other folder, process id, or text in the process name. Needs this service on the same machine, under the same OS user as the application server (a JDK or a JRE). Liberty with localConnector-1.0: its server folder.</div>
                     <div class="fbtn"><button class="secondary" id="wJmxFind"><svg class="i sm"><use href="#i-search"/></svg>Find local JVMs</button></div>
                   </div>
                   <div id="wJmxList"></div>
@@ -238,6 +244,7 @@
                     <div class="field full"><label>Or full JMX URL</label><input id="wJmxUrl" placeholder="service:jmx:rmi:///jndi/rmi://ebx-prod-01:9010/jmxrmi"></div>
                     <div class="field"><label>JMX user (optional)</label><input id="wJmxUser" placeholder="monitorRole"></div>
                     <div class="field"><label>JMX password</label><input id="wJmxPwd" type="password" autocomplete="new-password"></div>
+                    <div class="field full"><label>JMX client jar (JBoss EAP / WildFly only)</label><input id="wJmxClientJar" placeholder="C:/jboss-eap-8.0/bin/client/jboss-client.jar"><div class="hint">For a service:jmx:remote+http://host:9990 URL: the server's own client jar, with a management user.</div></div>
                     <div class="hint full">With "This machine", a port given here is tried first.</div>
                   </div>
                 </div>
@@ -332,7 +339,7 @@
             <div class="field"><label>Slow check after</label><input id="tSlow" placeholder="10s"><div class="hint">Any single check slower than this is reported.</div></div>
             <div class="field"><label>Heap warning / critical %</label><div class="row"><input id="tHeapW" placeholder="85"><input id="tHeapC" placeholder="95"></div></div>
             <div class="field"><label>GC time %</label><input id="tGc" placeholder="10"></div>
-            <div class="field"><label>Tomcat threads busy %</label><input id="tThreads" placeholder="90"></div>
+            <div class="field"><label>Request threads busy %</label><input id="tThreads" placeholder="90"></div>
             <div class="field"><label>HTTP 5xx %</label><input id="t5xx" placeholder="5"></div>
             <div class="field"><label>Database slow after</label><input id="tDb" placeholder="500ms"></div>
           </div>

@@ -98,15 +98,25 @@ public class ObsConfig {
         private Duration slowThreshold = Duration.ofSeconds(2);
         private String timezone;
         private Database database = new Database();
-        private Tomcat tomcat = new Tomcat();
+        private AppServer server = new AppServer();
         private Jmx jmx = new Jmx();
         /** Optional standby EBX of this environment, used by failover (obs.failover.*). */
         private Standby standby = new Standby();
         public Standby getStandby() { return standby; }
         public void setStandby(Standby standby) { this.standby = standby == null ? new Standby() : standby; }
 
-        public Tomcat getTomcat() { return tomcat; }
-        public void setTomcat(Tomcat tomcat) { this.tomcat = tomcat; }
+        /** The application server that runs EBX (obs.instances[n].server.*). */
+        public AppServer getServer() { return server; }
+        public void setServer(AppServer server) { this.server = server == null ? new AppServer() : server; }
+        /**
+         * The older name, obs.instances[n].tomcat.*: the same object as {@link #getServer()}, so files written before
+         * other servers were supported still load. New files are written with server.*.
+         */
+        @Deprecated
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public AppServer getTomcat() { return server; }
+        @Deprecated
+        public void setTomcat(AppServer tomcat) { setServer(tomcat); }
         public Jmx getJmx() { return jmx; }
         public void setJmx(Jmx jmx) { this.jmx = jmx; }
         public String getId() { return id; }
@@ -167,19 +177,40 @@ public class ObsConfig {
         public void setPassword(String password) { this.password = password; }
     }
 
-    /** Tomcat that runs EBX: its log folder (catalina, localhost, access logs). */
-    public static class Tomcat {
+    /**
+     * The application server that runs EBX (EBX supports Tomcat 10.1, JBoss EAP 8 and WebSphere Liberty 23 or later):
+     * which one it is, and its log folder (server errors, request rate and HTTP 5xx from its access log).
+     * Properties obs.instances[n].server.*; the older obs.instances[n].tomcat.* still work.
+     */
+    public static class AppServer {
+        public static final List<String> TYPES = List.of("auto", "tomcat", "jboss", "liberty");
+        /** auto (default: found from JMX, then from the log folder), tomcat, jboss (JBoss EAP and WildFly) or liberty */
+        private String type = "auto";
         private String logDir;
-        /** read localhost_access_log files for request rate and HTTP 5xx errors */
+        /** read the access log for request rate and HTTP 5xx errors */
         private boolean accessLog = true;
 
+        /** tomcat, jboss, liberty or auto */
+        public String effectiveType() {
+            String t = type == null ? "" : type.trim().toLowerCase(java.util.Locale.ROOT);
+            if (t.equals("wildfly") || t.equals("jboss-eap") || t.equals("eap")) {
+                return "jboss";
+            }
+            if (t.equals("websphere") || t.equals("websphere-liberty") || t.equals("open-liberty") || t.equals("openliberty")) {
+                return "liberty";
+            }
+            return TYPES.contains(t) ? t : "auto";
+        }
+
+        public String getType() { return type; }
+        public void setType(String type) { this.type = type; }
         public String getLogDir() { return logDir; }
         public void setLogDir(String logDir) { this.logDir = logDir; }
         public boolean isAccessLog() { return accessLog; }
         public void setAccessLog(boolean accessLog) { this.accessLog = accessLog; }
     }
 
-    /** JMX connection to the Tomcat / EBX JVM: heap, GC, threads, CPU, Tomcat thread pool. */
+    /** JMX connection to the JVM that runs EBX: heap, GC, threads, CPU, the server's request thread pool. */
     /**
      * The standby EBX of one environment: a hot standby that already runs with
      * ebx.repository.ownership.mode=failoverstandby at url. When the environment stays down it is sent
@@ -214,9 +245,9 @@ public class ObsConfig {
         private boolean enabled;
         /** true = attach to a JVM on this machine (like VisualVM's Local node), no JMX port needed */
         private boolean local;
-        /** local mode: process id, or text found in the process name / ebx.home / catalina.base; blank = first JVM running EBX */
+        /** local mode: process id, or text found in the process name / ebx.home / the server folder; blank = first JVM running EBX */
         private String localMatch;
-        /** local mode: only the JVM whose Tomcat has an HTTP connector on this port (for example 8080) */
+        /** local mode: only the JVM whose application server listens for HTTP on this port (for example 8080) */
         private Integer localHttpPort;
         /** full JMX service URL; when blank it is built from host and port */
         private String url;
@@ -224,6 +255,14 @@ public class ObsConfig {
         private Integer port;
         private String user;
         private String password;
+        /**
+         * Only for a JMX URL whose protocol Java does not include, such as JBoss EAP / WildFly's
+         * service:jmx:remote+http://host:9990: the server's client jar (JBOSS_HOME/bin/client/jboss-client.jar).
+         */
+        private String clientJar;
+
+        public String getClientJar() { return clientJar; }
+        public void setClientJar(String clientJar) { this.clientJar = clientJar; }
 
         public String serviceUrl() {
             if (url != null && !url.isBlank()) {
@@ -876,7 +915,7 @@ public class ObsConfig {
         public void setServicenowAssignmentGroup(String v) { this.servicenowAssignmentGroup = v; }
     }
 
-    /** Full edition: detailed JMX (memory pools, collectors, classes, Tomcat requests, sessions, connection pools). */
+    /** Full edition: detailed JMX (memory pools, collectors, classes, server requests, sessions, connection pools). */
     public static class FullJmx {
         private boolean enabled = true;
         private Duration interval = Duration.ofSeconds(30);

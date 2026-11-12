@@ -62,7 +62,7 @@ public class SetupService {
 
     /** An EBX found running on this machine, with everything the setup can fill in for it. */
     public record Found(String id, String environment, String baseUrl, String folder, String logDir, String ebxProperties,
-                        String tomcatLogDir, String jmxLocalMatch, Integer httpPort, boolean databaseEmbedded, String javaVersion) { }
+                        String serverType, String serverLogDir, String jmxLocalMatch, Integer httpPort, boolean databaseEmbedded, String javaVersion) { }
 
     public List<Found> discover() {
         List<Found> out = new ArrayList<>();
@@ -72,13 +72,13 @@ public class SetupService {
                 continue;
             }
             Integer port = j.httpPorts() == null || j.httpPorts().isEmpty() ? null : j.httpPorts().get(0);
-            String base = j.catalinaBase() != null ? j.catalinaBase() : j.workingDir();
-            String folder = projectFolder(j.ebxHome(), j.catalinaBase());
+            String base = j.serverBase() != null ? j.serverBase() : j.workingDir();
+            String folder = projectFolder(j.ebxHome(), j.serverBase());
             String ebxProps = j.ebxHome() == null ? null : existing(Path.of(j.ebxHome()).resolve("ebx.properties"));
             String logDir = ebxLogDir(j.ebxHome(), ebxProps);
-            String tomcatLogs = j.catalinaBase() == null ? null : existing(Path.of(j.catalinaBase()).resolve("logs"));
+            String serverLogs = j.serverLogDir() == null ? null : existing(Path.of(j.serverLogDir()));
             String id = uniqueId(suggestId(folder), ids);
-            out.add(new Found(id, "dev", port == null ? null : "http://localhost:" + port, folder, logDir, ebxProps, tomcatLogs,
+            out.add(new Found(id, "dev", port == null ? null : "http://localhost:" + port, folder, logDir, ebxProps, j.serverType(), serverLogs,
                     folder != null ? folder : base, port, embeddedDatabase(ebxProps), j.javaVersion()));
         }
         return out;
@@ -233,7 +233,7 @@ public class SetupService {
         return Files.exists(p) ? p.toString().replace('\\', '/') : null;
     }
 
-    /** The folder both EBX home and Tomcat live in (the project folder), or the closest one known. */
+    /** The folder both EBX home and the application server live in (the project folder), or the closest one known. */
     static String projectFolder(String ebxHome, String catalinaBase) {
         if (ebxHome != null && catalinaBase != null) {
             Path a = Path.of(ebxHome).toAbsolutePath().normalize();

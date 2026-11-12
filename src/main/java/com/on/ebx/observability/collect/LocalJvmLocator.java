@@ -4,8 +4,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-import javax.management.MBeanServerConnection;
-import javax.management.ObjectName;
 import javax.management.remote.JMXConnector;
 import javax.management.remote.JMXConnectorFactory;
 import javax.management.remote.JMXServiceURL;
@@ -23,8 +21,8 @@ import java.util.stream.Stream;
 /**
  * Finds Java processes on this machine and opens their local JMX connector,
  * the way VisualVM does (Attach API, no JMX port needed). Works when this
- * service runs on the same host, with a JDK, under the same OS user as the
- * Tomcat that runs EBX.
+ * service runs on the same host, under the same OS user as the application
+ * server (Tomcat, JBoss EAP / WildFly or Liberty) that runs EBX.
  *
  * <p>Two ways to attach, tried in this order:
  * <ol>
@@ -35,14 +33,16 @@ import java.util.stream.Stream;
  *
  * <p>A process is selected by any combination of: its process id, a text or
  * folder (for example the project root C:/on/ebx/FT) found in its name, working
- * folder, ebx.home, ebx.properties or catalina.base (relative paths are resolved
- * against the process's working folder), and the HTTP port of its Tomcat connector.
+ * folder, ebx.home, ebx.properties or the server's folder (catalina.base, jboss.server.base.dir,
+ * Liberty's server folder; relative paths are resolved against the process's working folder),
+ * and an HTTP port the server listens on.
  */
 @Component
 public class LocalJvmLocator {
 
-    public record LocalJvm(String pid, String displayName, boolean ebx, String ebxHome, String catalinaBase,
-                           String workingDir, List<Integer> httpPorts, String javaVersion, String error) { }
+    /** serverType: tomcat, jboss, liberty or null; serverBase: its folder; serverLogDir: its log folder (when found). */
+    public record LocalJvm(String pid, String displayName, boolean ebx, String ebxHome, String serverType, String serverBase,
+                           String serverLogDir, String workingDir, List<Integer> httpPorts, String javaVersion, String error) { }
 
     private static final Logger log = LoggerFactory.getLogger(LocalJvmLocator.class);
     private static final String VM = "com.sun.tools.attach.VirtualMachine";
@@ -95,12 +95,12 @@ public class LocalJvmLocator {
         }
     }
 
-    /** Lists local JVMs; EBX ones are flagged, and Tomcat ones show their HTTP connector ports. */
+    /** Lists local JVMs; EBX ones are flagged, and application servers show their type, folders and HTTP ports. */
     public List<LocalJvm> list() {
         List<LocalJvm> out = new ArrayList<>();
         Attacher a = attacher();
         if (a == null) {
-            out.add(new LocalJvm(null, null, false, null, null, null, List.of(), null, NOT_AVAILABLE));
+            out.add(new LocalJvm(null, null, false, null, null, null, null, null, List.of(), null, NOT_AVAILABLE));
             return out;
         }
         String self = String.valueOf(ProcessHandle.current().pid());
@@ -114,16 +114,17 @@ public class LocalJvmLocator {
                 try {
                     Properties p = a.systemProperties(pid);
                     name = displayName(name, p);
-                    boolean tomcat = p.getProperty("catalina.base") != null;
-                    List<Integer> ports = tomcat ? httpPorts(a.startLocalManagementAgent(pid)) : List.of();
-                    out.add(new LocalJvm(pid, name, isEbx(p), absolute(p, "ebx.home"), absolute(p, "catalina.base"),
+                    AppServer server = AppServer.fromProperties(p);
+                    List<Integer> ports = server != null ? httpPorts(a.startLocalManagementAgent(pid)) : List.of();
+                    out.add(new LocalJvm(pid, name, isEbx(p), absolute(p, "ebx.home"), server == null ? null : server.id(),
+                            server == null ? null : server.baseDir(p), server == null ? null : server.logDir(p),
                             p.getProperty("user.dir"), ports, p.getProperty("java.version"), null));
                 } catch (Exception e) {
-                    out.add(new LocalJvm(pid, name, false, null, null, null, List.of(), null, "cannot attach: " + rootMessage(e)));
+                    out.add(new LocalJvm(pid, name, false, null, null, null, null, null, List.of(), null, "cannot attach: " + rootMessage(e)));
                 }
             }
         } catch (Exception e) {
-            out.add(new LocalJvm(null, null, false, null, null, null, List.of(), null, "cannot list local JVMs: " + rootMessage(e)));
+            out.add(new LocalJvm(null, null, false, null, null, null, null, null, List.of(), null, "cannot list local JVMs: " + rootMessage(e)));
         }
         return out;
     }
@@ -136,7 +137,7 @@ public class LocalJvmLocator {
     /**
      * Local JMX connector address of the JVM that matches every criterion given:
      * {@code match} = process id, or text / folder found in the process (blank = any JVM running EBX);
-     * {@code httpPort} = a Tomcat HTTP connector port (null = any).
+     * {@code httpPort} = an HTTP port the application server listens on (null = any).
      */
     public String connectorAddress(String match, Integer httpPort) throws Exception {
         Attacher a = attacher();
@@ -168,7 +169,11 @@ public class LocalJvmLocator {
                         || norm(p.getProperty("user.dir")).contains(needle)
                         || norm(absolute(p, "ebx.home")).contains(needle)
                         || norm(absolute(p, "ebx.properties")).contains(needle)
-                        || norm(absolute(p, "catalina.base")).contains(needle);
+                        || norm(absolute(p, "catalina.base")).contains(needle)
+                        || norm(absolute(p, "jboss.server.base.dir")).contains(needle)
+                        || norm(absolute(p, "jboss.home.dir")).contains(needle)
+                        || norm(absolute(p, "server.output.dir")).contains(needle)
+                        || norm(absolute(p, "wlp.user.dir")).contains(needle);
             }
             if (!textHit) {
                 continue;
@@ -187,7 +192,7 @@ public class LocalJvmLocator {
             why.append(" running EBX");
         }
         if (httpPort != null) {
-            why.append(" with an HTTP connector on port ").append(httpPort);
+            why.append(" listening for HTTP on port ").append(httpPort);
         }
         return fail(why.append(" was found (same OS user required)").toString());
     }
@@ -196,44 +201,17 @@ public class LocalJvmLocator {
         throw new IllegalStateException(message);
     }
 
-    /** HTTP/1.1 connector ports of the Tomcat behind a local connector address. */
+    /** HTTP ports of the application server behind a local connector address (Tomcat, JBoss or Liberty). */
     static List<Integer> httpPorts(String address) {
-        List<Integer> ports = new ArrayList<>();
-        List<Integer> secure = new ArrayList<>();
         if (address == null) {
-            return ports;
+            return new ArrayList<>();
         }
         try (JMXConnector c = JMXConnectorFactory.connect(new JMXServiceURL(address))) {
-            MBeanServerConnection s = c.getMBeanServerConnection();
-            for (ObjectName n : s.queryNames(new ObjectName("Catalina:type=Connector,*"), null)) {
-                Object protocol;
-                try {
-                    protocol = s.getAttribute(n, "protocol");
-                } catch (Exception e) {
-                    protocol = null;
-                }
-                if (protocol != null && protocol.toString().toUpperCase(Locale.ROOT).contains("AJP")) {
-                    continue;
-                }
-                String port = n.getKeyProperty("port");
-                if (port != null && port.chars().allMatch(Character::isDigit)) {
-                    boolean https;
-                    try {
-                        Object sec = s.getAttribute(n, "secure");
-                        Object scheme = s.getAttribute(n, "scheme");
-                        https = Boolean.TRUE.equals(sec) || "https".equalsIgnoreCase(String.valueOf(scheme));
-                    } catch (Exception e) {
-                        https = false;
-                    }
-                    // plain HTTP ports first: the address used for EBX's REST checks
-                    (https ? secure : ports).add(Integer.parseInt(port));
-                }
-            }
-            ports.addAll(secure);
+            return AppServer.httpPorts(c.getMBeanServerConnection());
         } catch (Exception ignored) {
-            // not a Tomcat, or not reachable: no ports
+            // not reachable: no ports
+            return new ArrayList<>();
         }
-        return ports;
     }
 
     static boolean isEbx(Properties p) {
@@ -421,7 +399,7 @@ public class LocalJvmLocator {
             return ProcessHandle.of(pid).flatMap(h -> h.info().command()).orElse("pid " + pid);
         }
 
-        /** java, javaw, or a Windows Tomcat service runner (tomcat9.exe, tomcat10.exe ...) that hosts a JVM */
+        /** java, javaw, or a Windows service runner that hosts a JVM (tomcat10.exe, JBoss's prunsrv / wildfly-service.exe) */
         static boolean isJavaLauncher(String command) {
             if (command == null || command.isBlank()) {
                 return false;
@@ -430,7 +408,7 @@ public class LocalJvmLocator {
             if (n.endsWith(".exe")) {
                 n = n.substring(0, n.length() - 4);
             }
-            return n.equals("java") || n.equals("javaw") || n.matches("tomcat\\d*");
+            return n.equals("java") || n.equals("javaw") || n.matches("tomcat\\d*") || n.equals("prunsrv") || n.matches("(wildfly|jboss)[\\w-]*service");
         }
     }
 

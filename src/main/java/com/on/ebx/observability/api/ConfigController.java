@@ -2,6 +2,7 @@ package com.on.ebx.observability.api;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.on.ebx.observability.alert.IgnoreRuleService;
+import com.on.ebx.observability.collect.AppServer;
 import com.on.ebx.observability.collect.JmxProbe;
 import com.on.ebx.observability.collect.LocalJvmLocator;
 import com.on.ebx.observability.collect.LogTailer;
@@ -53,15 +54,16 @@ public class ConfigController {
 
     public record InstanceForm(String id, String environment, String baseUrl, String user, String password, String logs,
                                String logDir, String ebxProperties, Boolean enabled, Boolean databaseEnabled, String databaseSource,
-                               String databaseUrl, String databaseUser, String databasePassword, String tomcatLogDir,
+                               String databaseUrl, String databaseUser, String databasePassword,
+                               @com.fasterxml.jackson.annotation.JsonAlias("tomcatLogDir") String serverLogDir,
                                Boolean jmxEnabled, Boolean jmxLocal, String jmxLocalMatch, Integer jmxLocalHttpPort, String jmxUrl, String jmxHost,
-                               Integer jmxPort, String jmxUser, String jmxPassword, String label) {
+                               Integer jmxPort, String jmxUser, String jmxPassword, String label, String serverType, String jmxClientJar) {
 
         /** The same form with the id and name the service settled on. */
         public InstanceForm withIdAndLabel(String newId, String newLabel) {
             return new InstanceForm(newId, environment, baseUrl, user, password, logs, logDir, ebxProperties, enabled, databaseEnabled,
-                    databaseSource, databaseUrl, databaseUser, databasePassword, tomcatLogDir, jmxEnabled, jmxLocal, jmxLocalMatch,
-                    jmxLocalHttpPort, jmxUrl, jmxHost, jmxPort, jmxUser, jmxPassword, newLabel);
+                    databaseSource, databaseUrl, databaseUser, databasePassword, serverLogDir, jmxEnabled, jmxLocal, jmxLocalMatch,
+                    jmxLocalHttpPort, jmxUrl, jmxHost, jmxPort, jmxUser, jmxPassword, newLabel, serverType, jmxClientJar);
         }
 
         public ObsConfig.Instance toInstance() {
@@ -83,7 +85,8 @@ public class ConfigController {
             db.setUser(trim(databaseUser));
             db.setPassword(trim(databasePassword));
             in.setDatabase(db);
-            in.getTomcat().setLogDir(trim(tomcatLogDir));
+            in.getServer().setLogDir(trim(serverLogDir));
+            in.getServer().setType(trim(serverType) == null ? "auto" : trim(serverType));
             ObsConfig.Jmx j = in.getJmx();
             j.setEnabled(Boolean.TRUE.equals(jmxEnabled));
             j.setLocal(Boolean.TRUE.equals(jmxLocal));
@@ -94,6 +97,7 @@ public class ConfigController {
             j.setPort(jmxPort);
             j.setUser(trim(jmxUser));
             j.setPassword(trim(jmxPassword));
+            j.setClientJar(trim(jmxClientJar));
             return in;
         }
     }
@@ -215,7 +219,9 @@ public class ConfigController {
             m.put("ebxProperties", in.getEbxProperties());
             m.put("enabled", in.isEnabled());
             m.put("databaseMonitored", ObsConfig.databaseMonitored(in));
-            m.put("tomcatLogDir", in.getTomcat() == null ? null : in.getTomcat().getLogDir());
+            m.put("serverType", in.getServer() == null ? "auto" : in.getServer().effectiveType());
+            m.put("serverLogDir", in.getServer() == null ? null : in.getServer().getLogDir());
+            m.put("jmxClientJar", in.getJmx() == null ? null : in.getJmx().getClientJar());
             m.put("jmxEnabled", in.getJmx() != null && in.getJmx().isEnabled());
             m.put("jmxLocal", in.getJmx() != null && in.getJmx().isLocal());
             m.put("jmxLocalMatch", in.getJmx() == null ? null : in.getJmx().getLocalMatch());
@@ -230,7 +236,7 @@ public class ConfigController {
             List<Map<String, Object>> paths = new ArrayList<>();
             path(paths, "EBX log folder", in.getLogDir(), true);
             path(paths, "ebx.properties", in.getEbxProperties(), false);
-            path(paths, "Tomcat log folder", in.getTomcat() == null ? null : in.getTomcat().getLogDir(), true);
+            path(paths, "Application server log folder", in.getServer() == null ? null : in.getServer().getLogDir(), true);
             m.put("paths", paths);
             instances.add(m);
         }
@@ -400,18 +406,28 @@ public class ConfigController {
     // ---------------------------------------------------------------- data-health picker (Full)
     @GetMapping("/admin/catalog/{id}/dataspaces")
     public List<EbxCatalog.Node> catalogDataspaces(@PathVariable String id, @RequestParam(required = false) String parent) {
+        notEbx5(id);
         return catalog.dataspaces(instance(id), parent);
     }
 
     @GetMapping("/admin/catalog/{id}/datasets")
     public List<EbxCatalog.Node> catalogDatasets(@PathVariable String id, @RequestParam String dataspace,
                                                  @RequestParam(required = false) String parent) {
+        notEbx5(id);
         return catalog.datasets(instance(id), dataspace, parent);
     }
 
     @GetMapping("/admin/catalog/{id}/tables")
     public List<EbxCatalog.Table> catalogTables(@PathVariable String id, @RequestParam String dataspace, @RequestParam String dataset) {
+        notEbx5(id);
         return catalog.tables(instance(id), dataspace, dataset);
+    }
+
+    /** Data health is not offered for EBX 5.9 and 5.10: the picker says why instead of failing on their REST answers. */
+    private void notEbx5(String id) {
+        if (probes.isEbx5(instance(id))) {
+            throw new IllegalStateException(Probes.DATA_HEALTH_EBX5);
+        }
     }
 
     private ObsConfig.Instance instance(String id) {
@@ -581,12 +597,17 @@ public class ConfigController {
         }
         Snapshot.Health h = probes.health(in);
         out.put("health", h);
-        out.put("workflow", "UP".equals(h.status()) ? probes.workflow(in, true) : null);
+        boolean ebx5 = probes.isEbx5(in.getId());
+        out.put("ebx5", ebx5);
+        out.put("workflow", "UP".equals(h.status()) && !ebx5 ? probes.workflow(in, true) : null);
         out.put("database", probes.database(in));
         out.put("logs", in.getLogDir() == null ? "not configured" : (logs.enabled(in) ? "folder found" : "folder not found: " + in.getLogDir()));
-        String tl = in.getTomcat().getLogDir();
-        out.put("tomcatLogs", tl == null ? "not configured" : (logs.tomcatEnabled(in) ? "folder found" : "folder not found: " + tl));
+        String tl = in.getServer().getLogDir();
+        out.put("serverLogs", tl == null ? "not configured" : (logs.serverLogsEnabled(in) ? "folder found" : "folder not found: " + tl));
         out.put("jmx", jmx.enabled(in) ? jmx.read(in) : null);
+        AppServer server = jmx.server(in);
+        out.put("serverType", server.id());
+        out.put("serverName", server.label());
         return out;
     }
 
@@ -621,8 +642,8 @@ public class ConfigController {
         if (blank(in.getJmx().getPassword()) && existing != null && existing.getJmx() != null) {
             in.getJmx().setPassword(existing.getJmx().getPassword());
         }
-        if (existing != null && existing.getTomcat() != null) {
-            in.getTomcat().setAccessLog(existing.getTomcat().isAccessLog());
+        if (existing != null && existing.getServer() != null) {
+            in.getServer().setAccessLog(existing.getServer().isAccessLog());
         }
         protect(in);
         if (existing != null) {

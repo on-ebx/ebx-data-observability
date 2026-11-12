@@ -542,13 +542,14 @@
       var rows = [
         ['globe', 'EBX', statusChip(h.status, s, 'ebx') + (h.status === 'UP' ? ' <span class="muted">' + esc(h.latencyMs) + ' ms</span>' : '') + (p.ebxVersion ? ' <span class="muted">v' + esc(p.ebxVersion) + '</span>' : '')],
         ['db', 'Database', statusChip(d.status, s, 'database') + (d.status === 'UP' ? ' <span class="muted">' + esc(d.product) + ' · ' + esc(d.latencyMs) + ' ms</span>' : '')],
-        ['flow', 'Workflow', statusChip(wf.status, s, 'workflow')]
+        s.ebx5 ? ['flow', 'Workflow', '<span class="muted" title="' + esc(wf.error || '') + '">Not supported on EBX 5</span>'] : ['flow', 'Workflow', statusChip(wf.status, s, 'workflow')]
       ];
       if (jv.status === 'OK') rows.push(['mem', 'Heap', '<span class="inline">' + meter(heap) + '<span>' + pct(heap) + ' of ' + gb(jv.heapMaxMb) + '</span></span>' + why(s, 'jvm')]);
       else if (jv.status && jv.status !== 'OFF') rows.push(['mem', 'JVM', statusChip('ERROR', s, 'jvm')]);
-      if (tc.enabled) rows.push(['server', 'Tomcat', esc(tc.requests) + ' req · ' + (tc.errors5xx ? '<b style="color:var(--crit)">' + esc(tc.errors5xx) + ' 5xx</b>' : '0 5xx') + (jv.tomcatMaxThreads ? ' · threads ' + esc(jv.tomcatBusyThreads) + '/' + esc(jv.tomcatMaxThreads) : '') + why(s, 'tomcat')]);
+      if (tc.enabled) rows.push(['server', 'App Server', esc(srvVersion(s)) + ' · ' + esc(tc.requests) + ' req · ' + (tc.errors5xx ? '<b style="color:var(--crit)">' + esc(tc.errors5xx) + ' 5xx</b>' : '0 5xx') + (busyThreads(jv) ? ' · threads ' + esc(busyThreads(jv)) : '') + why(s, 'tomcat')]);
       if (lg.enabled) rows.push(['file', 'Logs', esc(lg.errors) + ' errors · ' + esc(lg.warnings) + ' warnings · ' + esc(lg.ignored) + ' known' + why(s, 'logs')]);
-      if (s.edition === 'full' && (s.checks || []).length) {
+      if (s.edition === 'full' && s.dataNote) rows.push(['shield', 'Data', '<span class="muted" title="' + esc(s.dataNote) + '">Not supported on EBX 5</span>']);
+      else if (s.edition === 'full' && (s.checks || []).length) {
         var bad = s.checks.filter(function (c) { return c.status !== 'OK'; }).length;
         rows.push(['shield', 'Data', (bad ? chip(bad + ' to check', 'WARNING') : chip('OK')) + ' <span class="muted">' + s.checks.length + ' data sets</span>' + why(s, 'data')]);
       }
@@ -582,7 +583,7 @@
 
   var CHARTS = [
     ['EBX response', 'health_latency_ms', ' ms'], ['Database response', 'db_latency_ms', ' ms'], ['Heap used', 'jvm_heap_percent', ' %'],
-    ['GC time', 'jvm_gc_time_percent', ' %'], ['JVM CPU', 'jvm_cpu_percent', ' %'], ['Tomcat busy threads', 'tomcat_busy_threads', ''],
+    ['GC time', 'jvm_gc_time_percent', ' %'], ['JVM CPU', 'jvm_cpu_percent', ' %'], ['Busy request threads', 'tomcat_busy_threads', ''],
     ['Requests per minute', 'http_requests_per_min', ''], ['HTTP 5xx per minute', 'http_5xx_per_min', ''], ['Repository heartbeat', 'db_heartbeat_ms', ' ms'],
     ['Workflow service', 'workflow_latency_ms', ' ms'], ['Free machine RAM', 'machine_free_ram_mb', ' MB']
   ];
@@ -715,7 +716,7 @@
       ring(ramUsedPct, 'Machine RAM ' + gb(p.machineRamMb), p.machineFreeRamMb ? gb(p.machineFreeRamMb) + ' free' + (p.systemLoad ? ' · load ' + p.systemLoad.toFixed(2) : '') : 'not available'));
     sec('activity', 4, 'pulse', 'Activity', '<div class="facts">' +
       fact('cpu', 'JVM CPU', pct(j.cpuPercent)) + fact('refresh', 'GC time (last interval)', pct(j.gcTimePercent)) + fact('flow', 'Threads', j.threads) +
-      fact('alert', 'Deadlocked threads', j.deadlocked) + fact('server', 'Tomcat threads busy', j.tomcatMaxThreads ? j.tomcatBusyThreads + ' of ' + j.tomcatMaxThreads : null) +
+      fact('alert', 'Deadlocked threads', j.deadlocked) + fact('server', srvName(s) + ' threads busy', j.tomcatBusyThreads !== null && j.tomcatBusyThreads !== undefined ? j.tomcatBusyThreads + (j.tomcatMaxThreads ? ' of ' + j.tomcatMaxThreads : '') : null) +
       fact('globe', 'Requests (last interval)', t.enabled ? t.requests : null) + fact('warn', 'HTTP 5xx / 4xx', t.enabled ? t.errors5xx + ' / ' + t.errors4xx : null) +
       fact('file', 'Log errors (last interval)', s.logs && s.logs.enabled ? s.logs.errors : null) + '</div>');
     sec('attention', 12, 'alert', 'What needs attention', adv.length ? adv.map(function (a) {
@@ -732,7 +733,7 @@
           '<td class="right">' + num(c.rows) + '</td><td>' + (c.ageSeconds === null ? '-' : dur(c.ageSeconds) + (c.ageApproximate ? ' (est.)' : '')) + (c.freshnessLimitSeconds ? ' <span class="muted">/ ' + dur(c.freshnessLimitSeconds) + '</span>' : '') + '</td>' +
           '<td class="right">' + (c.baseline ? num(Math.round(c.baseline)) : '-') + '</td><td>' + changeBar(c.rows, c.baseline) + '</td></tr>';
       }).join('');
-      sec('data', 12, 'shield', 'Business data health', rowsHtml ? '<div class="scrollx"><table><thead><tr><th>Data</th><th>Status</th><th class="right">Records</th><th>Last change / limit</th><th class="right">24 h average</th><th>Change</th></tr></thead><tbody>' + rowsHtml + '</tbody></table></div>'
+      sec('data', 12, 'shield', 'Business data health', s.dataNote ? '<div class="muted">' + esc(s.dataNote) + '</div>' : rowsHtml ? '<div class="scrollx"><table><thead><tr><th>Data</th><th>Status</th><th class="right">Records</th><th>Last change / limit</th><th class="right">24 h average</th><th>Change</th></tr></thead><tbody>' + rowsHtml + '</tbody></table></div>'
         : '<div class="muted">No data chosen yet. <a href="#config" data-goto="data">Choose data</a>.</div>');
       if (d) {
         sec('pools', 4, 'mem', 'Memory pools', memoryPools(d.pools || []));
@@ -742,7 +743,7 @@
         })) : '') + '<div class="facts" style="margin-top:12px">' +
           fact('box', 'Classes loaded', num(d.classesLoaded)) + fact('flow', 'Peak / daemon threads', (d.peakThreads || '-') + ' / ' + (d.daemonThreads || '-')) +
           fact('file', 'Open files', d.openFiles !== null ? num(d.openFiles) + (d.maxFiles ? ' of ' + num(d.maxFiles) : '') : null) + fact('server', 'Active web sessions', d.activeSessions) + '</div>');
-        sec('requests', 4, 'globe', 'Tomcat requests and pools', tomcatPools(d.requests || [], d.connectionPools || []));
+        sec('requests', 4, 'globe', srvName(s) + ' requests and pools', tomcatPools(d.requests || [], d.connectionPools || []));
       }
     }
 
@@ -1163,7 +1164,21 @@
     }).join('');
   }
 
-  // ---- Tomcat: connectors (requests, error rate, times) and connection pools (one line per pool name)
+  // ---- the application server's name: Tomcat, JBoss or Liberty
+  function srvName(s) { return (s && s.appServerName) || 'Tomcat'; }
+  /** "Tomcat 10.1.28", "WildFly 36.0.0.Final", "Liberty 24.0.0.9", or the server name when the version is not known yet */
+  function srvVersion(s) {
+    var v = s && s.platform && s.platform.tomcatVersion;
+    if (!v) return srvName(s);
+    v = String(v).replace(/^Apache\s+/i, '').replace('/', ' ');
+    return /^jboss$|^liberty$/i.test(v) ? srvName(s) : v;
+  }
+  /** "4/200" (busy of max), or "4" when the server sets no maximum (Liberty), or '' */
+  function busyThreads(j) {
+    if (j.tomcatBusyThreads === null || j.tomcatBusyThreads === undefined) return '';
+    return j.tomcatBusyThreads + (j.tomcatMaxThreads ? '/' + j.tomcatMaxThreads : '');
+  }
+  // ---- application server: connectors (requests, error rate, times) and connection pools (one line per pool name)
   function connectorLabel(name) {
     var n = String(name || '').replace(/"/g, '');
     var m = /^(https?|ajp)-(?:nio2?|apr|bio)-(?:([\d.:a-f\[\]]+)-)?(\d+)$/i.exec(n);
@@ -1174,17 +1189,17 @@
     var html = '';
     if (requests.length) {
       html += '<div class="mhead"><span>Connectors</span></div>' + requests.map(function (r) {
-        var l = connectorLabel(r.connector), req = r.requestCount || 0, err = r.errorCount || 0;
+        var l = connectorLabel(r.connector), req = r.requestCount || 0, err = r.errorCount || 0, hasErr = r.errorCount !== null && r.errorCount !== undefined;
         var rate = req ? 100 * err / req : 0;
         var avg = req && r.processingTimeMs !== null && r.processingTimeMs !== undefined ? Math.round(r.processingTimeMs / req) : null;
         return '<div class="conn' + (req ? ' withd' : ' quiet') + '">' +
-          (req ? '<div class="cd">' + donut([['Answered', req - err, COL.OK], ['Errors', err, rate >= 10 ? COL.CRITICAL : COL.WARNING]], Math.round(100 - rate) + '%', 'answered', 64) + '</div>' : '') +
+          (req && hasErr ? '<div class="cd">' + donut([['Answered', req - err, COL.OK], ['Errors', err, rate >= 10 ? COL.CRITICAL : COL.WARNING]], Math.round(100 - rate) + '%', 'answered', 64) + '</div>' : '') +
           '<div class="cname"><b>' + esc(l.title) + '</b><span class="hint">' + esc(l.sub) + '</span></div>' +
           '<div class="cstats"><span><b>' + num(req) + '</b> requests</span>' +
-          '<span class="' + (rate >= 10 ? 'tcrit' : rate >= 2 ? 'twarn' : '') + '" title="' + num(err) + ' responses with status 400 or above"><b>' + (req ? (rate < 10 ? rate.toFixed(1) : Math.round(rate)) : 0) + ' %</b> errors</span>' +
+          (hasErr ? '<span class="' + (rate >= 10 ? 'tcrit' : rate >= 2 ? 'twarn' : '') + '" title="' + num(err) + ' responses with status 400 or above"><b>' + (req ? (rate < 10 ? rate.toFixed(1) : Math.round(rate)) : 0) + ' %</b> errors</span>' : '') +
           (avg !== null ? '<span>avg <b>' + num(avg) + ' ms</b></span>' : '') +
-          '<span>max <b>' + num(r.maxTimeMs) + ' ms</b></span></div>' +
-          (req ? '<span class="meter ' + (rate >= 10 ? 'crit' : rate >= 2 ? 'warn' : '') + '" title="share of requests ending in an error"><i style="width:' + Math.min(100, Math.max(rate ? 1 : 0, rate)) + '%"></i></span>' : '') +
+          (r.maxTimeMs !== null && r.maxTimeMs !== undefined ? '<span>max <b>' + num(r.maxTimeMs) + ' ms</b></span>' : '') + '</div>' +
+          (req && hasErr ? '<span class="meter ' + (rate >= 10 ? 'crit' : rate >= 2 ? 'warn' : '') + '" title="share of requests ending in an error"><i style="width:' + Math.min(100, Math.max(rate ? 1 : 0, rate)) + '%"></i></span>' : '') +
           '</div>';
       }).join('');
     }
@@ -1632,7 +1647,9 @@
     $('wDbUser').value = ''; $('wDbPwd').value = '';
     $('wDbOn').checked = i.databaseMonitored !== false;
     $('wDbRow').classList.toggle('hidden', !$('wDbOn').checked);
-    $('wTomcatLogs').value = i.tomcatLogDir || '';
+    $('wServerLogs').value = i.serverLogDir || i.tomcatLogDir || '';
+    $('wServerType').value = i.serverType || 'auto';
+    $('wJmxClientJar').value = i.jmxClientJar || '';
     setJmxMode(i.jmxEnabled ? (i.jmxLocal ? 'local' : 'remote') : 'off');
     $('wJmxMatch').value = i.jmxLocalMatch || '';
     $('wJmxHttpPort').value = i.jmxLocalHttpPort || '';
@@ -1653,7 +1670,8 @@
   function instanceForm() {
     return { id: state.editingId || null, label: val('wLabel'), environment: val('wEnv'), baseUrl: val('wUrl'), user: val('wUser'), password: val('wPwd'),
       logDir: val('wLogDir'), ebxProperties: val('wProps'), databaseEnabled: $('wDbOn').checked,
-      databaseSource: val('wDbUrl') ? 'url' : 'auto', tomcatLogDir: val('wTomcatLogs'),
+      databaseSource: val('wDbUrl') ? 'url' : 'auto', serverLogDir: val('wServerLogs'), serverType: val('wServerType') || 'auto',
+      jmxClientJar: val('wJmxClientJar'),
       jmxEnabled: jmxMode() !== 'off', jmxLocal: jmxMode() === 'local', jmxLocalMatch: val('wJmxMatch'),
       jmxLocalHttpPort: val('wJmxHttpPort') ? Number(val('wJmxHttpPort')) : null,
       jmxHost: val('wJmxHost'), jmxPort: val('wJmxPort') ? Number(val('wJmxPort')) : null, jmxUrl: val('wJmxUrl'),
@@ -1666,12 +1684,14 @@
       function line(name, v, extra) { return '<tr><td>' + esc(name) + '</td><td>' + (v ? chip(v.status) : chip('skipped')) + '</td><td>' + esc(extra || (v && v.error) || '') + '</td></tr>'; }
       $('wTest').innerHTML = '<table><tbody>' +
         line('EBX health check (no login needed)', r.health, r.health && r.health.status === 'UP' ? r.health.latencyMs + ' ms' : null) +
-        line('Login with the monitoring user (workflow service)', r.workflow) +
+        (r.ebx5 ? '<tr><td>Login with the monitoring user (workflow service)</td><td>' + chip('skipped') + '</td><td>' + esc('Not supported on EBX 5: the workflow service is not called, and the monitoring user is not needed for these versions') + '</td></tr>'
+          : line('Login with the monitoring user (workflow service)', r.workflow)) +
         line('Repository database', r.database, r.database && r.database.status === 'UP' ? r.database.product + ', ' + r.database.latencyMs + ' ms' : null) +
         line('JVM over JMX', r.jmx, r.jmx && r.jmx.status === 'OK' ? 'heap ' + pct(r.jmx.heapPercent) + ' of ' + gb(r.jmx.heapMaxMb) + ', ' + r.jmx.threads + ' threads' : null) +
-        '<tr><td>EBX log folder</td><td colspan="2">' + esc(r.logs) + '</td></tr><tr><td>Tomcat log folder</td><td colspan="2">' + esc(r.tomcatLogs) + '</td></tr></tbody></table>';
+        '<tr><td>EBX log folder</td><td colspan="2">' + esc(r.logs) + '</td></tr><tr><td>' + esc((r.serverName || 'Application server') + ' log folder') + '</td><td colspan="2">' + esc(r.serverLogs) + '</td></tr></tbody></table>';
     }).catch(function (e) { $('wTest').textContent = e.message; });
   }
+  var SERVER_NAMES = { tomcat: 'Tomcat', jboss: 'JBoss', liberty: 'Liberty' };
   function jmxMode() { var r = document.querySelector('input[name="wJmx"]:checked'); return r ? r.value : 'off'; }
   function setJmxMode(m) {
     document.querySelectorAll('input[name="wJmx"]').forEach(function (r) { r.checked = r.value === m; });
@@ -1684,11 +1704,17 @@
     $('wJmxList').innerHTML = '<span class="muted">Looking for Java processes on this machine...</span>';
     api('GET', 'api/v1/jmx/local').then(function (list) {
       $('wJmxList').innerHTML = list.length ? '<table><thead><tr><th>PID</th><th>Process</th><th>EBX</th><th></th></tr></thead><tbody>' + list.map(function (j) {
-        return '<tr><td>' + esc(j.pid || '-') + '</td><td>' + esc(j.displayName || '') + '<div class="hint">' + esc(j.error || j.ebxHome || j.catalinaBase || j.workingDir || '') +
-          (j.httpPorts && j.httpPorts.length ? ' · HTTP ' + j.httpPorts.join(', ') : '') + '</div></td><td>' + (j.ebx ? chip('EBX', 'OK') : '') + '</td>' +
-          '<td>' + (j.pid && !j.error ? '<button class="secondary small" data-pick="' + esc(j.ebxHome || j.catalinaBase || j.pid) + '" data-port="' + esc((j.httpPorts || [])[0] || '') + '">Use</button>' : '') + '</td></tr>';
+        return '<tr><td>' + esc(j.pid || '-') + '</td><td>' + esc(j.displayName || '') + '<div class="hint">' + esc(j.error || j.ebxHome || j.serverBase || j.workingDir || '') +
+          (j.httpPorts && j.httpPorts.length ? ' · HTTP ' + j.httpPorts.join(', ') : '') + '</div></td><td>' + (j.ebx ? chip('EBX', 'OK') : '') + (j.serverType ? ' ' + chip(SERVER_NAMES[j.serverType] || j.serverType, 'envtag') : '') + '</td>' +
+          '<td>' + (j.pid && !j.error ? '<button class="secondary small" data-pick="' + esc(j.ebxHome || j.serverBase || j.pid) + '" data-port="' + esc((j.httpPorts || [])[0] || '') +
+            '" data-type="' + esc(j.serverType || '') + '" data-logs="' + esc(j.serverLogDir || '') + '">Use</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table>' : '<span class="muted">No other Java process found.</span>';
-      document.querySelectorAll('[data-pick]').forEach(function (b) { b.onclick = function () { $('wJmxMatch').value = b.dataset.pick; $('wJmxHttpPort').value = b.dataset.port || ''; }; });
+      document.querySelectorAll('[data-pick]').forEach(function (b) { b.onclick = function () {
+        $('wJmxMatch').value = b.dataset.pick; $('wJmxHttpPort').value = b.dataset.port || '';
+        // the server type and log folder come with it, unless already filled in
+        if (b.dataset.type && val('wServerType') === 'auto') $('wServerType').value = b.dataset.type;
+        if (b.dataset.logs && !val('wServerLogs')) $('wServerLogs').value = b.dataset.logs;
+      }; });
     }).catch(function (e) { $('wJmxList').textContent = e.message; });
   };
   $('addEnv').onclick = function () { openWizard(null); };

@@ -129,6 +129,40 @@ class CollectorIT {
     }
 
     @Test
+    void ebx59And510AreCheckedThroughTheirRepositoryStateWithoutDataHealth() throws Exception {
+        start("obs.edition=full\nobs.full.database.enabled=false\n");
+        // EBX 5: the REST layer asks for a login before it looks at the path, and there is no health service
+        ebx.route("/ebx-dataservices/rest/health/v1/check", 401, "{\"code\":401}");
+        ebx.route("/ebx/?repositoryInformationRequest=state", 200, "O");
+        ebx.route("/ebx-dataservices/rest/workflow/v1/workitems", 500, "{}");
+        collector.runCycle();
+        Snapshot s = prod();
+        assertThat(s.getHealth().status()).isEqualTo("UP");
+        assertThat(s.getWorkflow().status()).isEqualTo("UNAVAILABLE");
+        assertThat(s.getWorkflow().error()).isEqualTo(Probes.WORKFLOW_EBX5);
+        assertThat(s.isEbx5()).isTrue();
+        assertThat(openKeys()).doesNotContain("workflow-api");
+        // data health is not offered: no table is asked, and the report says why
+        assertThat(s.getChecks()).isEmpty();
+        assertThat(s.getDataNote()).isEqualTo(Probes.DATA_HEALTH_EBX5);
+        assertThat(s.getAdvice()).anySatisfy(a -> assertThat(a.reason()).isEqualTo(Probes.DATA_HEALTH_EBX5));
+        assertThat(ebx.requests()).noneMatch(r -> r.contains("/data/v1/"));
+        assertThat(ebx.requests()).noneMatch(r -> r.contains("/rest/workflow/"));
+        assertThat(openKeys()).noneMatch(k -> k.startsWith("table-"));
+
+        // the second cycle does not call the missing health service again
+        int before = ebx.requests().size();
+        collector.runCycle();
+        assertThat(ebx.requests().subList(before, ebx.requests().size())).noneMatch(r -> r.contains("/health/"));
+
+        // a standby that does not own the repository is down for the main environment's checks
+        ebx.route("/ebx/?repositoryInformationRequest=state", 200, "S");
+        collector.runCycle();
+        assertThat(prod().getHealth().status()).isEqualTo("DOWN");
+        assertThat(prod().getHealth().error()).contains("standby");
+    }
+
+    @Test
     void servicesMissingInOlderEbxVersionsDoNotAlert() throws Exception {
         start("");
         ebx.route("/ebx-dataservices/rest/workflow/v1/workitems", 404, "{}");
@@ -165,6 +199,33 @@ class CollectorIT {
         assertThat(openKeys()).contains("http-5xx");
         assertThat(env.store.searchEvents("Context failed", "prod", null, 100000, 10, true))
                 .singleElement().satisfies(e -> assertThat(e.source()).isEqualTo("tomcat:catalina.log"));
+    }
+
+    @Test
+    void jbossLogsAndHttp5xxFoundFromTheLogFolder() throws Exception {
+        Path logs = Files.createDirectories(dir.resolve("jboss-log"));
+        Files.writeString(logs.resolve("server.log"), "2026-11-12 09:00:00,000 INFO  [org.jboss.as] (main) WFLYSRV0049: starting\n");
+        Files.writeString(logs.resolve("access_log.log"), "");
+        start("obs.instances[0].server.log-dir=" + logs.toString().replace('\\', '/') + "\n");
+        collector.runCycle();
+        assertThat(prod().getAppServer()).isEqualTo("jboss");
+        StringBuilder access = new StringBuilder();
+        for (int i = 0; i < 20; i++) {
+            access.append("127.0.0.1 - - [12/Nov/2026:10:00:00 -0500] \"GET /ebx/ HTTP/1.1\" ").append(i < 5 ? 500 : 200).append(" 64\n");
+        }
+        Files.writeString(logs.resolve("access_log.log"), access);
+        // a rotated copy appearing later must not be read again
+        Files.writeString(logs.resolve("access_log.2026-11-11.log"), access);
+        Files.writeString(logs.resolve("server.log"), "2026-11-12 10:00:00,000 ERROR [io.undertow.request] (default task-1) UT005023: Exception handling request to /ebx/x\n",
+                java.nio.file.StandardOpenOption.APPEND);
+        collector.runCycle();
+        Snapshot.Tomcat t = prod().getTomcat();
+        assertThat(t.requests()).isEqualTo(20);
+        assertThat(t.errors5xx()).isEqualTo(5);
+        assertThat(t.errors()).isEqualTo(1);
+        assertThat(openKeys()).contains("http-5xx");
+        assertThat(env.store.searchEvents("UT005023", "prod", null, 100000, 10, true))
+                .singleElement().satisfies(e -> assertThat(e.source()).isEqualTo("jboss:server.log"));
     }
 
     @Test

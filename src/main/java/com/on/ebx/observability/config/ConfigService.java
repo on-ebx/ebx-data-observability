@@ -265,10 +265,16 @@ public class ConfigService {
         if (in.getTimezone() != null) {
             add(l, p + "timezone", in.getTimezone());
         }
-        if (in.getTomcat() != null && in.getTomcat().getLogDir() != null) {
-            add(l, p + "tomcat.log-dir", in.getTomcat().getLogDir());
-            if (!in.getTomcat().isAccessLog()) {
-                add(l, p + "tomcat.access-log", "false");
+        ObsConfig.AppServer srv = in.getServer();
+        if (srv != null) {
+            if (!"auto".equals(srv.effectiveType())) {
+                add(l, p + "server.type", srv.effectiveType());
+            }
+            if (srv.getLogDir() != null) {
+                add(l, p + "server.log-dir", srv.getLogDir());
+                if (!srv.isAccessLog()) {
+                    add(l, p + "server.access-log", "false");
+                }
             }
         }
         ObsConfig.Jmx j = in.getJmx();
@@ -284,6 +290,7 @@ public class ConfigService {
             add(l, p + "jmx.port", j.getPort() == null ? null : String.valueOf(j.getPort()));
             add(l, p + "jmx.user", j.getUser());
             add(l, p + "jmx.password", j.getPassword());
+            add(l, p + "jmx.client-jar", j.getClientJar());
         }
         ObsConfig.Database db = in.getDatabase();
         if (db != null) {

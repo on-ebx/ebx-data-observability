@@ -218,11 +218,12 @@ public class SummaryService {
                 b.append(String.format(", GC time %.0f%%", j.gcTimePercent()));
             }
             if (j.tomcatBusyThreads() != null) {
-                b.append(", Tomcat threads busy ").append(j.tomcatBusyThreads()).append('/').append(j.tomcatMaxThreads());
+                b.append(", ").append(s.getAppServerName()).append(" threads busy ").append(j.tomcatBusyThreads())
+                        .append(j.tomcatMaxThreads() == null ? "" : "/" + j.tomcatMaxThreads());
             }
         }
         if (s.getTomcat() != null && s.getTomcat().enabled()) {
-            b.append(", Tomcat log errors ").append(s.getTomcat().errors()).append(", HTTP 5xx ").append(s.getTomcat().errors5xx())
+            b.append(", ").append(s.getAppServerName()).append(" log errors ").append(s.getTomcat().errors()).append(", HTTP 5xx ").append(s.getTomcat().errors5xx())
                     .append(" of ").append(s.getTomcat().requests()).append(" requests");
         }
         for (Snapshot.TableCheck c : s.getChecks()) {

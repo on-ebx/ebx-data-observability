@@ -43,16 +43,79 @@ public class Probes {
     }
 
     // ---------------------------------------------------------------- platform health
+    /** environment id -> true when it is an EBX 5 (5.9, 5.10): it has no health service, and no data health (see below) */
+    private final Map<String, Boolean> ebx5 = new ConcurrentHashMap<>();
+    /** environment id -> when it last answered without a health service; asked again after {@link #WORKFLOW_RECHECK} */
+    private final Map<String, Long> healthServiceMissing = new ConcurrentHashMap<>();
+
+    /** True once the environment answered like EBX 5.9 or 5.10. */
+    public boolean isEbx5(String instanceId) {
+        return ebx5.getOrDefault(instanceId, false);
+    }
+
+    /** True when the environment is EBX 5.9 or 5.10; asks it (one health check) when that is not known yet. */
+    public boolean isEbx5(ObsConfig.Instance in) {
+        if (!ebx5.containsKey(in.getId()) && !healthServiceMissing.containsKey(in.getId())) {
+            health(in);
+        }
+        return isEbx5(in.getId());
+    }
+
+    /**
+     * Data health needs REST services EBX 5.9 and 5.10 do not have (the :count operation, sorting on the technical
+     * update time, listing dataspaces and datasets), so it is not offered for them.
+     */
+    public static final String DATA_HEALTH_EBX5 = "Data health is not supported on EBX 5.9 and 5.10: these versions lack the REST services "
+            + "it needs (record counts, the last update time of a table, listing dataspaces and datasets). It works from EBX 6.";
+
+    /**
+     * EBX 6 answers its health service without a login. EBX 5.9 and 5.10 have none (their REST layer asks for a login
+     * first, HTTP 401, or does not know the path, HTTP 404); they are then asked for their repository state
+     * (/ebx/?repositoryInformationRequest=state, no login): O = this EBX owns its repository and serves.
+     */
     public Snapshot.Health health(ObsConfig.Instance in) {
+        Long since = healthServiceMissing.get(in.getId());
+        if (since != null && System.currentTimeMillis() - since < WORKFLOW_RECHECK) {
+            // known EBX 5: no call to the missing health service, which EBX would log as a refused request every check
+            Snapshot.Health legacy = repositoryState(in);
+            if (legacy != null) {
+                return legacy;
+            }
+        }
         EbxClient.Result r = ebx.get(in, EbxClient.HEALTH, false);
         if (!r.reachable()) {
             return new Snapshot.Health("UNREACHABLE", 0, r.millis(), r.error());
         }
         if (r.status() == 200) {
+            ebx5.put(in.getId(), false);
             return new Snapshot.Health("UP", 200, r.millis(), null);
+        }
+        if (r.status() == 401 || r.status() == 404) {
+            Snapshot.Health legacy = repositoryState(in);
+            if (legacy != null) {
+                ebx5.put(in.getId(), true);
+                healthServiceMissing.put(in.getId(), System.currentTimeMillis());
+                return legacy;
+            }
         }
         String why = r.status() == 503 ? "EBX reports it is not ready (HTTP 503)" : "Health check returned HTTP " + r.status();
         return new Snapshot.Health("DOWN", r.status(), r.millis(), why);
+    }
+
+    /** The health of an EBX without a health service, from its repository state; null when it does not answer that either. */
+    Snapshot.Health repositoryState(ObsConfig.Instance in) {
+        EbxClient.Result r = ebx.get(in, EbxClient.REPOSITORY_STATE, false);
+        if (!r.reachable()) {
+            return new Snapshot.Health("UNREACHABLE", 0, r.millis(), r.error());
+        }
+        String state = r.ok() && r.body() != null ? r.body().trim() : "";
+        return switch (state) {
+            case "O" -> new Snapshot.Health("UP", 200, r.millis(), null);
+            case "S" -> new Snapshot.Health("DOWN", 200, r.millis(), "EBX waits in failover standby mode (S): it does not own the repository");
+            case "N" -> new Snapshot.Health("DOWN", 200, r.millis(), "EBX could not take the repository: another EBX holds it (N)");
+            case "D" -> new Snapshot.Health("DOWN", 200, r.millis(), "EBX is stopped (D)");
+            default -> null;
+        };
     }
 
     // ---------------------------------------------------------------- repository database
@@ -166,6 +229,7 @@ public class Probes {
     /** Called when EBX comes back after being down: it may have been upgraded meanwhile. */
     public void forgetWorkflowAnswer(String instanceId) {
         workflowMissing.remove(instanceId);
+        healthServiceMissing.remove(instanceId);
     }
 
     public Snapshot.Workflow workflow(ObsConfig.Instance in) {
@@ -176,6 +240,11 @@ public class Probes {
     public Snapshot.Workflow workflow(ObsConfig.Instance in, boolean ask) {
         if (in.getUser() == null || in.getUser().isBlank()) {
             return new Snapshot.Workflow("OFF", 0, "No EBX user configured");
+        }
+        if (isEbx5(in.getId())) {
+            // EBX 5.9 and 5.10 have no workflow REST category and answer HTTP 500 with an ERROR stack trace
+            // ("REST category not supported [workflow]") in their dataservices log: never asked
+            return new Snapshot.Workflow("UNAVAILABLE", 0, WORKFLOW_EBX5);
         }
         Long missingSince = workflowMissing.get(in.getId());
         if (!ask && missingSince != null && System.currentTimeMillis() - missingSince < WORKFLOW_RECHECK) {
@@ -199,7 +268,10 @@ public class Probes {
         return new Snapshot.Workflow("OK", r.millis(), null);
     }
 
-    static final String NO_WORKFLOW_API = "This EBX version has no workflow REST service (it arrived in EBX 6.3); "
+    public static final String WORKFLOW_EBX5 = "The workflow service is not supported on EBX 5.9 and 5.10: they have no workflow REST service "
+            + "(it arrived in EBX 6.3), so it is not called.";
+
+    static final String NO_WORKFLOW_API = "This EBX version has no workflow REST service (it arrived in EBX 6.3; EBX 5.9, 5.10 and earlier 6.x have none); "
             + "checked again every 6 hours and after EBX restarts";
 
     // ---------------------------------------------------------------- business-critical tables

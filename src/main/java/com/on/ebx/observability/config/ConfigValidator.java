@@ -117,8 +117,8 @@ public class ConfigValidator {
                     }
                 }
             }
-            if (in.getTomcat() != null && in.getTomcat().getLogDir() != null && !Files.isDirectory(Path.of(in.getTomcat().getLogDir()))) {
-                w.add(new Warning(Level.WARNING, p + ".tomcat.log-dir", "Tomcat log folder not found: " + in.getTomcat().getLogDir() + "."));
+            if (in.getServer() != null && in.getServer().getLogDir() != null && !Files.isDirectory(Path.of(in.getServer().getLogDir()))) {
+                w.add(new Warning(Level.WARNING, p + ".server.log-dir", "Application server log folder not found: " + in.getServer().getLogDir() + "."));
             }
             ObsConfig.Jmx jmx = in.getJmx();
             if (jmx != null && jmx.isEnabled()) {
@@ -127,7 +127,14 @@ public class ConfigValidator {
                 } else if (jmx.serviceUrl() == null) {
                     w.add(new Warning(Level.ERROR, p + ".jmx", "JMX is on but neither jmx.local=true, jmx.url nor jmx.port is set."));
                 } else if (!jmx.serviceUrl().startsWith("service:jmx:")) {
-                    w.add(new Warning(Level.ERROR, p + ".jmx.url", "JMX URL must look like service:jmx:rmi:///jndi/rmi://host:9010/jmxrmi."));
+                    w.add(new Warning(Level.ERROR, p + ".jmx.url", "JMX URL must look like service:jmx:rmi:///jndi/rmi://host:9010/jmxrmi (or service:jmx:remote+http://host:9990 for JBoss EAP / WildFly)."));
+                }
+                String jmxUrl = jmx.serviceUrl();
+                if (jmxUrl != null && jmxUrl.startsWith("service:jmx:remote") && (jmx.getClientJar() == null || jmx.getClientJar().isBlank())) {
+                    w.add(new Warning(Level.ERROR, p + ".jmx.client-jar", "A JBoss EAP / WildFly JMX URL (" + jmxUrl.substring(0, jmxUrl.indexOf("://") < 0 ? jmxUrl.length() : jmxUrl.indexOf("://"))
+                            + ") needs jmx.client-jar: the server's bin/client/jboss-client.jar."));
+                } else if (jmx.getClientJar() != null && !jmx.getClientJar().isBlank() && !Files.isRegularFile(Path.of(jmx.getClientJar().trim()))) {
+                    w.add(new Warning(Level.ERROR, p + ".jmx.client-jar", "JMX client jar not found: " + jmx.getClientJar() + "."));
                 }
                 if (jmx.getPassword() != null) {
                     checkSecret(w, p + ".jmx.password", jmx.getPassword(), false);

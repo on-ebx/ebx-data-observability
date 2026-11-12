@@ -130,12 +130,22 @@ public class StandbyClient {
         return d.length() > 400 ? d.substring(0, 400) + "..." : d;
     }
 
-    /** True when the standby's EBX health check answers (after it took the repository). */
+    /** True when the standby's EBX health check answers (after it took the repository), or, on EBX 5, when it owns it. */
     public boolean healthy(FailoverPlan plan) {
         if (plan == null || plan.address() == null) {
             return false;
         }
-        return ebx.get(target(plan.address()), EbxClient.HEALTH, false).ok();
+        ObsConfig.Instance t = target(plan.address());
+        EbxClient.Result r = ebx.get(t, EbxClient.HEALTH, false);
+        if (r.ok()) {
+            return true;
+        }
+        // EBX 5.9 and 5.10 have no health service: owning the repository (state O) is the sign that it serves
+        if (r.status() == 401 || r.status() == 404) {
+            EbxClient.Result st = ebx.get(t, EbxClient.REPOSITORY_STATE, false);
+            return st.ok() && st.body() != null && "O".equals(st.body().trim());
+        }
+        return false;
     }
 
     /** "S" (the value asked for alone), or a longer text with state=S / "state":"S". */

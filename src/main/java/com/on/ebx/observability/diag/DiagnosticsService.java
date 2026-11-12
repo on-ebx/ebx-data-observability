@@ -244,7 +244,7 @@ public class DiagnosticsService {
     private static FlightRecorderMXBean flightRecorder(MBeanServerConnection c) throws Exception {
         ObjectName n = new ObjectName(JFR);
         if (!c.isRegistered(n)) {
-            throw new IllegalStateException("This EBX JVM has no Flight Recorder (Java 11 or later with the jdk.management.jfr module is needed).");
+            throw new IllegalStateException("This EBX JVM has no Flight Recorder over JMX: it needs Java 11 or later, or Java 8 update 262 or later (OpenJDK builds). Thread dumps, class histograms and garbage collection still work.");
         }
         return JMX.newMXBeanProxy(c, n, FlightRecorderMXBean.class);
     }

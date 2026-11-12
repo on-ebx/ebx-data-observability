@@ -254,6 +254,7 @@ public class CollectorService {
             store.sample(in.getId(), "db_latency_ms", null, db.latencyMs());
         }
 
+        s.setEbx5(probes.isEbx5(in.getId()));
         boolean up = "UP".equals(h.status());
         // EBX workflow service: at most every 30 s, whatever the platform interval
         Duration servicesEvery = max(cfg.getInterval(), Duration.ofSeconds(30));
@@ -269,7 +270,11 @@ public class CollectorService {
         }
 
         // data health (EBX Data Observability only), on its own, slower interval
-        if (fullEdition) {
+        if (fullEdition && probes.isEbx5(in.getId())) {
+            // EBX 5.9 and 5.10 lack the REST services data health needs: no table is asked
+            s.setChecks(new ArrayList<>());
+            s.setDataNote(Probes.DATA_HEALTH_EBX5);
+        } else if (fullEdition) {
             if (up && (force || prev == null || due(lastData, in.getId(), cfg.getDataInterval()))) {
                 lastData.put(in.getId(), System.currentTimeMillis());
                 List<Snapshot.TableCheck> checks = new ArrayList<>();
@@ -297,10 +302,18 @@ public class CollectorService {
             store.sample(in.getId(), "db_heartbeat_ms", null, s.getLogs().heartbeatMs());
         }
 
-        s.setTomcat(timed(s, "Tomcat logs", () -> processTomcat(cfg, in, extra)));
+        AppServer server = jmx.server(in);
+        s.setAppServer(server.id());
+        s.setAppServerName(server.label());
+        s.setTomcat(timed(s, server.label() + " logs", () -> processTomcat(cfg, in, server, extra)));
 
         Snapshot.Jvm jvm = timed(s, "JMX", () -> jmx.read(in));
         s.setJvm(jvm);
+        AppServer seen = jmx.server(in);
+        if (seen != server) {
+            s.setAppServer(seen.id());
+            s.setAppServerName(seen.label());
+        }
         if ("OK".equals(jvm.status())) {
             sampleIf(in, "jvm_heap_percent", jvm.heapPercent());
             sampleIf(in, "jvm_heap_used_mb", jvm.heapUsedMb());
@@ -386,11 +399,12 @@ public class CollectorService {
         return new Snapshot.Logs(true, c.errors(), c.warnings(), c.ignored(), r.maxHeartbeatMs(), c.lastError());
     }
 
-    private Snapshot.Tomcat processTomcat(ObsConfig cfg, ObsConfig.Instance in, List<AlertEngine.Candidate> extra) {
-        if (!logs.tomcatEnabled(in)) {
+    /** The application server's logs (Tomcat, JBoss or Liberty): errors, and requests from its access log. */
+    private Snapshot.Tomcat processTomcat(ObsConfig cfg, ObsConfig.Instance in, AppServer server, List<AlertEngine.Candidate> extra) {
+        if (!logs.serverLogsEnabled(in)) {
             return Snapshot.Tomcat.off();
         }
-        LogTailer.Result r = logs.tailTomcat(in);
+        LogTailer.Result r = logs.tailServer(in, server);
         Counts c = handle(cfg, in, r, extra, "tomcat-errors:", "tomcat-fatal:");
         LogTailer.Access a = r.access();
         if (a == null) {

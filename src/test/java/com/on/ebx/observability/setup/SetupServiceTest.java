@@ -24,7 +24,7 @@ class SetupServiceTest {
 
     private static ConfigController.InstanceForm env(String id, String url) {
         return new ConfigController.InstanceForm(id, "dev", url, "admin", "ebx-pass", null, null, null, null, true, null,
-                null, null, null, null, false, false, null, null, null, null, null, null, null, null);
+                null, null, null, null, false, false, null, null, null, null, null, null, null, null, null, null);
     }
 
     private SetupService service(ConfigService cfg) {

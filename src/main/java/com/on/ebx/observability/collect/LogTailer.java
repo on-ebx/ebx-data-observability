@@ -22,7 +22,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Follows the EBX log folder (ebxLog) and returns new WARN / ERROR lines.
+ * Follows the EBX log folder (ebxLog) and the application server's log folder, and returns new WARN / ERROR lines.
  * Starts at the end of existing files, so old history never floods alerts.
  */
 @Component
@@ -34,6 +34,19 @@ public class LogTailer {
     /** Tomcat JULI: 06-Nov-2026 10:51:25.435 SEVERE [main] org.apache.catalina.core.StandardContext.startInternal message */
     static final Pattern TOMCAT_LINE = Pattern.compile(
             "^(\\d{2}-[A-Za-z]{3}-\\d{4} \\d{2}:\\d{2}:\\d{2}\\.\\d{3})\\s+(SEVERE|WARNING|INFO|CONFIG|FINE|FINER|FINEST)\\s+\\[([^\\]]*)]\\s+(\\S+)\\s?(.*)$");
+    /** JBoss EAP / WildFly server.log: 2026-11-12 09:38:38,710 WARN  [org.jboss.as.txn] (ServerService Thread Pool -- 74) message */
+    static final Pattern JBOSS_LINE = Pattern.compile(
+            "^(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}[,.]\\d{3})\\s+(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL|SEVERE)\\s+\\[([^\\]]*)]\\s+\\((.*?)\\)\\s(.*)$");
+    /**
+     * Liberty messages.log: [11/12/26, 9:38:38:710 EST] 00000025 com.ibm.ws.webcontainer.osgi.webapp.WebGroup  E SRVE0777E: message
+     * (or an ISO date with com.ibm.ws.logging.isoDateFormat=true). Levels: A audit, I info, W warning, E error, F fatal,
+     * O / R the application's System.out / System.err.
+     */
+    static final Pattern LIBERTY_LINE = Pattern.compile("^\\[([^\\]]+)]\\s+([0-9A-Fa-f]{8})\\s+(\\S*)\\s+([AIWEFORDZ])\\s(.*)$");
+    /** Liberty messages.log in JSON (com.ibm.ws.logging.message.format=json): one object per line */
+    static final Pattern JSON_FIELD = Pattern.compile("\"(loglevel|message|module|ibm_datetime|ibm_threadId)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+    private static final DateTimeFormatter LIBERTY_TS = DateTimeFormatter.ofPattern("M/d/yy, H:mm:ss:SSS z", java.util.Locale.US);
+    private static final DateTimeFormatter LIBERTY_ISO = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSZ");
     /** Access log, common pattern: 127.0.0.1 - - [06/Nov/2026:20:43:44 -0500] "GET /path HTTP/1.1" 401 64 [optional %D or %T] */
     static final Pattern ACCESS_LINE = Pattern.compile("\"[A-Z]+ [^\"]*\" (\\d{3}) (\\S+)(?: (\\d+(?:\\.\\d+)?))?");
     private static final DateTimeFormatter TOMCAT_TS = DateTimeFormatter.ofPattern("dd-MMM-yyyy HH:mm:ss.SSS", java.util.Locale.ENGLISH);
@@ -48,7 +61,7 @@ public class LogTailer {
 
     public record Result(List<Entry> entries, Long maxHeartbeatMs, List<String> notes, Access access) { }
 
-    /** Request statistics from Tomcat access logs since the previous cycle. */
+    /** Request statistics from the server's access log since the previous cycle. */
     public record Access(long requests, long errors5xx, long errors4xx, Double avgResponseMs) { }
 
     private static final class State {
@@ -71,8 +84,9 @@ public class LogTailer {
         return "shared-folder".equalsIgnoreCase(in.getLogs()) && in.getLogDir() != null && Files.isDirectory(Path.of(in.getLogDir()));
     }
 
-    public boolean tomcatEnabled(ObsConfig.Instance in) {
-        return in.getTomcat() != null && in.getTomcat().getLogDir() != null && Files.isDirectory(Path.of(in.getTomcat().getLogDir()));
+    /** True when the application server's log folder is set and found. */
+    public boolean serverLogsEnabled(ObsConfig.Instance in) {
+        return in.getServer() != null && in.getServer().getLogDir() != null && Files.isDirectory(Path.of(in.getServer().getLogDir()));
     }
 
     /** New WARN / ERROR lines of the EBX log folder (ebxLog). */
@@ -81,30 +95,33 @@ public class LogTailer {
             return new Result(new ArrayList<>(), null, new ArrayList<>(), null);
         }
         return tailDir(in.getId() + "|ebx", Path.of(in.getLogDir()), zone(in), false,
-                name -> name.endsWith(".log"), name -> name);
+                name -> name.endsWith(".log"), name -> false, name -> name, 1);
     }
 
     /**
-     * New lines of the Tomcat log folder: catalina / localhost / stderr logs
-     * (dated files included), and the access log for request statistics.
-     * Sources are named "tomcat:catalina.log" (the date is dropped) so known-issue rules stay stable.
+     * New lines of the application server's log folder, and its access log for request statistics.
+     * Tomcat: catalina / localhost / stderr logs (dated files included) and localhost_access_log.
+     * JBoss: server.log and access_log.log. Liberty: messages.log and http_access.log.
+     * Sources are named "tomcat:catalina.log", "jboss:server.log", "liberty:messages.log" (dates dropped) so
+     * known-issue rules stay stable.
      */
-    public Result tailTomcat(ObsConfig.Instance in) {
-        if (!tomcatEnabled(in)) {
+    public Result tailServer(ObsConfig.Instance in, AppServer server) {
+        if (!serverLogsEnabled(in)) {
             return new Result(new ArrayList<>(), null, new ArrayList<>(), null);
         }
-        boolean access = in.getTomcat().isAccessLog();
-        return tailDir(in.getId() + "|tomcat", Path.of(in.getTomcat().getLogDir()), zone(in), access,
-                name -> name.endsWith(".log") || name.endsWith(".out") || (access && name.startsWith("localhost_access_log") && name.endsWith(".txt")),
-                name -> "tomcat:" + name.replaceAll("[._-]?\\d{4}-\\d{2}-\\d{2}", ""));
+        boolean access = in.getServer().isAccessLog();
+        // a different server type (set or found later) starts a new follow, from the end of the files
+        return tailDir(in.getId() + "|" + server.id(), Path.of(in.getServer().getLogDir()), zone(in), access,
+                name -> server.follows(name, access), server::accessLog, server::source, server.accessTimeToMs(1));
     }
 
     private static ZoneId zone(ObsConfig.Instance in) {
         return in.getTimezone() != null ? ZoneId.of(in.getTimezone()) : ZoneId.systemDefault();
     }
 
-    private Result tailDir(String key, Path dir, ZoneId zone, boolean withAccess,
-                           java.util.function.Predicate<String> include, java.util.function.UnaryOperator<String> sourceName) {
+    private Result tailDir(String key, Path dir, ZoneId zone, boolean withAccess, java.util.function.Predicate<String> include,
+                           java.util.function.Predicate<String> isAccessLog, java.util.function.UnaryOperator<String> sourceName,
+                           double accessMsPerUnit) {
         List<Entry> entries = new ArrayList<>();
         List<String> notes = new ArrayList<>();
         Long[] heartbeat = new Long[1];
@@ -138,8 +155,9 @@ public class LogTailer {
                     st.offsets.put(name, size);
                     continue;
                 }
-                boolean isAccess = name.startsWith("localhost_access_log");
-                st.offsets.put(name, read(instanceId, f, sourceName.apply(name), off, size, zone, entries, heartbeat, isAccess ? acc : null, respSum));
+                boolean isAccess = isAccessLog.test(name);
+                st.offsets.put(name, read(instanceId, f, sourceName.apply(name), off, size, zone, entries, heartbeat, isAccess ? acc : null,
+                        respSum, accessMsPerUnit));
             }
         } catch (IOException e) {
             notes.add("Cannot read log folder " + dir + ": " + e.getMessage());
@@ -172,7 +190,7 @@ public class LogTailer {
     }
 
     private long read(String instanceId, Path f, String name, long off, long size, ZoneId zone, List<Entry> out, Long[] heartbeat,
-                      long[] access, double[] respSum) throws IOException {
+                      long[] access, double[] respSum, double accessMsPerUnit) throws IOException {
         byte[] buf = new byte[(int) (size - off)];
         try (RandomAccessFile raf = new RandomAccessFile(f.toFile(), "r")) {
             raf.seek(off);
@@ -189,7 +207,7 @@ public class LogTailer {
             return off;
         }
         String text = new String(buf, 0, lastNl + 1, StandardCharsets.UTF_8);
-        if (access == null && !name.startsWith("tomcat:")) {
+        if (access == null && !name.contains(":")) {
             Matcher vm = VERSION.matcher(text);
             String last = null;
             while (vm.find()) {
@@ -200,7 +218,7 @@ public class LogTailer {
             }
         }
         if (access != null) {
-            parseAccess(text, access, respSum);
+            parseAccess(text, access, respSum, accessMsPerUnit);
         } else {
             parse(text, name, zone, out, heartbeat);
         }
@@ -241,6 +259,49 @@ public class LogTailer {
                 }
                 continue;
             }
+            Matcher jb = JBOSS_LINE.matcher(line);
+            if (jb.matches()) {
+                if (pending != null) {
+                    out.add(withMessage(pending, msg));
+                    pending = null;
+                }
+                String level = normalize(jb.group(2));
+                if (KEEP.contains(level)) {
+                    pending = new Entry(ebxTime(jb.group(1), zone), file, jb.group(3), level, jb.group(4), null);
+                    msg = new StringBuilder(jb.group(5).trim());
+                }
+                continue;
+            }
+            Matcher lb = LIBERTY_LINE.matcher(line);
+            if (lb.matches()) {
+                if (pending != null) {
+                    out.add(withMessage(pending, msg));
+                    pending = null;
+                }
+                String level = switch (lb.group(4)) {
+                    case "W" -> "WARN";
+                    case "E" -> "ERROR";
+                    case "F" -> "FATAL";
+                    default -> null;
+                };
+                if (level != null) {
+                    String category = lb.group(3).isEmpty() ? file : lb.group(3);
+                    pending = new Entry(libertyTime(lb.group(1), zone), file, category, level, lb.group(2), null);
+                    msg = new StringBuilder(lb.group(5).trim());
+                }
+                continue;
+            }
+            if (line.startsWith("{") && line.contains("\"loglevel\"")) {
+                if (pending != null) {
+                    out.add(withMessage(pending, msg));
+                    pending = null;
+                }
+                Entry e = libertyJson(line, file, zone);
+                if (e != null) {
+                    out.add(e);
+                }
+                continue;
+            }
             Matcher m = EBX_LINE.matcher(line);
             if (m.matches()) {
                 if (pending != null) {
@@ -276,8 +337,63 @@ public class LogTailer {
         }
     }
 
+    private static Instant ebxTime(String ts, ZoneId zone) {
+        try {
+            return LocalDateTime.parse(ts.replace('.', ','), TS).atZone(zone).toInstant();
+        } catch (Exception e) {
+            return Instant.now();
+        }
+    }
+
+    /** "11/12/26, 9:38:38:710 EST" (US English format) or "2026-11-12T09:38:38.710-0500"; now when neither parses. */
+    static Instant libertyTime(String ts, ZoneId zone) {
+        String t = ts.trim();
+        try {
+            return java.time.ZonedDateTime.parse(t, LIBERTY_ISO).toInstant();
+        } catch (Exception ignored) {
+            // not ISO
+        }
+        try {
+            return java.time.ZonedDateTime.parse(t, LIBERTY_TS).toInstant();
+        } catch (Exception ignored) {
+            // the zone name may be unknown: read the date and time in the environment's zone
+        }
+        try {
+            int sp = t.lastIndexOf(' ');
+            return LocalDateTime.parse(t.substring(0, sp), DateTimeFormatter.ofPattern("M/d/yy, H:mm:ss:SSS", java.util.Locale.US))
+                    .atZone(zone).toInstant();
+        } catch (Exception e) {
+            return Instant.now();
+        }
+    }
+
+    /** One Liberty JSON log line: kept when its loglevel is WARNING, ERROR or FATAL. */
+    static Entry libertyJson(String line, String file, ZoneId zone) {
+        Map<String, String> f = new java.util.HashMap<>();
+        Matcher m = JSON_FIELD.matcher(line);
+        while (m.find()) {
+            f.putIfAbsent(m.group(1), m.group(2).replace("\\n", "\n").replace("\\t", "\t").replace("\\\"", "\"").replace("\\\\", "\\"));
+        }
+        String level = switch (f.getOrDefault("loglevel", "").toUpperCase(java.util.Locale.ROOT)) {
+            case "WARNING", "WARN" -> "WARN";
+            case "ERROR" -> "ERROR";
+            case "FATAL", "SEVERE" -> "FATAL";
+            default -> null;
+        };
+        if (level == null) {
+            return null;
+        }
+        Instant ts = f.containsKey("ibm_datetime") ? libertyTime(f.get("ibm_datetime"), zone) : Instant.now();
+        return new Entry(ts, file, f.getOrDefault("module", file), level, f.get("ibm_threadId"), trim(f.getOrDefault("message", line)));
+    }
+
     /** acc: [requests, 5xx, 4xx, requests with a response time]; respSum: total response ms. */
     static void parseAccess(String text, long[] acc, double[] respSum) {
+        parseAccess(text, acc, respSum, 1);
+    }
+
+    /** msPerUnit: what a whole-number response time (%D) is worth in ms (1 for Tomcat and JBoss, 0.001 for Liberty). */
+    static void parseAccess(String text, long[] acc, double[] respSum, double msPerUnit) {
         for (String line : text.split("\\r?\\n")) {
             Matcher m = ACCESS_LINE.matcher(line);
             if (!m.find()) {
@@ -293,7 +409,7 @@ public class LogTailer {
             if (m.group(3) != null) {
                 double v = Double.parseDouble(m.group(3));
                 // %T is seconds with a decimal point; %D is milliseconds (Tomcat 10+) or microseconds (older)
-                respSum[0] += m.group(3).contains(".") ? v * 1000 : v;
+                respSum[0] += m.group(3).contains(".") ? v * 1000 : v * msPerUnit;
                 acc[3]++;
             }
         }

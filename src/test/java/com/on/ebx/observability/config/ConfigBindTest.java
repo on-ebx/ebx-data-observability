@@ -65,7 +65,9 @@ class ConfigBindTest {
     void bindsTomcatJmxDatabaseToggleAndFullSection() throws Exception {
         ObsConfig c = ConfigService.bind(SAMPLE);
         assertThat(c.isFullEdition()).isFalse();
-        assertThat(c.getInstances().get(0).getTomcat().getLogDir()).isEqualTo("C:/tomcat/logs");
+        // the older tomcat.* name still binds, to the same settings as server.*
+        assertThat(c.getInstances().get(0).getServer().getLogDir()).isEqualTo("C:/tomcat/logs");
+        assertThat(c.getInstances().get(0).getServer().effectiveType()).isEqualTo("auto");
         assertThat(c.getInstances().get(0).getJmx().isLocal()).isTrue();
         assertThat(c.getInstances().get(0).getJmx().getLocalMatch()).isEqualTo("C:/on/ebx/FT");
         assertThat(c.getInstances().get(0).getJmx().getLocalHttpPort()).isEqualTo(8080);
@@ -81,7 +83,36 @@ class ConfigBindTest {
         String lines = String.join("\n", ConfigService.instanceLines(0, c.getInstances().get(1)));
         assertThat(lines).contains("database.enabled=false").contains("jmx.port=9010");
         String local = String.join("\n", ConfigService.instanceLines(0, c.getInstances().get(0)));
-        assertThat(local).contains("jmx.local=true").contains("tomcat.log-dir=C:/tomcat/logs").contains("jmx.local-http-port=8080");
+        // written back with the new name
+        assertThat(local).contains("jmx.local=true").contains("server.log-dir=C:/tomcat/logs").contains("jmx.local-http-port=8080")
+                .doesNotContain("tomcat.").doesNotContain("server.type");
+    }
+
+    @Test
+    void bindsTheApplicationServerTypeAndJbossClientJar() throws Exception {
+        ObsConfig c = ConfigService.bind(String.join("\n",
+                "obs.instances[0].id=eap",
+                "obs.instances[0].base-url=http://eap:8080",
+                "obs.instances[0].server.type=JBoss",
+                "obs.instances[0].server.log-dir=/opt/eap/standalone/log",
+                "obs.instances[0].server.access-log=false",
+                "obs.instances[0].jmx.enabled=true",
+                "obs.instances[0].jmx.url=service:jmx:remote+http://eap:9990",
+                "obs.instances[0].jmx.client-jar=/opt/eap/bin/client/jboss-client.jar",
+                "obs.instances[1].id=wlp",
+                "obs.instances[1].base-url=http://wlp:9080",
+                "obs.instances[1].server.type=liberty",
+                ""));
+        ObsConfig.Instance eap = c.getInstances().get(0);
+        assertThat(eap.getServer().effectiveType()).isEqualTo("jboss");
+        assertThat(eap.getServer().isAccessLog()).isFalse();
+        assertThat(eap.getJmx().getClientJar()).isEqualTo("/opt/eap/bin/client/jboss-client.jar");
+        assertThat(c.getInstances().get(1).getServer().effectiveType()).isEqualTo("liberty");
+        String lines = String.join("\n", ConfigService.instanceLines(0, eap));
+        assertThat(lines).contains("server.type=jboss").contains("server.log-dir=/opt/eap/standalone/log").contains("server.access-log=false")
+                .contains("jmx.client-jar=/opt/eap/bin/client/jboss-client.jar");
+        ObsConfig again = ConfigService.bind(lines);
+        assertThat(again.getInstances().get(0).getServer().effectiveType()).isEqualTo("jboss");
     }
 
     @Test

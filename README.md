@@ -309,7 +309,7 @@ The defaults suit dozens of environments checked every 5 s with many people watc
 - **Report**: chart data and configuration warnings are cached for a few seconds, so 50 open browsers cost about as much as one. **Check now** runs one forced cycle at a time.
 - **Web server**: up to 200 request threads, gzip, graceful stop (20 s), sessions so the password is checked once per login. After 10 wrong passwords an address is blocked for 15 minutes.
 - **Safety limits**: EBX answers above 8 MB are not read; log reading is capped at 4 MB per file per cycle; notification queue 2,000 messages; secret files above 64 KB are refused.
-- **Browser**: every page asset and answer is compressed (scripts, styles, translations, JSON). A report open in a hidden browser tab stops refreshing and catches up the moment it is shown again, so many open tabs cost nothing. In English the page is not re-scanned for translation on each refresh.
+- **Browser**: every page asset and answer is compressed (scripts, styles, translations, JSON). A report open in a hidden browser tab stops refreshing and catches up the moment it is shown again, so many open tabs cost nothing. In English the page is not re-scanned for translation on each refresh. Each refresh updates the page frame by frame (cards, tiles, sections): a frame whose figures did not change is not touched, a changed one gets only its changed text updated in place, and a frame you are working in (a date being picked in **Log files**, a list open, a value being typed, text selected) is left alone until you leave it. Charts are redrawn together in one pass, and only the charts on screen ask for new points; the others load when scrolled into view.
 - **Out of memory**: the JVM is always started with `-XX:+ExitOnOutOfMemoryError`, so instead of running on half-broken it exits and the service manager (WinSW, systemd, launchd) restarts it.
 - **Memory**: for 50+ environments start the JVM with `-Xmx1g` (`set OBS_JAVA_OPTS=-Xmx1g` before `scripts\start.cmd`).
 
@@ -369,6 +369,7 @@ Other settings file: `set OBS_CONFIG=C:\path\my.properties` before starting. Mor
 | `/actuator/prometheus` | open (set `obs.metrics.prometheus.public=false` to require admin) | Prometheus scrape; metrics start with `ebx_obs_` |
 | `/actuator/health` | open | Liveness of the module itself |
 | `/api/v1/admin/diagnostics/{id}/...` | admin | Thread dump, class histogram, garbage collection and flight recording of an environment's EBX JVM |
+| `/api/v1/admin/diagnostics/{id}/logs` | admin | Log zips: `POST ?from=&to=&logs=critical\|full` starts one, `GET` lists them, `GET /{job}/download` downloads, `DELETE /{job}` cancels or deletes |
 | `/api/v1/jmx/local` | admin | Java processes on this machine (EBX ones flagged), for local JMX |
 | `PUT /api/v1/config/edition` | admin | Switch between `lite` and `full` |
 | `/mcp` | MCP client token | MCP server (Streamable HTTP, JSON responses) |
@@ -461,7 +462,7 @@ Each asks first and says how many events it will delete. The space is given back
 
 ## Diagnostics (administrators)
 
-Open an environment on the **Overview**: administrators see a **Diagnostics** section there. It works through the environment's JMX connection, so JMX must be on (local attach or a remote port; a remote JMX user needs `readwrite` access, `readonly` is not enough to run these).
+Open an environment on the **Overview**: administrators see a **Diagnostics** section there. Apart from **Log files** (below), it works through the environment's JMX connection, so JMX must be on (local attach or a remote port; a remote JMX user needs `readwrite` access, `readonly` is not enough to run these).
 
 - **Thread dump**: every thread, its stack and the locks it holds or waits for, like `jstack -l`; downloaded as a `.txt`. Safe at any time. When EBX is slow or stuck, take two or three a few seconds apart and compare them.
 - **Flight recording (JFR)**: records what EBX spends its time and memory on, for 1, 2, 5 or 10 minutes, with low overhead (the JDK's `default` settings). The page counts down; then **Download recording** gives the `.jfr` file, to open in JDK Mission Control. One recording at a time per environment; a finished one is kept on the EBX machine for an hour, then discarded. **Discard** stops and deletes it.
@@ -469,6 +470,29 @@ Open an environment on the **Overview**: administrators see a **Diagnostics** se
 - **Garbage collection**: asks Java to free unused memory now and shows the heap before and after. EBX pauses while it runs (longer on a large heap). It rarely helps: Java collects by itself, and memory that stays high after a collection is in use. Use it to confirm a leak (old generation still high afterwards), not as a fix.
 
 Each action asks first where it pauses EBX, runs one at a time per environment, and is recorded in **Events** with who ran it. The files can hold class names, thread names and SQL text from EBX: share them as you would a log.
+
+### Log files (zip)
+
+**Log files** in the same section zips an environment's logs for a period, so you can send them to support in one file. It reads the log folders set for the environment (the EBX log folder and the application-server log folder), so it works without JMX too.
+
+- **From / to**: the first and last day, today by default. At most 31 days in one zip (`obs.diagnostics.log-archive-max-days`).
+- **Critical**: the EBX `kernel` and `persistence` logs, and the application-server logs (Tomcat, JBoss or Liberty).
+- **Full**: every EBX log, and the application-server logs.
+
+A file is taken when it holds lines of the period: a date in its name (`kernel.log.2026-11-11`, `catalina.2026-11-12.log`, `access_log.2026-11-11.log`) must be in the period; a file without a date (`kernel.log`, `server.log`, `catalina.out`) must have been written during it. In the zip, EBX logs are under `ebx/` and the server's under `tomcat/`, `jboss/` or `liberty/`, with a `README.txt` listing every file, its size, and any file that could not be read.
+
+**Create zip** lists the files first and refuses at once when there are none, when the period is wrong, or when the disk lacks room. The zip is then made in the background: the page shows the progress, and you can leave it or cancel. When it is ready a **Download** link appears for every administrator; it keeps working after a restart. Each zip is deleted 24 hours after it is ready (`obs.diagnostics.log-archive-keep`), downloaded or not, and the bin button deletes it sooner.
+
+It is built to stay light on any log size:
+
+- each file is streamed through one 64 KB buffer straight into the zip on disk (ZIP64 past 4 GB), so memory does not grow with the logs: 1.2 GB of logs zipped in under 3 s with a 48 MB heap in testing;
+- a log EBX is still writing is read up to the size it had when the copy started, so the copy always ends;
+- already compressed files (`.gz`, `.zip`) are stored as they are;
+- the zip is written as a `.part` file and renamed when complete, so a link never points to half a file; leftovers from a stop are deleted at start;
+- at most two zips are made at once (one per environment), on low-priority threads, so the checks are not slowed;
+- the download is served from the file, can be resumed (HTTP range requests), and is not cut by the 10-minute request timeout.
+
+Zips are written under `<obs.home>/tmp/log-archives`. Requests, downloads and deletions are recorded in **Events**.
 
 ## Known issues (ignore rules)
 
@@ -500,7 +524,7 @@ src/main/java/com/on/ebx/observability
   ebx/      EBX REST client and response readers
   collect/  probes (health, database, workflow, tables), JMX (remote and local attach),
             EBX and application-server log follower (Tomcat, JBoss, Liberty), collection loop
-  diag/     admin diagnostics: thread dump, class histogram, GC, flight recording (JFR)
+  diag/     admin diagnostics: thread dump, class histogram, GC, flight recording (JFR), log zips
   alert/    alert engine and known-issue rules
   notify/   email and webhook
   metrics/  Micrometer metrics (Prometheus / OTLP)

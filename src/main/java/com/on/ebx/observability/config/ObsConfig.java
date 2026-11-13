@@ -44,6 +44,8 @@ public class ObsConfig {
     private Thresholds thresholds = new Thresholds();
     /** Settings used only when obs.edition=full; ignored by the Lite edition. */
     private Full full = new Full();
+    /** Diagnostics: log archives (zip of an environment's EBX and application-server logs). */
+    private Diagnostics diagnostics = new Diagnostics();
 
     /** True when the Full edition is switched on (obs.edition=full). */
     public boolean isFullEdition() {
@@ -645,6 +647,18 @@ public class ObsConfig {
         public void setPassword(String password) { this.password = password; }
     }
 
+    public static class Diagnostics {
+        /** a log archive is deleted this long after it is ready (downloaded or not) */
+        private Duration logArchiveKeep = Duration.ofHours(24);
+        /** the longest period one log archive may cover, in days */
+        private int logArchiveMaxDays = 31;
+
+        public Duration getLogArchiveKeep() { return logArchiveKeep; }
+        public void setLogArchiveKeep(Duration v) { this.logArchiveKeep = v; }
+        public int getLogArchiveMaxDays() { return logArchiveMaxDays; }
+        public void setLogArchiveMaxDays(int v) { this.logArchiveMaxDays = v; }
+    }
+
     public static class Store {
         private Duration retention = Duration.ofDays(30);
         /** raw samples are kept this long, then rolled up to one-minute averages */
@@ -1026,6 +1040,8 @@ public class ObsConfig {
     public void setSecrets(Secrets secrets) { this.secrets = secrets; }
     public int getWorkers() { return workers; }
     public void setWorkers(int workers) { this.workers = workers; }
+    public Diagnostics getDiagnostics() { return diagnostics; }
+    public void setDiagnostics(Diagnostics diagnostics) { this.diagnostics = diagnostics; }
     public Store getStore() { return store; }
     public void setStore(Store store) { this.store = store; }
     public Thresholds getThresholds() { return thresholds; }

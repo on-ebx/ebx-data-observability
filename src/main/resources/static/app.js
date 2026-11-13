@@ -124,11 +124,122 @@
         var prev = i > 0 ? ordered.indexOf(defaults[i - 1]) : -1;
         ordered.splice(prev + 1, 0, k);
       });
-      ordered.forEach(function (k) { c.appendChild(items[k]); });
+      ordered.forEach(function (k, i) {
+        var at = keyed(c)[i];
+        if (at !== items[k]) c.insertBefore(items[k], at || null);
+      });
     }
     if (RESIZABLE[c.dataset.sort]) decorate(c);
   }
   function saveOrder(c) { L.order[orderKey(c)] = keyed(c).map(function (el) { return el.dataset.key; }); saveLayout(); }
+
+  // ---- frame refresh: the periodic refresh replaces only the frames (cards, tiles, sections) whose content changed,
+  // and never one the user is working in, so a date picker, an open list or a half-typed value is not reset.
+  // Unchanged frames are not touched at all: no DOM work, no layout, charts and scroll positions stay as they are.
+  var pressed = false;
+  document.addEventListener('pointerdown', function () { pressed = true; }, true);
+  document.addEventListener('pointerup', function () { pressed = false; }, true);
+  document.addEventListener('pointercancel', function () { pressed = false; }, true);
+  /** true while the user works in this frame: a field or list has the focus, text is selected in it, or the mouse is pressed on it */
+  function busy(el) {
+    var a = document.activeElement;
+    if (a && el.contains(a) && (/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) || a.isContentEditable)) return true;
+    var sel = window.getSelection && window.getSelection();
+    if (sel && !sel.isCollapsed && sel.anchorNode && el.contains(sel.anchorNode)) return true;
+    return pressed && el.matches(':hover');
+  }
+  /** keeps the scroll position of the scrolling parts of a frame (a wide table) across a replacement */
+  function scrolls(el) {
+    return Array.prototype.map.call(el.querySelectorAll('.scrollx, .scroll'), function (x) { return [x.scrollLeft, x.scrollTop]; });
+  }
+  function restoreScrolls(el, pos) {
+    Array.prototype.forEach.call(el.querySelectorAll('.scrollx, .scroll'), function (x, i) { if (pos[i]) { x.scrollLeft = pos[i][0]; x.scrollTop = pos[i][1]; } });
+  }
+  /**
+   * Updates a live frame to match a freshly built one, touching only what differs: a changed figure becomes one text
+   * update, the elements around it (and their handlers, hover state, scroll position) stay. Parts that do not match
+   * (another tag, another id) are replaced. The resize handle added to frames is kept.
+   */
+  function morph(a, b) {
+    if (a.nodeType === 3 || a.nodeType === 8) { if (a.data !== b.data) a.data = b.data; return; }
+    var i, n;
+    for (i = a.attributes.length - 1; i >= 0; i--) { n = a.attributes[i].name; if (!b.hasAttribute(n)) a.removeAttribute(n); }
+    for (i = 0; i < b.attributes.length; i++) { n = b.attributes[i]; if (a.getAttribute(n.name) !== n.value) a.setAttribute(n.name, n.value); }
+    morphChildren(a, b);
+  }
+  function same(x, y) {
+    return x.nodeType === y.nodeType && (x.nodeType !== 1 || (x.nodeName === y.nodeName && (x.id || '') === (y.id || '') &&
+      ((x.dataset && x.dataset.key) || '') === ((y.dataset && y.dataset.key) || '')));
+  }
+  function morphChildren(a, b) {
+    var live = Array.prototype.filter.call(a.childNodes, function (x) { return !(x.classList && x.classList.contains('rsz')); });
+    var want = Array.prototype.slice.call(b.childNodes);
+    var keep = a.querySelector(':scope > .rsz');
+    want.forEach(function (w, i) {
+      var l = live[i];
+      if (l && same(l, w)) morph(l, w);
+      else if (l) a.replaceChild(w, l);
+      else a.insertBefore(w, keep);
+    });
+    for (var i = want.length; i < live.length; i++) live[i].remove();
+  }
+  function parse(html) { var t = document.createElement('template'); t.innerHTML = html; return t.content; }
+  /** one frame: updated only when it changed and the user is not working in it */
+  function swap(el, html) {
+    if (!el || el._src === html || busy(el)) return false;
+    if (el._src === undefined) el.innerHTML = html; else morphChildren(el, parse(html));
+    el._src = html;
+    return true;
+  }
+  /**
+   * A container of keyed frames (data-key): adds the new ones, removes the gone ones, replaces the changed ones that
+   * are not busy, and leaves the others alone. wire(el) is called for each frame put in. Returns true when anything moved.
+   */
+  function patch(c, html, wire) {
+    if (!c) return false;
+    var content = parse(html);
+    var fresh = Array.prototype.filter.call(content.children, function (n) { return n.dataset && n.dataset.key; });
+    if (!fresh.length || fresh.length !== content.children.length) {
+      // not keyed (an empty-state message): one frame
+      if (c._src === html || busy(c)) return false;
+      c.innerHTML = html; c._src = html;
+      return true;
+    }
+    if (c._src !== undefined) { c.innerHTML = ''; c._src = undefined; }   // was a message
+    var old = {}, seen = {}, changed = false;
+    keyed(c).forEach(function (el) { old[el.dataset.key] = el; });
+    Array.prototype.forEach.call(c.children, function (el) { if (!(el.dataset && el.dataset.key) && !el.classList.contains('dragph')) { el.remove(); } });
+    fresh.forEach(function (n) {
+      var k = n.dataset.key, o = old[k], src = n.outerHTML;
+      seen[k] = true;
+      if (o && (o._src === src || busy(o))) return;
+      if (o && o.nodeName === n.nodeName) {
+        // the same frame with new figures: updated in place (its handlers, focus and scroll stay)
+        var size = o.style.cssText, sized = o.classList.contains('sized');
+        morph(o, n);
+        o.style.cssText = size;
+        o.classList.toggle('sized', sized);
+        o._src = src;
+        changed = true;
+        return;
+      }
+      n._src = src;
+      if (o) {
+        var pos = scrolls(o);
+        c.replaceChild(n, o);
+        if (pos.length) restoreScrolls(n, pos);
+      } else {
+        c.appendChild(n);
+      }
+      if (wire) wire(n);
+      changed = true;
+    });
+    keyed(c).forEach(function (el) { if (!seen[el.dataset.key]) { el.remove(); changed = true; } });
+    if (changed) applyOrder(c);
+    return changed;
+  }
+  /** no frame refresh while a card is dragged or resized */
+  function moving() { return !!drag || !!rsz; }
 
   // card sizes: width in grid columns (1-3, never more than the row has), height in px (empty = natural)
   function sizeKey(c, el) { return c.dataset.sort + ':' + el.dataset.key; }
@@ -368,7 +479,7 @@
       $('liveText').textContent = stale ? 'Waiting for checks' : 'Live · every ' + f.interval + ' s' + (f.edition === 'full' ? ' · data every ' + dur(f.dataInterval) : '');
       $('cycle').textContent = f.lastCycle ? 'Checked ' + ago(f.lastCycle) : '';
       renderWarnings(f.warnings || []);
-      if (state.tab === 'overview' && !drag) {
+      if (state.tab === 'overview' && !moving()) {
         learnNames(f.instances);
         renderKpis(f);
         renderGlance(f);
@@ -416,11 +527,9 @@
       var jmx = inst.filter(function (s) { return s.jvm && s.jvm.status === 'OK'; }).length;
       tiles.push({ icon: 'cpu', tone: jmx === inst.length && inst.length ? 'main' : 'off', v: jmx + ' / ' + inst.length, l: 'JVMs monitored', s: 'heap, GC, threads over JMX', go: '#overview' });
     }
-    $('kpis').innerHTML = tiles.map(function (k) {
+    patch($('kpis'), tiles.map(function (k) {
       return '<div class="kpi tone-' + k.tone + '" data-key="' + k.icon + '" data-go="' + k.go + '">' + grip() + '<div class="badge">' + ic(k.icon, 'lg') + '</div><div><div class="v">' + esc(k.v) + '</div><div class="l">' + esc(k.l) + '</div><div class="s">' + esc(k.s) + '</div></div></div>';
-    }).join('');
-    document.querySelectorAll('.kpi[data-go]').forEach(function (el) { el.onclick = function (e) { if (!e.target.closest('.grip') && !e.target.closest('.rsz')) location.hash = el.dataset.go; }; });
-    applyOrder($('kpis'));
+    }).join(''), function (el) { el.onclick = function (e) { if (!e.target.closest('.grip') && !e.target.closest('.rsz')) location.hash = el.dataset.go; }; });
   }
 
   // ------------------------------------------------------------------ small charts (inline SVG, no library)
@@ -479,7 +588,7 @@
     var box = $('glance');
     if (!box) return;
     var inst = (f.instances || []).filter(function (s) { return s.overall !== 'DISABLED'; });
-    if (!inst.length) { box.innerHTML = ''; return; }
+    if (!inst.length) { patch(box, ''); return; }
     var cards = [];
     function card(key, icon, title, body, span) {
       cards.push('<section class="panel gcard' + (span ? ' wide' : '') + '" data-key="' + key + '"><div class="th"><h3>' + ic(icon, 'sm') + esc(title) + '</h3>' + grip() + '</div>' + body + '</section>');
@@ -524,19 +633,20 @@
       card('g-data', 'shield', 'Business data checks', ok + att + err ? '<div class="dwrap">' + donut(dd, ok + ' / ' + (ok + att + err), 'OK') + legend(dd) + '</div>'
         : '<div class="muted">No data chosen yet. <a href="#config" data-goto="data">Choose data</a>.</div>');
     }
-    box.innerHTML = cards.join('');
-    applyOrder(box);
+    patch(box, cards.join(''), function (el) {
+      el.querySelectorAll('[data-goto]').forEach(function (a) { a.onclick = function () { state.cfgPane = a.dataset.goto; }; });
+    });
   }
 
   function renderEnvs(list) {
     if (!list.length) {
-      $('envs').innerHTML = '<div class="panel empty">No EBX environment yet. Open <a href="#config">Configuration</a> and add one.</div>';
+      patch($('envs'), '<div class="panel empty">No EBX environment yet. Open <a href="#config">Configuration</a> and add one.</div>');
       return;
     }
     var order = { prod: 0, uat: 1, stage: 2, test: 3, dev: 4 };
     var rank = function (e) { e = (e || '').toLowerCase(); return e in order ? order[e] : 9; };
     list = list.slice().sort(function (a, b) { return rank(a.environment) - rank(b.environment); });
-    $('envs').innerHTML = list.map(function (s) {
+    patch($('envs'), list.map(function (s) {
       var h = s.health || {}, d = s.database || {}, wf = s.workflow || {}, lg = s.logs || {}, jv = s.jvm || {}, tc = s.tomcat || {}, p = s.platform || {};
       var heap = jv.oldGenAfterGcPercent !== null && jv.oldGenAfterGcPercent !== undefined ? jv.oldGenAfterGcPercent : jv.heapPercent;
       var rows = [
@@ -558,8 +668,7 @@
         '<div class="url">' + esc(s.baseUrl) + '</div>' +
         '<div class="lines">' + rows.map(function (r) { return '<span class="ic">' + ic(r[0], 'sm') + '</span><span class="k">' + r[1] + '</span><span>' + r[2] + '</span>'; }).join('') + '</div>' +
         '<div class="hint" style="margin-top:8px">' + esc(s.openCritical || 0) + ' critical · ' + esc(s.openWarning || 0) + ' warning · checked ' + ago(s.collectedAt) + '</div></div>';
-    }).join('');
-    document.querySelectorAll('.env').forEach(function (el) {
+    }).join(''), function (el) {
       el.addEventListener('click', function (e) {
         if (e.target.closest('a') || e.target.closest('[data-why]') || e.target.closest('.grip') || e.target.closest('.rsz')) return;
         state.selected = state.selected === el.dataset.id ? null : el.dataset.id;
@@ -567,7 +676,6 @@
         renderDetail(state.selected, true);
       });
     });
-    applyOrder($('envs'));
   }
 
   // ------------------------------------------------------------------ drill-down for one environment
@@ -595,7 +703,8 @@
   function diagBody(s) {
     var j = s.jvm || {};
     if (!j.status || j.status === 'OFF') {
-      return '<div class="hint">Turn on memory and threads monitoring (JMX) for this environment to use the diagnostics.</div>';
+      return '<div class="diag">' + logsRow(s) +
+        '<div class="hint">Turn on memory and threads monitoring (JMX) for this environment to use the other diagnostics (thread dump, flight recording, class histogram).</div></div>';
     }
     var d = diagState(s.id), rec = d.rec || { state: 'none' }, busy = d.busy;
     var dis = busy ? ' disabled' : '';
@@ -621,8 +730,96 @@
         '<button class="secondary small" type="button" data-diag="histogram"' + dis + '>' + ic('file', 'sm') + 'Download (.txt)</button></div>' +
       '<div class="drow"><div><b>Garbage collection</b><div class="hint">Asks Java to free unused memory now. EBX pauses while it runs, and it rarely helps: Java does this by itself.</div></div>' +
         '<button class="danger small" type="button" data-diag="gc"' + dis + '>' + ic('refresh', 'sm') + 'Run now</button></div>' +
+      logsRow(s) +
       (busy ? '<div class="hint diagmsg">' + esc(busy) + '...</div>' : d.msg ? '<div class="diagmsg ' + (d.err ? 'pathbad' : 'pathok') + '">' + esc(d.msg) + '</div>' : '') +
       '<div class="hint">Administrators only. Each action is recorded in Events.</div></div>';
+  }
+  // ---- log files: a zip of the EBX and application-server logs for a period, made in the background
+  function isoDay(dt) { return dt.getFullYear() + '-' + ('0' + (dt.getMonth() + 1)).slice(-2) + '-' + ('0' + dt.getDate()).slice(-2); }
+  function logsRow(s) {
+    var d = diagState(s.id), today = isoDay(new Date());
+    var from = d.lFrom || today, to = d.lTo || from, scope = d.lScope || 'critical';
+    return '<div class="drow logarch"><div><b>Log files</b><div class="hint">One zip of the EBX logs and the ' + esc(srvName(s)) + ' logs for the days you choose, made in the background: ' +
+        'you get a download link when it is ready, kept 24 hours. <b>Critical</b>: EBX kernel and persistence logs, and the ' + esc(srvName(s)) + ' logs. <b>Full</b>: every EBX log, and the ' + esc(srvName(s)) + ' logs.</div></div>' +
+      '<span class="dact"><label class="plain">From <input type="date" id="lgFrom" value="' + esc(from) + '" max="' + today + '"></label>' +
+        '<label class="plain">to <input type="date" id="lgTo" value="' + esc(to) + '" max="' + today + '"></label>' +
+        '<select id="lgScope"><option value="critical"' + (scope === 'critical' ? ' selected' : '') + '>Critical</option><option value="full"' + (scope === 'full' ? ' selected' : '') + '>Full</option></select>' +
+        '<button class="secondary small" type="button" data-logs="create"' + (d.lBusy ? ' disabled' : '') + '>' + ic('box', 'sm') + 'Create zip</button></span></div>' +
+      '<div id="lgJobs">' + logJobsHtml(s.id) + '</div>';
+  }
+  function logJobsHtml(id) {
+    var d = diagState(id), jobs = d.logs || [];
+    var rows = jobs.map(function (j) {
+      var what = (j.scope === 'full' ? 'Full' : 'Critical') + ' · ' + esc(j.from) + (j.to !== j.from ? ' to ' + esc(j.to) : '');
+      var st;
+      if (j.state === 'running' || j.state === 'queued') {
+        st = '<span class="inline">' + meter(j.percent, 101, 101) + '<span>' + (j.state === 'queued' ? 'waiting' : j.percent + ' %') + ' · ' + j.filesDone + '/' + j.files + ' files · ' + size(j.bytesDone) + ' of ' + size(j.bytesTotal) + '</span></span>' +
+          ' <button class="secondary small" type="button" data-logdel="' + esc(j.id) + '">Cancel</button>';
+      } else if (j.state === 'ready') {
+        var left = Math.max(0, Math.round((Date.parse(j.expiresAt) - Date.now()) / 3600000));
+        st = '<a class="btn small" href="' + esc(j.download) + '" download="' + esc(j.name) + '">' + ic('file', 'sm') + 'Download ' + esc(j.name) + ' (' + size(j.sizeBytes) + ')</a>' +
+          ' <span class="muted">deleted in ' + (left < 1 ? 'less than an hour' : left + ' h') + '</span>' +
+          ' <button class="danger small" type="button" data-logdel="' + esc(j.id) + '" title="Delete now">' + ic('trash', 'sm') + '</button>';
+      } else if (j.state === 'failed') {
+        st = '<span class="pathbad">' + esc(j.error || 'Failed') + '</span> <button class="secondary small" type="button" data-logdel="' + esc(j.id) + '">Remove</button>';
+      } else {
+        st = '<span class="muted">Cancelled</span> <button class="secondary small" type="button" data-logdel="' + esc(j.id) + '">Remove</button>';
+      }
+      return '<div class="logjob"><span class="lw">' + ic('box', 'sm') + what + (j.by ? ' <span class="muted">by ' + esc(j.by) + '</span>' : '') + '</span><span class="dact">' + st + '</span></div>';
+    }).join('');
+    return (d.lMsg ? '<div class="diagmsg ' + (d.lErr ? 'pathbad' : 'pathok') + '">' + esc(d.lMsg) + '</div>' : '') + rows;
+  }
+  function logsShow(id) { var box = $('lgJobs'); if (box && state.selected === id) { box.innerHTML = logJobsHtml(id); wireLogJobs(id); } }
+  function logsPoll(id) {
+    var d = diagState(id);
+    clearTimeout(d.lTimer);
+    return api('GET', diagUrl(id, 'logs')).then(function (jobs) {
+      d.logs = jobs || [];
+      var active = d.logs.some(function (j) { return j.state === 'running' || j.state === 'queued'; });
+      if (!active && d.lInfo) { d.lMsg = ''; d.lInfo = false; }   // the "Zipping ..." note goes once the link is there
+      logsShow(id);
+      if (active && state.selected === id) {
+        d.lTimer = setTimeout(function () { logsPoll(id); }, 1500);
+      }
+    }).catch(function () { });
+  }
+  function wireLogJobs(id) {
+    var d = diagState(id);
+    document.querySelectorAll('#lgJobs [data-logdel]').forEach(function (b) {
+      b.onclick = function () {
+        var j = (d.logs || []).filter(function (x) { return x.id === b.dataset.logdel; })[0];
+        if (j && j.state === 'ready' && !confirm('Delete this zip now? The link stops working.')) return;
+        api('DELETE', diagUrl(id, 'logs/' + encodeURIComponent(b.dataset.logdel))).then(function () { d.lMsg = ''; return logsPoll(id); })
+          .catch(function (e) { d.lMsg = e.message; d.lErr = true; logsShow(id); });
+      };
+    });
+  }
+  function wireLogs(s) {
+    var id = s.id, d = diagState(id);
+    if (!$('lgFrom')) return;
+    $('lgFrom').onchange = function () {
+      d.lFrom = $('lgFrom').value;
+      if (!d.lTo || d.lTo < d.lFrom) { d.lTo = d.lFrom; $('lgTo').value = d.lFrom; }
+    };
+    $('lgTo').onchange = function () { d.lTo = $('lgTo').value; };
+    $('lgScope').onchange = function () { d.lScope = $('lgScope').value; };
+    var btn = document.querySelector('#detail [data-logs="create"]');
+    btn.onclick = function () {
+      var from = $('lgFrom').value, to = $('lgTo').value || from, scope = $('lgScope').value;
+      if (!from) { d.lMsg = 'Choose the start date.'; d.lErr = true; logsShow(id); return; }
+      if (to < from) { d.lMsg = 'The end date is before the start date.'; d.lErr = true; logsShow(id); return; }
+      d.lBusy = true; btn.disabled = true; d.lMsg = 'Listing the log files...'; d.lErr = false; logsShow(id);
+      api('POST', diagUrl(id, 'logs?from=' + from + '&to=' + to + '&logs=' + scope)).then(function (j) {
+        d.lBusy = false; btn.disabled = false;
+        d.lMsg = 'Zipping ' + j.files + ' files (' + size(j.bytesTotal) + ' of logs). The download link appears here when it is ready; you can leave this page.';
+        d.lErr = false; d.lInfo = true;
+        return logsPoll(id);
+      }).catch(function (e) { d.lBusy = false; btn.disabled = false; d.lMsg = e.message; d.lErr = true; logsShow(id); });
+    };
+    wireLogJobs(id);
+    // archives made earlier (maybe by someone else), or still being made when this page was left
+    var active = (d.logs || []).some(function (j) { return j.state === 'running' || j.state === 'queued'; });
+    if (!d.lPolled || active) { d.lPolled = true; logsPoll(id); }
   }
   function diagUrl(id, path) { return 'api/v1/admin/diagnostics/' + encodeURIComponent(id) + '/' + path; }
   // a file answer (thread dump, histogram, recording) becomes a download in the browser
@@ -650,6 +847,7 @@
     }).catch(function () { });
   }
   function wireDiag(s) {
+    wireLogs(s);
     var id = s.id, d = diagState(id);
     if (!d.polled) { d.polled = true; diagPoll(id); }   // a recording started earlier, maybe by someone else
     function run(label, p) {
@@ -690,17 +888,16 @@
   function renderDetail(id, scroll) {
     var box = $('detail');
     var s = id && (state.fleet.instances || []).filter(function (x) { return x.id === id; })[0];
-    if (!s) { box.classList.add('hidden'); return; }
+    if (!s) { box.classList.add('hidden'); box.dataset.id = ''; return; }
     box.classList.remove('hidden');
     var p = s.platform || {}, j = s.jvm || {}, t = s.tomcat || {}, d = s.jvmDetail;
     var heapMax = p.maxHeapMb || j.heapMaxMb, heapUsed = p.usedHeapMb || j.heapUsedMb;
     var ramUsedPct = p.machineRamMb && p.machineFreeRamMb !== null && p.machineFreeRamMb !== undefined ? 100 * (p.machineRamMb - p.machineFreeRamMb) / p.machineRamMb : null;
     var adv = s.advice || [];
-    var html = '<div class="panel"><div class="row" style="align-items:center"><div><h2 style="margin:0">' + ic('monitor') +
+    var head = '<div class="row" style="align-items:center"><div><h2 style="margin:0">' + ic('monitor') +
       '<a href="' + esc(s.ebxUrl) + '" target="_blank" rel="noopener" style="color:inherit" translate="no">' + esc(nm(s.id)) + '</a> ' + chip(s.environment, 'envtag') + ' ' + chip(s.overall) + '</h2>' +
       '<div class="hint">Checked ' + ago(s.collectedAt) + ' · took ' + esc(s.cycleMs) + ' ms' + (s.dataCollectedAt ? ' · data checked ' + ago(s.dataCollectedAt) : '') + '</div></div>' +
-      '<div class="auto"><button class="secondary" id="aiOne">' + ic('spark', 'sm') + 'AI summary</button></div><div class="auto"><button class="secondary" id="closeDetail">Close</button></div></div>' +
-      '<div id="aiOneOut" class="ai hidden" style="margin-top:12px"></div></div>';
+      '<div class="auto"><button class="secondary" id="aiOne">' + ic('spark', 'sm') + 'AI summary</button></div><div class="auto"><button class="secondary" id="closeDetail">Close</button></div></div>';
 
     var secs = [];
     function sec(key, span, icon, title, body, extra) {
@@ -757,29 +954,60 @@
 
     if (state.me.admin) sec('diag', 6, 'cpu', 'Diagnostics', diagBody(s));
     if (s.logs && s.logs.lastError) sec('lasterror', 6, 'file', 'Last error in the EBX logs', '<div class="mono logline">' + esc(s.logs.lastError) + '</div>');
-    html += '<div class="dgrid" data-sort="detail-' + (s.edition === 'full' ? 'full' : 'lite') + '">' + secs.join('') + '</div>';
-
-
-    var aiOpen = $('aiOneOut') && !$('aiOneOut').classList.contains('hidden') ? $('aiOneOut').textContent : null;
-    box.innerHTML = html;
-    if (aiOpen) { $('aiOneOut').classList.remove('hidden'); $('aiOneOut').textContent = aiOpen; }
+    // frame refresh: the panel is built once per environment; afterwards only the sections that changed are replaced,
+    // and never one being worked in (a date being picked in Log files, a list open, text selected)
+    var sort = 'detail-' + (s.edition === 'full' ? 'full' : 'lite');
+    var grid = box.querySelector(':scope > .dgrid');
+    var fresh = box.dataset.id !== s.id || !grid || grid.dataset.sort !== sort;
+    if (fresh) {
+      box.innerHTML = '<div class="panel"><div id="dHead"></div><div id="aiOneOut" class="ai hidden" style="margin-top:12px"></div></div>' +
+        '<div class="dgrid" data-sort="' + sort + '"></div>';
+      box.dataset.id = s.id;
+      grid = box.querySelector(':scope > .dgrid');
+    }
+    swap($('dHead'), head);
+    patch(grid, secs.join(''), function (el) {
+      // charts inside a section that was put in: their own order and handles
+      el.querySelectorAll('[data-sort]').forEach(applyOrder);
+    });
+    // handlers: plain assignments, so wiring again after a refresh never doubles them
     $('aiOne').onclick = function () { aiSummary(s.id, $('aiOneOut')); };
     if (state.me.admin) wireDiag(s);
     $('closeDetail').onclick = function () { state.selected = null; renderEnvs(state.fleet.instances); renderDetail(null); };
-    document.querySelectorAll('#ranges [data-range]').forEach(function (b) { b.onclick = function () { state.range = Number(b.dataset.range); renderDetail(s.id, false); }; });
-    document.querySelectorAll('.chart').forEach(function (c) { c.onclick = function (e) { if (!e.target.closest('.grip') && !e.target.closest('.rsz')) openModal(s.id, c.dataset.metric, c.dataset.title, c.dataset.unit); }; });
-    box.querySelectorAll('[data-sort]').forEach(applyOrder);
-    document.querySelectorAll('[data-goto]').forEach(function (a) { a.onclick = function () { state.cfgPane = a.dataset.goto; }; });
-    CHARTS.forEach(function (c) { loadChart(s.id, c[1], c[2]); });
+    box.querySelectorAll('#ranges [data-range]').forEach(function (b) { b.onclick = function () { state.range = Number(b.dataset.range); renderDetail(s.id, false); }; });
+    box.querySelectorAll('.chart').forEach(function (c) { c.onclick = function (e) { if (!e.target.closest('.grip') && !e.target.closest('.rsz')) openModal(s.id, c.dataset.metric, c.dataset.title, c.dataset.unit); }; });
+    box.querySelectorAll('[data-goto]').forEach(function (a) { a.onclick = function () { state.cfgPane = a.dataset.goto; }; });
+    loadCharts(s.id, fresh || scroll);
     if (scroll) box.scrollIntoView({ behavior: 'smooth' });
   }
+  // Charts: on a refresh only the charts on screen ask the server for points; the others are marked and load when
+  // they are scrolled into view. Fewer requests, same picture.
+  function nearView(el) {
+    var r = el.getBoundingClientRect();
+    return r.width > 0 && r.bottom > -150 && r.top < window.innerHeight + 150;
+  }
+  function loadCharts(id, all) {
+    CHARTS.forEach(function (c) {
+      var svg = $('c-' + c[1]);
+      if (!svg) return;
+      if (all || nearView(svg)) { svg._stale = false; loadChart(id, c[1], c[2]); } else svg._stale = true;
+    });
+  }
+  window.addEventListener('scroll', function () {
+    if (loadCharts.h || !state.selected) return;
+    loadCharts.h = setTimeout(function () {
+      loadCharts.h = null;
+      CHARTS.forEach(function (c) { var svg = $('c-' + c[1]); if (svg && svg._stale && nearView(svg)) { svg._stale = false; loadChart(state.selected, c[1], c[2]); } });
+    }, 200);
+  }, { passive: true });
 
   // ------------------------------------------------------------------ charts: time axis always ends at "now", so the line scrolls
   function drawChart(svg, pts, minutes, unit, big) {
-    var W = svg.clientWidth || 300, H = svg.clientHeight || 76;
+    var W = svg._w || svg.clientWidth || 300, H = svg._h || svg.clientHeight || 76;
+    svg._w = svg._h = 0;
     var padL = big ? 52 : 4, padB = big ? 26 : 4, padT = 6, padR = big ? 14 : 4;
     var now = Date.now(), x0 = now - minutes * 60000;
-    var main = getComputedStyle(document.documentElement).getPropertyValue('--main').trim() || '#7F17FF';
+    var main = drawChart.main || getComputedStyle(document.documentElement).getPropertyValue('--main').trim() || '#7F17FF';
     svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
     if (!pts || !pts.length) { svg.innerHTML = '<text x="' + W / 2 + '" y="' + H / 2 + '" text-anchor="middle" fill="#909090" font-size="11">no data in this window</text>'; return; }
     var ys = pts.map(function (p) { return p[1]; });
@@ -806,11 +1034,26 @@
       '<circle cx="' + X(last[0]).toFixed(1) + '" cy="' + Y(last[1]).toFixed(1) + '" r="3" fill="' + main + '"/>';
     svg._pts = pts; svg._X = X; svg._Y = Y; svg._unit = unit;
   }
+  // chart repaints are gathered and done in one animation frame: every size is read first, then every chart drawn,
+  // so the browser lays the page out once instead of once per chart
+  var paintQueue = {};
   function paintChart(metric, pts, unit) {
-    var svg = $('c-' + metric);
-    if (!svg) return;
-    drawChart(svg, pts, state.range, unit, false);
-    if (pts && pts.length) $('v-' + metric).textContent = (Math.round(pts[pts.length - 1][1] * 10) / 10) + unit;
+    if (!$('c-' + metric)) return;
+    var first = !Object.keys(paintQueue).length;
+    paintQueue[metric] = [pts, unit];
+    if (first) requestAnimationFrame(flushPaints);
+  }
+  function flushPaints() {
+    var q = paintQueue; paintQueue = {};
+    var jobs = Object.keys(q).map(function (metric) { return { metric: metric, svg: $('c-' + metric), pts: q[metric][0], unit: q[metric][1] }; })
+      .filter(function (j) { return j.svg; });
+    jobs.forEach(function (j) { j.svg._w = j.svg.clientWidth; j.svg._h = j.svg.clientHeight; });   // reads
+    drawChart.main = getComputedStyle(document.documentElement).getPropertyValue('--main').trim();
+    jobs.forEach(function (j) {                                                                     // writes
+      drawChart(j.svg, j.pts, state.range, j.unit, false);
+      if (j.pts && j.pts.length) { var v = $('v-' + j.metric), t = (Math.round(j.pts[j.pts.length - 1][1] * 10) / 10) + j.unit; if (v.textContent !== t) v.textContent = t; }
+    });
+    drawChart.main = null;
   }
   function redrawCharts() {
     CHARTS.forEach(function (c) { var hit = state.cache[state.selected + '|' + c[1] + '|' + state.range]; if (hit) paintChart(c[1], hit, c[2]); });
@@ -863,8 +1106,11 @@
 
   function fillInstanceSelects(list) {
     ['alertInstance', 'evInstance'].forEach(function (sid) {
-      var sel = $(sid), cur = sel.value;
-      sel.innerHTML = '<option value="">All</option>' + list.map(envOpt).join('');
+      // rebuilt only when the environments change, and not while the list is open or in use
+      var sel = $(sid), cur = sel.value, html = '<option value="">All</option>' + list.map(envOpt).join('');
+      if (sel._src === html || document.activeElement === sel) return;
+      sel.innerHTML = html;
+      sel._src = html;
       sel.value = cur;
     });
   }

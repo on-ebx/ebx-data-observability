@@ -618,3 +618,12 @@ body.is-resizing, body.is-resizing * { cursor: nwse-resize !important; user-sele
 .diag .dact select { width: auto; padding: 4px 8px; }
 .diag .diagrec { display: inline-flex; align-items: center; gap: 6px; color: var(--main); font-weight: 600; font-size: 13px; }
 .diag .diagmsg { font-size: 13px; }
+.btn.small { padding: 3px 9px; font-size: 12px; text-decoration: none; }
+.diag .logarch { border-bottom: none; padding-bottom: 0; }
+.diag .logarch input[type=date] { width: auto; padding: 4px 8px; font-size: 13px; }
+.diag .logarch label.plain { font-size: 13px; margin: 0; }
+#lgJobs { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+#lgJobs:empty { display: none; }
+.diag .logjob { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+.diag .logjob .lw { display: inline-flex; align-items: center; gap: 6px; }
+.diag .logjob .meter { width: 120px; }

@@ -1,5 +1,7 @@
 package com.on.ebx.observability.diag;
 
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -18,6 +20,7 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 
 /** Admin diagnostics on an environment's EBX JVM (the /api/v1/admin/** paths are for administrators only). */
@@ -26,9 +29,52 @@ import java.util.Map;
 public class DiagnosticsController {
 
     private final DiagnosticsService diag;
+    private final LogArchiveService archives;
 
-    public DiagnosticsController(DiagnosticsService diag) {
+    public DiagnosticsController(DiagnosticsService diag, LogArchiveService archives) {
         this.diag = diag;
+        this.archives = archives;
+    }
+
+    // ---------------------------------------------------------------- log archives (made in the background)
+
+    /** Starts a zip of the logs: from and to are yyyy-MM-dd (today by default), logs is critical or full. */
+    @PostMapping("/logs")
+    public Map<String, Object> createLogArchive(@PathVariable String id, @RequestParam(required = false) String from,
+                                                @RequestParam(required = false) String to,
+                                                @RequestParam(defaultValue = "critical") String logs, Authentication who) {
+        return archives.create(id, from, to, logs, user(who));
+    }
+
+    @GetMapping("/logs")
+    public List<Map<String, Object>> logArchives(@PathVariable String id) {
+        return archives.list(id);
+    }
+
+    @GetMapping("/logs/{job}")
+    public Map<String, Object> logArchive(@PathVariable String id, @PathVariable String job) {
+        return archives.status(id, job);
+    }
+
+    /** Cancels an archive being made, or deletes a ready one. */
+    @DeleteMapping("/logs/{job}")
+    public Map<String, Object> deleteLogArchive(@PathVariable String id, @PathVariable String job, Authentication who) {
+        archives.delete(id, job, user(who));
+        return Map.of("deleted", true);
+    }
+
+    /**
+     * The zip, served from disk as a file: Spring copies it in small pieces (nothing held in memory), outside the
+     * async request timeout, and answers Range requests, so a browser or curl -C - can resume a cut download.
+     */
+    @GetMapping("/logs/{job}/download")
+    public ResponseEntity<Resource> downloadLogArchive(@PathVariable String id, @PathVariable String job, Authentication who) {
+        LogArchiveService.Download d = archives.download(id, job, user(who));
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("application/zip"))
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(d.name()).build().toString())
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(new FileSystemResource(d.file()));
     }
 
     @PostMapping("/thread-dump")

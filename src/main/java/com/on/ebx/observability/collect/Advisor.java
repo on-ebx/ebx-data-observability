@@ -28,6 +28,8 @@ public final class Advisor {
             case "DOWN" -> a.add(new Snapshot.Advice("ERROR", "ebx", h.error(),
                     h.httpStatus() == 503 ? "EBX is starting, stopping, or failed to start. Look at kernel.log in the EBX log folder for the first ERROR."
                             : "Check that the URL points at EBX and that the ebx-dataservices web application is deployed."));
+            case Probes.STANDBY -> a.add(new Snapshot.Advice("INFO", "ebx", h.error(),
+                    "Nothing to fix: this is the expected state of a DR environment. It takes over when the main EBX releases the repository."));
             case "UP" -> {
                 if (in.getSlowThreshold() != null && h.latencyMs() > in.getSlowThreshold().toMillis()) {
                     a.add(new Snapshot.Advice("WARNING", "ebx", "EBX answered in " + h.latencyMs() + " ms (limit " + in.getSlowThreshold().toMillis() + " ms).",
@@ -109,8 +111,9 @@ public final class Advisor {
         }
 
         if (s.getDataNote() != null && cfg.getChecks().stream().anyMatch(c -> c.appliesTo(id))) {
-            a.add(new Snapshot.Advice("INFO", "data", s.getDataNote(),
-                    "Nothing to fix here. Keep the data checks for this environment until it runs EBX 6, or remove them on the Data health tab."));
+            a.add(new Snapshot.Advice("INFO", "data", s.getDataNote(), Probes.STANDBY.equals(h.status())
+                    ? "Nothing to fix: the checks run again when this environment takes over."
+                    : "Nothing to fix here. Keep the data checks for this environment until it runs EBX 6, or remove them on the Data health tab."));
         }
         for (Snapshot.TableCheck t : s.getChecks()) {
             String what = t.table() + " in " + t.dataspace();

@@ -247,6 +247,16 @@ curl -sS "http://ebx-standby:8080/ebx/?activationKeyFromStandbyMode=$EBX_ACTIVAT
 
 The older single-environment settings (`obs.failover.instance` with `standby` or `standby-url`, `activation-key` and `require-database-up`) keep working; saving the Failover tab once moves them to their environment.
 
+### Disaster-recovery (DR) environments
+
+To watch the standby EBX itself, add it as its own environment with the type `dr` (`obs.instances[n].environment=dr`, or **Type** `dr` in the wizard). Each check first asks it for its repository state (`/ebx/?repositoryInformationRequest=state`, no login, EBX 5 and 6):
+
+- `S` (waiting in failover standby mode, its normal state): the EBX row shows **STANDBY** with "DR, ready to take over", and the environment stays **OK**. No alert is raised. It is neither counted as up nor as not answering: the **EBX environments up** tile says "1 DR on standby". Its health, workflow and data services are not called, since a standby serves nothing. Database, logs and JMX are watched as usual. The Prometheus gauge `ebx_obs_standby` is 1 (and `ebx_obs_up` 0).
+- `O` (it took over): it is checked like any other environment.
+- `N`, `D`, or no answer: down, with a critical alert, as for any environment.
+
+Only the type `dr` (or `disaster-recovery`) is treated this way: any other environment found in standby mode (`S`) is down, because it does not serve.
+
 ### Adding environments
 
 Add an environment by adding one `obs.instances[n]` block, or use **Configuration → Add environment**. The wizard has 3 steps: Connect, Test, Key tables.

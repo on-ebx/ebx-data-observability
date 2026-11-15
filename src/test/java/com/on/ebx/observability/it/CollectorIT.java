@@ -60,7 +60,12 @@ class CollectorIT {
     }
 
     private void start(String extra) throws Exception {
-        env = new TestEnv(dir, TestEnv.instance("prod", "prod", ebx.baseUrl(), dir) + extra);
+        startAs("prod", extra);
+    }
+
+    /** the environment "prod" with another environment type (dr, uat...) */
+    private void startAs(String type, String extra) throws Exception {
+        env = new TestEnv(dir, TestEnv.instance("prod", type, ebx.baseUrl(), dir) + extra);
         EbxClient client = new EbxClient(env.secrets);
         Probes probes = new Probes(client, env.secrets, env.store);
         JmxProbe jmx = new JmxProbe(env.secrets, new LocalJvmLocator());
@@ -160,6 +165,46 @@ class CollectorIT {
         collector.runCycle();
         assertThat(prod().getHealth().status()).isEqualTo("DOWN");
         assertThat(prod().getHealth().error()).contains("standby");
+    }
+
+    @Test
+    void aDrEnvironmentInStandbyIsOkAndNeitherUpNorDown() throws Exception {
+        startAs("dr", "obs.edition=full\nobs.full.database.enabled=false\n");
+        // EBX 6 or 5 waiting in failover standby mode: the repository state says S
+        ebx.route("/ebx/?repositoryInformationRequest=state", 200, "S");
+        ebx.route("/ebx-dataservices/rest/health/v1/check", 503, "{}");
+        collector.runCycle();
+        collector.runCycle();
+        Snapshot s = prod();
+        assertThat(s.getHealth().status()).isEqualTo("STANDBY");
+        assertThat(s.getHealth().error()).isEqualTo(Probes.DR_STANDBY);
+        assertThat(s.getOverall()).isEqualTo("OK");
+        assertThat(openKeys()).doesNotContain("ebx-down");
+        assertThat(s.getWorkflow().status()).isEqualTo("STANDBY");
+        assertThat(s.getChecks()).isEmpty();
+        assertThat(s.getAdvice()).anySatisfy(a -> assertThat(a.reason()).isEqualTo(Probes.DR_STANDBY));
+        // a standby serves nothing: its health, workflow and data services are not asked
+        assertThat(ebx.requests()).noneMatch(r -> r.contains("/health/") || r.contains("/rest/workflow/") || r.contains("/data/v1/"));
+        assertThat(registry.get("ebx.obs.up").tag("instance", "prod").gauge().value()).isEqualTo(0.0);
+        assertThat(registry.get("ebx.obs.standby").tag("instance", "prod").gauge().value()).isEqualTo(1.0);
+
+        // it takes over (state O): checked like any environment, and up
+        ebx.route("/ebx/?repositoryInformationRequest=state", 200, "O");
+        ebx.route("/ebx-dataservices/rest/health/v1/check", 200, "OK");
+        collector.runCycle();
+        assertThat(prod().getHealth().status()).isEqualTo("UP");
+        assertThat(prod().getWorkflow().status()).isEqualTo("OK");
+    }
+
+    @Test
+    void standbyOutsideADrEnvironmentIsDown() throws Exception {
+        start("");
+        ebx.route("/ebx/?repositoryInformationRequest=state", 200, "S");
+        ebx.route("/ebx-dataservices/rest/health/v1/check", 401, "{}");
+        collector.runCycle();
+        assertThat(prod().getHealth().status()).isEqualTo("DOWN");
+        assertThat(prod().getOverall()).isEqualTo("CRITICAL");
+        assertThat(openKeys()).contains("ebx-down");
     }
 
     @Test

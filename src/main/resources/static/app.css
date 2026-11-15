@@ -131,7 +131,7 @@ label.plain { text-transform: none; font-weight: 400; color: var(--text); font-s
 .chip.OK, .chip.UP, .chip.active, .chip.STARTED { background: var(--ok-bg); color: var(--ok); }
 .chip.WARNING, .chip.WARN, .chip.ATTENTION, .chip.STALE, .chip.DEVIATION, .chip.LOW, .chip.HIGH, .chip.AUTH, .chip.UNKNOWN_AGE, .chip.no-expiry, .chip.SLOW { background: var(--warn-bg); color: var(--warn); }
 .chip.CRITICAL, .chip.DOWN, .chip.UNREACHABLE, .chip.ERROR, .chip.FATAL, .chip.expired { background: var(--crit-bg); color: var(--crit); }
-.chip.INFO, .chip.UNAVAILABLE { background: var(--info-bg); color: var(--info); }
+.chip.INFO, .chip.UNAVAILABLE, .chip.STANDBY { background: var(--info-bg); color: var(--info); }
 .chip.envtag { background: var(--main-soft); color: var(--main); }
 .chip[data-advice] { cursor: help; }
 .why { color: var(--warn); cursor: pointer; display: inline-flex; }

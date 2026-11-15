@@ -127,6 +127,14 @@ public class ObsConfig {
         public void setLabel(String label) { this.label = label; }
         /** The label, or the id when there is no label. */
         public String displayName() { return label != null && !label.isBlank() ? label.trim() : id; }
+        /**
+         * A disaster-recovery environment (environment type dr): an EBX that normally waits in failover standby mode.
+         * Standby (repository state S) is its expected state: shown as STANDBY, the environment stays OK and raises no alert.
+         */
+        public boolean isDr() {
+            String e = environment == null ? "" : environment.trim().toLowerCase(java.util.Locale.ROOT);
+            return e.equals("dr") || e.equals("disaster-recovery") || e.equals("disaster recovery");
+        }
         public String getEnvironment() { return environment; }
         public void setEnvironment(String environment) { this.environment = environment; }
         public String getBaseUrl() { return baseUrl; }

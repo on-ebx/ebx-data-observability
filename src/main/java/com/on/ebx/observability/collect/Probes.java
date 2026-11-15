@@ -74,6 +74,14 @@ public class Probes {
      * (/ebx/?repositoryInformationRequest=state, no login): O = this EBX owns its repository and serves.
      */
     public Snapshot.Health health(ObsConfig.Instance in) {
+        if (in.isDr()) {
+            // a DR environment usually waits in standby: its repository state says so without a login, and without
+            // asking a health service a standby EBX would refuse (logged on its side every check)
+            Snapshot.Health st = repositoryState(in);
+            if (st != null && STANDBY.equals(st.status())) {
+                return st;
+            }
+        }
         Long since = healthServiceMissing.get(in.getId());
         if (since != null && System.currentTimeMillis() - since < WORKFLOW_RECHECK) {
             // known EBX 5: no call to the missing health service, which EBX would log as a refused request every check
@@ -102,7 +110,15 @@ public class Probes {
         return new Snapshot.Health("DOWN", r.status(), r.millis(), why);
     }
 
-    /** The health of an EBX without a health service, from its repository state; null when it does not answer that either. */
+    /** Health status of a DR environment waiting in failover standby mode: expected, so neither up nor down. */
+    public static final String STANDBY = "STANDBY";
+    public static final String DR_STANDBY = "DR environment in failover standby mode (S): ready to take over, it does not own the repository";
+
+    /**
+     * The health of an EBX from its repository state (no login): O = it owns its repository and serves; S = standby
+     * (expected on a DR environment: STANDBY; elsewhere: DOWN); N = another EBX holds the repository; D = stopped.
+     * Null when it does not answer the request.
+     */
     Snapshot.Health repositoryState(ObsConfig.Instance in) {
         EbxClient.Result r = ebx.get(in, EbxClient.REPOSITORY_STATE, false);
         if (!r.reachable()) {
@@ -111,7 +127,8 @@ public class Probes {
         String state = r.ok() && r.body() != null ? r.body().trim() : "";
         return switch (state) {
             case "O" -> new Snapshot.Health("UP", 200, r.millis(), null);
-            case "S" -> new Snapshot.Health("DOWN", 200, r.millis(), "EBX waits in failover standby mode (S): it does not own the repository");
+            case "S" -> in.isDr() ? new Snapshot.Health(STANDBY, 200, r.millis(), DR_STANDBY)
+                    : new Snapshot.Health("DOWN", 200, r.millis(), "EBX waits in failover standby mode (S): it does not own the repository");
             case "N" -> new Snapshot.Health("DOWN", 200, r.millis(), "EBX could not take the repository: another EBX holds it (N)");
             case "D" -> new Snapshot.Health("DOWN", 200, r.millis(), "EBX is stopped (D)");
             default -> null;

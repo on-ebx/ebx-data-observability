@@ -512,10 +512,13 @@
   function renderKpis(f) {
     var inst = (f.instances || []).filter(function (s) { return s.overall !== 'DISABLED'; });
     var up = inst.filter(function (s) { return s.health && s.health.status === 'UP'; }).length;
+    // a DR environment waiting in standby is expected: neither up nor down, so it is left out of the count
+    var sb = inst.filter(function (s) { return s.health && s.health.status === 'STANDBY'; }).length, act = inst.length - sb;
     var crit = 0, warn = 0;
     (f.openAlerts || []).forEach(function (a) { if (a.severity === 'CRITICAL') crit++; else warn++; });
     var tiles = [
-      { icon: 'server', tone: up === inst.length && inst.length ? 'ok' : (up === 0 ? 'crit' : 'warn'), v: up + ' / ' + inst.length, l: 'EBX environments up', s: inst.length - up ? (inst.length - up) + ' not answering' : 'all answering', go: '#overview' },
+      { icon: 'server', tone: up === act && inst.length ? 'ok' : (up === 0 ? 'crit' : 'warn'), v: up + ' / ' + act, l: 'EBX environments up',
+        s: (act - up ? (act - up) + ' not answering' : 'all answering') + (sb ? ' · ' + sb + ' DR on standby' : ''), go: '#overview' },
       { icon: 'siren', tone: crit ? 'crit' : 'ok', v: crit, l: 'Critical alerts', s: crit ? 'action needed now' : 'none open', go: '#alerts' },
       { icon: 'warn', tone: warn ? 'warn' : 'ok', v: warn, l: 'Warnings', s: warn ? 'worth a look' : 'none open', go: '#alerts' }
     ];
@@ -613,10 +616,10 @@
     // 3. response times
     var lat = inst.map(function (s) {
       var h = s.health || {}, d = s.database || {};
-      var up = h.status === 'UP';
+      var up = h.status === 'UP', sb = h.status === 'STANDBY';
       return { label: nm(s.id), value: up ? h.latencyMs : null, sub: d.status === 'UP' ? d.latencyMs : null,
         color: !up ? COL.CRITICAL : h.latencyMs > 2000 ? COL.WARNING : 'var(--main)',
-        text: up ? num(h.latencyMs) + ' ms' : '<b class="tcrit">' + esc(h.status || 'DOWN') + '</b>' };
+        text: up ? num(h.latencyMs) + ' ms' : sb ? '<span class="muted" title="DR environment waiting in standby">standby</span>' : '<b class="tcrit">' + esc(h.status || 'DOWN') + '</b>' };
     });
     card('g-latency', 'globe', 'Response time', hbars(lat, null, []) + '<div class="legend mini"><span class="li"><i style="background:var(--main)"></i><span>EBX</span></span><span class="li"><i style="background:var(--blue);opacity:.45"></i><span>Database</span></span></div>');
     // 4. memory after GC
@@ -643,22 +646,24 @@
       patch($('envs'), '<div class="panel empty">No EBX environment yet. Open <a href="#config">Configuration</a> and add one.</div>');
       return;
     }
-    var order = { prod: 0, uat: 1, stage: 2, test: 3, dev: 4 };
+    var order = { prod: 0, dr: 1, uat: 2, stage: 3, test: 4, dev: 5 };
     var rank = function (e) { e = (e || '').toLowerCase(); return e in order ? order[e] : 9; };
     list = list.slice().sort(function (a, b) { return rank(a.environment) - rank(b.environment); });
     patch($('envs'), list.map(function (s) {
       var h = s.health || {}, d = s.database || {}, wf = s.workflow || {}, lg = s.logs || {}, jv = s.jvm || {}, tc = s.tomcat || {}, p = s.platform || {};
       var heap = jv.oldGenAfterGcPercent !== null && jv.oldGenAfterGcPercent !== undefined ? jv.oldGenAfterGcPercent : jv.heapPercent;
       var rows = [
-        ['globe', 'EBX', statusChip(h.status, s, 'ebx') + (h.status === 'UP' ? ' <span class="muted">' + esc(h.latencyMs) + ' ms</span>' : '') + (p.ebxVersion ? ' <span class="muted">v' + esc(p.ebxVersion) + '</span>' : '')],
+        ['globe', 'EBX', statusChip(h.status, s, 'ebx') + (h.status === 'UP' ? ' <span class="muted">' + esc(h.latencyMs) + ' ms</span>' : '') +
+          (h.status === 'STANDBY' ? ' <span class="muted" title="' + esc(h.error || '') + '">DR, ready to take over</span>' : '') + (p.ebxVersion ? ' <span class="muted">v' + esc(p.ebxVersion) + '</span>' : '')],
         ['db', 'Database', statusChip(d.status, s, 'database') + (d.status === 'UP' ? ' <span class="muted">' + esc(d.product) + ' · ' + esc(d.latencyMs) + ' ms</span>' : '')],
-        s.ebx5 ? ['flow', 'Workflow', '<span class="muted" title="' + esc(wf.error || '') + '">Not supported on EBX 5</span>'] : ['flow', 'Workflow', statusChip(wf.status, s, 'workflow')]
+        s.ebx5 ? ['flow', 'Workflow', '<span class="muted" title="' + esc(wf.error || '') + '">Not supported on EBX 5</span>']
+          : wf.status === 'STANDBY' ? ['flow', 'Workflow', '<span class="muted">Not checked in standby</span>'] : ['flow', 'Workflow', statusChip(wf.status, s, 'workflow')]
       ];
       if (jv.status === 'OK') rows.push(['mem', 'Heap', '<span class="inline">' + meter(heap) + '<span>' + pct(heap) + ' of ' + gb(jv.heapMaxMb) + '</span></span>' + why(s, 'jvm')]);
       else if (jv.status && jv.status !== 'OFF') rows.push(['mem', 'JVM', statusChip('ERROR', s, 'jvm')]);
       if (tc.enabled) rows.push(['server', 'App Server', esc(srvVersion(s)) + ' · ' + esc(tc.requests) + ' req · ' + (tc.errors5xx ? '<b style="color:var(--crit)">' + esc(tc.errors5xx) + ' 5xx</b>' : '0 5xx') + (busyThreads(jv) ? ' · threads ' + esc(busyThreads(jv)) : '') + why(s, 'tomcat')]);
       if (lg.enabled) rows.push(['file', 'Logs', esc(lg.errors) + ' errors · ' + esc(lg.warnings) + ' warnings · ' + esc(lg.ignored) + ' known' + why(s, 'logs')]);
-      if (s.edition === 'full' && s.dataNote) rows.push(['shield', 'Data', '<span class="muted" title="' + esc(s.dataNote) + '">Not supported on EBX 5</span>']);
+      if (s.edition === 'full' && s.dataNote) rows.push(['shield', 'Data', '<span class="muted" title="' + esc(s.dataNote) + '">' + (s.ebx5 ? 'Not supported on EBX 5' : h.status === 'STANDBY' ? 'Not checked in standby' : esc(s.dataNote)) + '</span>']);
       else if (s.edition === 'full' && (s.checks || []).length) {
         var bad = s.checks.filter(function (c) { return c.status !== 'OK'; }).length;
         rows.push(['shield', 'Data', (bad ? chip(bad + ' to check', 'WARNING') : chip('OK')) + ' <span class="muted">' + s.checks.length + ' data sets</span>' + why(s, 'data')]);

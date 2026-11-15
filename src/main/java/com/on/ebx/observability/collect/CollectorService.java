@@ -245,6 +245,7 @@ public class CollectorService {
             probes.forgetWorkflowAnswer(in.getId());
         }
         store.sample(in.getId(), "health_up", null, "UP".equals(h.status()) ? 1 : 0);
+        boolean standby = Probes.STANDBY.equals(h.status());
         store.sample(in.getId(), "health_latency_ms", null, h.latencyMs());
 
         Snapshot.Database db = timed(s, "Repository database", () -> probes.database(in));
@@ -258,7 +259,10 @@ public class CollectorService {
         boolean up = "UP".equals(h.status());
         // EBX workflow service: at most every 30 s, whatever the platform interval
         Duration servicesEvery = max(cfg.getInterval(), Duration.ofSeconds(30));
-        if (up && (force || prev == null || due(lastServices, in.getId(), servicesEvery))) {
+        if (standby) {
+            // a DR EBX in standby serves nothing: its services are not called
+            s.setWorkflow(new Snapshot.Workflow(Probes.STANDBY, 0, "Not checked while this DR environment is in standby"));
+        } else if (up && (force || prev == null || due(lastServices, in.getId(), servicesEvery))) {
             lastServices.put(in.getId(), System.currentTimeMillis());
             Snapshot.Workflow wf = timed(s, "Workflow service", () -> probes.workflow(in));
             s.setWorkflow(wf);
@@ -274,6 +278,9 @@ public class CollectorService {
             // EBX 5.9 and 5.10 lack the REST services data health needs: no table is asked
             s.setChecks(new ArrayList<>());
             s.setDataNote(Probes.DATA_HEALTH_EBX5);
+        } else if (fullEdition && standby) {
+            s.setChecks(new ArrayList<>());
+            s.setDataNote("Data health is checked on the active EBX: this DR environment is in standby.");
         } else if (fullEdition) {
             if (up && (force || prev == null || due(lastData, in.getId(), cfg.getDataInterval()))) {
                 lastData.put(in.getId(), System.currentTimeMillis());

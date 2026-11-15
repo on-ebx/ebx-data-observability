@@ -31,6 +31,8 @@ public class ObsMetrics {
     public void publish(Snapshot s) {
         Tags t = Tags.of("instance", s.getId(), "environment", nz(s.getEnvironment()));
         gauge("ebx.obs.up", t, "UP".equals(s.getHealth().status()) ? 1 : 0);
+        // 1 while a DR environment waits in standby (ebx_obs_up is then 0, as it does not serve)
+        gauge("ebx.obs.standby", t, "STANDBY".equals(s.getHealth().status()) ? 1 : 0);
         gauge("ebx.obs.health.latency.ms", t, s.getHealth().latencyMs());
         if (!"OFF".equals(s.getDatabase().status())) {
             Tags dt = t.and("database", nz(s.getDatabase().product()));

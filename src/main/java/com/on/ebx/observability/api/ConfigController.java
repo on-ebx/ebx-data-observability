@@ -963,10 +963,76 @@ public class ConfigController {
             r.put("key", k);
             r.put("kind", SecretResolver.isReference(v.trim()) ? "reference" : SecretResolver.isEncrypted(v) ? "encrypted" : "plain");
             r.put("value", SecretResolver.describe(v));
-            r.put("resolves", secrets.canResolve(v));
+            boolean ok = secrets.canResolve(v);
+            r.put("resolves", ok);
+            r.put("problem", ok ? null : secretProblem(v, c.getSecrets().encrypted(), key != null));
+            r.put("removable", !k.equals("obs.security.admin.password"));
             rows.add(r);
         });
         out.put("secrets", rows);
+        return out;
+    }
+
+    /** Why a stored password cannot be used on this server, in plain words. */
+    static String secretProblem(String v, boolean encryptedMode, boolean keyAvailable) {
+        String t = v.trim();
+        if (t.startsWith("env:")) {
+            String name = t.substring(4).trim();
+            return "the environment variable " + name + " is not set for the service" + (System.getenv(name) == null ? "" : " (or its value cannot be read)");
+        }
+        if (t.startsWith("file:")) {
+            java.nio.file.Path f = java.nio.file.Path.of(t.substring(5).trim());
+            return java.nio.file.Files.isRegularFile(f) ? "the file " + f + " is empty or cannot be read" : "the file " + f + " does not exist";
+        }
+        if (t.startsWith("vault:")) {
+            return "Vault did not give it (check VAULT_ADDR, VAULT_TOKEN and the path)";
+        }
+        if (SecretResolver.isEncrypted(t)) {
+            return keyAvailable ? "it was encrypted with another master key" : "no master key on this server to decrypt it";
+        }
+        return encryptedMode ? "plain text is refused in Encrypted mode" : "it cannot be used";
+    }
+
+    public record SecretForm(String key, String value, Boolean remove) { }
+
+    /**
+     * Sets one password of the configuration directly (Configuration > Passwords): the value typed is stored encrypted
+     * in Encrypted mode (as typed in Plain mode); an env:, file: or vault: reference is stored as it is. Remove takes
+     * the setting out of the file (for a feature that is not used).
+     */
+    @PutMapping("/admin/secrets/value")
+    public Map<String, Object> setSecret(@RequestBody SecretForm form) throws IOException {
+        ObsConfig c = config.get();
+        String k = form == null || form.key() == null ? "" : form.key().trim();
+        if (!ConfigValidator.secretValues(c).containsKey(k)) {
+            throw new IllegalArgumentException("Not a password of this configuration: " + k);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (Boolean.TRUE.equals(form.remove())) {
+            if (k.equals("obs.security.admin.password")) {
+                throw new IllegalArgumentException("The admin password cannot be removed here: change it instead.");
+            }
+            Map<String, String> v = new LinkedHashMap<>();
+            v.put(k, null);
+            config.setValues(v);
+            out.put("removed", true);
+        } else {
+            String raw = form.value() == null ? "" : form.value();
+            if (raw.isBlank()) {
+                throw new IllegalArgumentException("Type the password, or a reference (env:NAME, file:path, vault:path#field).");
+            }
+            boolean reference = SecretResolver.isReference(raw.trim());
+            if (!reference && c.getSecrets().encrypted() && secrets.masterKey() == null) {
+                throw new IllegalArgumentException("No master key on this server to encrypt it: create a master key file first.");
+            }
+            String stored = reference ? raw.trim() : secrets.protect(raw);
+            config.setValues(Map.of(k, stored));
+            boolean ok = secrets.canResolve(stored);
+            out.put("stored", reference ? "reference" : SecretResolver.isEncrypted(stored) ? "encrypted" : "plain");
+            out.put("resolves", ok);
+            out.put("problem", ok ? null : secretProblem(stored, c.getSecrets().encrypted(), secrets.masterKey() != null));
+        }
+        out.put("warnings", warnings());
         return out;
     }
 

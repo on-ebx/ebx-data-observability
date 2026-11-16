@@ -112,6 +112,14 @@ Encrypting, the simple way:
 2. **Switch to Encrypted** on the same screen. Every plain password already in the file is encrypted at once; passwords typed later on any screen are saved encrypted.
 3. To encrypt one value by hand: Configuration → Passwords → **Encrypt one password**, or `scripts\encrypt.cmd` (asks for the password without showing it) and paste the `ENC(...)` text. `scripts\encrypt.cmd verify "ENC(...)"` checks a value against this machine's key.
 
+**Fixing a password that cannot be used:** Configuration → Passwords lists every password in the configuration with whether it can be used on this server. When it cannot, the list says why, for example "the environment variable OBS_LLM_API_KEY is not set for the service", "the file ... does not exist", or "encrypted with another master key". **Fix** (or **Change** on any row) opens an editor in the row:
+
+- **Type the password:** it is stored as `ENC(...)` in Encrypted mode, or as typed in Plain mode.
+- **Enter a reference instead:** `env:`, `file:` or `vault:`. It is kept as written, and the list shows at once whether it can be used.
+- **Remove:** takes the setting out of the file, for a feature you do not use. The admin password can only be changed, not removed.
+
+The change applies at once, without a restart.
+
 Back up the master key: without it, `ENC(...)` values cannot be read. Moving the configuration to another server means moving the key too (the Passwords screen shows a short fingerprint to compare).
 
 The minimum to set before the first start (Windows example):

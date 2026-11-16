@@ -628,3 +628,23 @@ body.is-resizing, body.is-resizing * { cursor: nwse-resize !important; user-sele
 .diag .logjob .lw { display: inline-flex; align-items: center; gap: 6px; }
 .diag .logjob .meter { width: 120px; }
 .top .edition:empty { display: none; }
+.top .signout { margin-left: 10px; font-size: 13px; color: inherit; opacity: .85; }
+.top .signout:hover { opacity: 1; text-decoration: underline; }
+/* sign-in page and single sign-on steps */
+.signin .panel { max-width: 420px; margin: 40px auto; }
+.signin .ssobtn { width: 100%; justify-content: center; padding: 10px 14px; text-decoration: none; }
+.signin form button { width: 100%; justify-content: center; margin-top: 4px; }
+.signin .or { display: flex; align-items: center; gap: 10px; margin: 18px 0 10px; color: var(--muted); font-size: 12px; }
+.signin .or::before, .signin .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.ssosteps { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 4px 0 14px; padding: 0; list-style: none; counter-reset: s; font-size: 13px; }
+.ssosteps li { counter-increment: s; color: var(--muted); }
+.ssosteps li::before { content: counter(s); display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; margin-right: 6px; background: var(--line); color: var(--text); font-size: 11px; font-weight: 700; }
+.ssosteps li.done { color: var(--ok); }
+.ssosteps li.done::before { background: var(--ok); color: #fff; }
+.ssosteps li.now { color: var(--text); font-weight: 600; }
+.ssosteps li.now::before { background: var(--main); color: #fff; }
+.ssotest { margin-top: 12px; display: flex; flex-direction: column; gap: 4px; }
+.ssotest table.kv td { font-size: 12px; padding: 2px 8px; vertical-align: top; word-break: break-all; }
+.pathwarn { color: #B26B00; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+#ssoCheckOut { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+#ssoCheckOut .pathok, #ssoCheckOut .pathbad, #ssoCheckOut .pathwarn, .ssotest .pathok, .ssotest .pathbad, .ssotest .pathwarn { display: flex; }

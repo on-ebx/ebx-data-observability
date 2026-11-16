@@ -43,6 +43,11 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-security</artifactId>
         </dependency>
+        <!-- single sign-on with OpenID Connect (obs.security.sso.type=oidc); SAML 2.0 is in the "saml" profile below -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-oauth2-client</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-mail</artifactId>
@@ -294,6 +299,32 @@
         </plugins>
     </build>
     <profiles>
+        <!-- Single sign-on with SAML 2.0 (obs.security.sso.type=saml2), on by default. Spring Security's SAML support
+             uses OpenSAML, which is published in the Shibboleth repository (not Maven Central). Where that repository
+             cannot be reached, build with -DskipSaml: everything else works, OIDC included. -->
+        <profile>
+            <id>saml</id>
+            <activation>
+                <property>
+                    <name>!skipSaml</name>
+                </property>
+            </activation>
+            <dependencies>
+                <dependency>
+                    <groupId>org.springframework.security</groupId>
+                    <artifactId>spring-security-saml2-service-provider</artifactId>
+                </dependency>
+            </dependencies>
+            <repositories>
+                <repository>
+                    <id>shibboleth-releases</id>
+                    <url>https://build.shibboleth.net/maven/releases/</url>
+                    <snapshots>
+                        <enabled>false</enabled>
+                    </snapshots>
+                </repository>
+            </repositories>
+        </profile>
         <!-- mvn verify -Pperformance : only the timing tests, with their budgets (see ObsStorePerformanceIT) -->
         <profile>
             <id>performance</id>

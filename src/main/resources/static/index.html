@@ -153,6 +153,7 @@
         <button data-cfg="ai"><svg class="i sm"><use href="#i-spark"/></svg>AI</button>
         <button data-cfg="server" class="admin-only"><svg class="i sm"><use href="#i-db"/></svg>Server and storage</button>
         <button data-cfg="secrets" class="admin-only"><svg class="i sm"><use href="#i-lock"/></svg>Passwords</button>
+        <button data-cfg="signin" class="admin-only"><svg class="i sm"><use href="#i-key"/></svg>Sign-in</button>
         <button data-cfg="file" class="admin-only"><svg class="i sm"><use href="#i-file"/></svg>Properties file</button>
       </div>
 
@@ -470,6 +471,73 @@
         <div class="panel">
           <h3><svg class="i sm"><use href="#i-list"/></svg>Every password in the configuration</h3>
           <table><thead><tr><th>Setting</th><th>Stored as</th><th>Usable here</th></tr></thead><tbody id="secRows"></tbody></table>
+        </div>
+      </div>
+
+      <div data-cfgpane="signin" class="hidden">
+        <div class="panel">
+          <h2><svg class="i"><use href="#i-key"/></svg>How people sign in</h2>
+          <p class="hint" style="margin-top:-8px">With single sign-on, people use their company account (Microsoft Entra ID, Okta, Ping, ADFS, Keycloak, Google...). Only login ids mapped to the admin or viewer role below get in. Set it up step by step: nothing changes for anyone until you switch it on, and the built-in accounts can stay as a direct way in.</p>
+          <ol class="ssosteps" id="ssoSteps"></ol>
+          <div class="modes" id="ssoModes">
+            <label class="mode"><input type="radio" name="ssoType" value="none"><span><b>Built-in accounts only</b><small>The admin and viewer accounts of the properties file.</small></span></label>
+            <label class="mode"><input type="radio" name="ssoType" value="oidc"><span><b>OpenID Connect (OIDC)</b><small>Entra ID, Okta, Auth0, Keycloak, Google, Ping. Needs an issuer URL, a client id and a secret.</small></span></label>
+            <label class="mode"><input type="radio" name="ssoType" value="saml2"><span><b>SAML 2.0</b><small>ADFS, Entra ID, Okta, Ping, Shibboleth. Needs the identity provider's metadata, and HTTPS.</small></span></label>
+          </div>
+        </div>
+        <div class="panel sso-on">
+          <h3><svg class="i sm"><use href="#i-globe"/></svg>1. Register this service at your identity provider</h3>
+          <p class="hint" style="margin-top:-4px">Give these to whoever manages your identity provider. They follow the address you use now; behind a proxy, open this page through the proxy's address.</p>
+          <div class="facts" id="ssoUrls"></div>
+        </div>
+        <div class="panel sso-on">
+          <h3><svg class="i sm"><use href="#i-plug"/></svg>2. Identity provider</h3>
+          <div class="grid3 sso-oidc">
+            <div class="field" style="grid-column:span 2"><label>Issuer URL</label><input id="ssoIssuer" placeholder="https://login.microsoftonline.com/<tenant id>/v2.0"></div>
+            <div class="field"><label>Client id</label><input id="ssoClient"></div>
+            <div class="field"><label>Client secret</label><input id="ssoSecret" type="password" autocomplete="new-password"></div>
+            <div class="field"><label>Scopes</label><input id="ssoScopes" placeholder="openid,profile,email"></div>
+            <div class="field"><label>User name claim (the login id)</label><input id="ssoUserClaim" placeholder="preferred_username"></div>
+          </div>
+          <div class="grid3 sso-saml2">
+            <div class="field" style="grid-column:span 2"><label>Identity provider metadata (URL or file)</label><input id="ssoMeta" placeholder="https://idp.company.com/FederationMetadata/2007-06/FederationMetadata.xml"></div>
+            <div class="field"><label>Entity id of this service (optional)</label><input id="ssoEntity" placeholder="default: the metadata address above"></div>
+            <div class="field"><label>Signing key file, PEM (optional)</label><input id="ssoSignKey" placeholder="C:/on/ebx/observability/secrets/sp-key.pem"></div>
+            <div class="field"><label>Signing certificate file, PEM (optional)</label><input id="ssoSignCert" placeholder="C:/on/ebx/observability/secrets/sp-cert.pem"></div>
+          </div>
+          <div class="grid3">
+            <div class="field"><label>Name of the sign-in button (optional)</label><input id="ssoLabel" placeholder="Sign in with Microsoft"></div>
+          </div>
+          <div class="row" style="align-items:center"><div class="hint">Check reads the identity provider from this server, with the values as typed; nobody signs in.</div>
+            <div class="auto"><button class="secondary" id="ssoCheck"><svg class="i sm"><use href="#i-zap"/></svg>Check settings</button></div></div>
+          <div id="ssoCheckOut"></div>
+        </div>
+        <div class="panel sso-on">
+          <h3><svg class="i sm"><use href="#i-shield"/></svg>3. Who may do what</h3>
+          <p class="hint" style="margin-top:-4px">Only these get in. A login id is the user name (the name id in SAML) or the e-mail address, ignoring case; separate several with commas. Groups (names or ids; Entra ID sends ids unless set to send names) work too. Everyone else is told they are not authorized and need their login id mapped to the admin or viewer role. These apply at once, without a restart.</p>
+          <div class="grid3">
+            <div class="field"><label>Administrator login ids</label><input id="ssoAdminUsers" placeholder="jane.doe@company.com, jdoe"></div>
+            <div class="field"><label>Viewer login ids</label><input id="ssoViewerUsers" placeholder="ops1@company.com, ops2 (* = everyone)"></div>
+            <div class="field"><label>Claims or attributes holding the groups</label><input id="ssoGroupsAttr"></div>
+            <div class="field"><label>Administrator groups (optional)</label><input id="ssoAdminGroups" placeholder="EBX-Observability-Admins"></div>
+            <div class="field"><label>Viewer groups (optional)</label><input id="ssoViewerGroups" placeholder="EBX-Observability-Viewers"></div>
+            <div class="field"><label>Direct sign-in with the built-in accounts</label><select id="ssoDirect">
+              <option value="any">Allowed: people choose on the sign-in page; scripts and tools keep working</option>
+              <option value="local">From this machine only (a way in when the identity provider is down)</option>
+              <option value="off">Off: single sign-on only</option></select></div>
+          </div>
+          <div class="row" style="align-items:center"><div class="hint" id="ssoMsg"></div><div class="auto"><button id="ssoSave"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
+        </div>
+        <div class="panel sso-on">
+          <h3><svg class="i sm"><use href="#i-key"/></svg>4. Test a sign-in, then switch on</h3>
+          <p class="hint" style="margin-top:-4px">Test opens your identity provider in a new window: sign in there with the account to try. You stay signed in here as yourself; the result shows the login id, the groups and the role it gets. Single sign-on can be switched on once a test went through.</p>
+          <div class="row" style="align-items:center">
+            <div class="auto"><button class="secondary" id="ssoTest"><svg class="i sm"><use href="#i-ext"/></svg>Test sign-in</button></div>
+            <div class="auto"><button id="ssoOn"><svg class="i sm"><use href="#i-check"/></svg>Switch single sign-on on</button></div>
+            <div class="auto"><button class="danger" id="ssoOff">Switch off</button></div>
+            <div class="hint" id="ssoSwitchMsg"></div>
+          </div>
+          <div id="ssoTestOut"></div>
         </div>
       </div>
 

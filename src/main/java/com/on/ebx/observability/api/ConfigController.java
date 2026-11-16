@@ -184,6 +184,7 @@ public class ConfigController {
         out.put("interval", ConfigServiceDurations.text(c.getInterval()));
         out.put("dataInterval", ConfigServiceDurations.text(c.getDataInterval()));
         out.put("appName", c.appName());
+        out.put("sso", ssoView(c.getSecurity().getSso()));
         Map<String, Object> th = new LinkedHashMap<>();
         th.put("slowCheck", ConfigServiceDurations.text(c.getThresholds().getSlowCheck()));
         th.put("dbSlow", c.getThresholds().getDbSlow() == null ? null : c.getThresholds().getDbSlow().toMillis() + "ms");
@@ -352,8 +353,8 @@ public class ConfigController {
     /** Keys the configuration screens may change directly. */
     private static final List<String> EDITABLE = List.of("obs.interval", "obs.data-interval", "obs.thresholds.", "obs.environments.",
             "obs.alerts.", "obs.mail.", "obs.ai.", "obs.failover.", "obs.full.", "obs.metrics.", "obs.store.", "obs.edition", "obs.secrets.", "obs.workers",
-            "obs.server.", "obs.logging.");
-    private static final List<String> SECRET_SUFFIXES = List.of("password", "api-key", "token", "routing-key", "-key");
+            "obs.server.", "obs.logging.", "obs.security.sso.");
+    private static final List<String> SECRET_SUFFIXES = List.of("password", "api-key", "token", "routing-key", "-key", "-secret");
 
     /** Changes several settings at once (Configuration screens); validated before the file is written. */
     @PutMapping("/config/values")
@@ -368,6 +369,9 @@ public class ConfigController {
                 throw new IllegalArgumentException("This setting cannot be changed here: " + k);
             }
             String v = e.getValue();
+            if (k.equals("obs.security.sso.enabled") && "true".equalsIgnoreCase(v == null ? "" : v.trim())) {
+                throw new IllegalArgumentException("Single sign-on is switched on with Switch on (Configuration > Sign-in), after a test sign-in.");
+            }
             if (k.equals("obs.secrets.master-key")) {
                 requireReference("The master key", v);
             } else if (k.equals("obs.secrets.mode")) {
@@ -390,8 +394,14 @@ public class ConfigController {
             }
             clean.put(k, v);
         }
+        String ssoBefore = com.on.ebx.observability.security.SsoState.fingerprint(config.get().getSecurity().getSso());
         try {
             config.setValues(clean);
+            // new identity provider settings are not tested yet: single sign-on goes off until a test sign-in with them
+            ObsConfig.Sso after = config.get().getSecurity().getSso();
+            if (after.isEnabled() && !ssoBefore.equals(com.on.ebx.observability.security.SsoState.fingerprint(after))) {
+                config.setValues(Map.of("obs.security.sso.enabled", "false"));
+            }
         } catch (IOException e) {
             throw e;
         } catch (Exception e) {
@@ -471,6 +481,38 @@ public class ConfigController {
     @GetMapping("/config/warnings")
     public List<ConfigValidator.Warning> warnings() {
         return validator.validateCached(config.get(), config.loadError());
+    }
+
+    // ---------------------------------------------------------------- single sign-on (Configuration > Sign-in)
+    private static Map<String, Object> ssoView(ObsConfig.Sso s) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("type", s.effectiveType());
+        m.put("running", com.on.ebx.observability.security.SecurityConfig.runningSso());
+        m.put("label", s.getLabel());
+        m.put("groupsAttribute", s.getGroupsAttribute());
+        m.put("defaultGroupsAttribute", ObsConfig.Sso.DEFAULT_GROUP_ATTRIBUTES);
+        m.put("adminGroups", s.getAdminGroups());
+        m.put("viewerGroups", s.getViewerGroups());
+        m.put("adminUsers", s.getAdminUsers());
+        m.put("enabled", s.isEnabled());
+        m.put("directAccess", s.effectiveDirectAccess());
+        m.put("viewerUsers", s.getViewerUsers());
+        ObsConfig.Oidc o = s.getOidc();
+        Map<String, Object> om = new LinkedHashMap<>();
+        om.put("issuerUri", o.getIssuerUri());
+        om.put("clientId", o.getClientId());
+        om.put("clientSecret", SecretResolver.describe(o.getClientSecret()));
+        om.put("scopes", o.getScopes());
+        om.put("usernameClaim", o.getUsernameClaim());
+        m.put("oidc", om);
+        ObsConfig.Saml2 sa = s.getSaml2();
+        Map<String, Object> sm = new LinkedHashMap<>();
+        sm.put("idpMetadataUri", sa.getIdpMetadataUri());
+        sm.put("entityId", sa.getEntityId());
+        sm.put("signingKeyFile", sa.getSigningKeyFile());
+        sm.put("signingCertificateFile", sa.getSigningCertificateFile());
+        m.put("saml2", sm);
+        return m;
     }
 
     // ---------------------------------------------------------------- failover (one standby per environment)

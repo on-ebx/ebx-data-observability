@@ -666,11 +666,149 @@ public class ObsConfig {
     public static class Security {
         private Account admin = new Account("admin");
         private Account viewer = new Account("viewer");
+        /** Single sign-on with OIDC or SAML 2.0 (obs.security.sso.*). Applied at start. */
+        private Sso sso = new Sso();
 
         public Account getAdmin() { return admin; }
         public void setAdmin(Account admin) { this.admin = admin; }
         public Account getViewer() { return viewer; }
         public void setViewer(Account viewer) { this.viewer = viewer; }
+        public Sso getSso() { return sso; }
+        public void setSso(Sso sso) { this.sso = sso; }
+    }
+
+    /**
+     * Single sign-on: people sign in with the company identity provider (Microsoft Entra ID, Okta, Ping, ADFS,
+     * Keycloak, Google...) instead of, or as well as, the built-in admin and viewer accounts. Their groups decide
+     * their role.
+     *
+     * <p>Two steps: the identity provider (type and its settings) is loaded at start, so an administrator can test a
+     * sign-in; single sign-on is then switched on with enabled=true, which applies at once.
+     */
+    public static class Sso {
+        public static final List<String> DIRECT = List.of("any", "local", "off");
+        public static final List<String> TYPES = List.of("none", "oidc", "saml2");
+        /** Group claims and attributes looked at when groups-attribute is not set (OIDC, Entra ID, ADFS, LDAP-style). */
+        public static final String DEFAULT_GROUP_ATTRIBUTES = "groups,roles,memberOf,"
+                + "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups,http://schemas.microsoft.com/ws/2008/06/identity/claims/role,"
+                + "http://schemas.xmlsoap.org/claims/Group";
+
+        /** none (default: built-in accounts only), oidc or saml2 */
+        private String type = "none";
+        /** text of the sign-in choice, for example "Sign in with Microsoft" */
+        private String label;
+        /** claim or attribute names holding the user's groups or roles, comma separated */
+        private String groupsAttribute;
+        /** groups (names or ids) whose members are administrators, comma separated */
+        private String adminGroups;
+        /** groups whose members may view, comma separated */
+        private String viewerGroups;
+        /** login ids (user names or e-mail addresses) that are administrators, comma separated */
+        private String adminUsers;
+        /** login ids that may view, comma separated; * = everyone who signs in. Nobody else gets in. */
+        private String viewerUsers;
+        /** single sign-on is in use (after a successful test sign-in); false = loaded for testing only */
+        private boolean enabled;
+        /**
+         * Direct sign-in with the built-in admin and viewer accounts while single sign-on is on: any (default, from
+         * anywhere, also for scripts and monitoring tools), local (from this machine only) or off.
+         */
+        private String directAccess = "any";
+        private Oidc oidc = new Oidc();
+        private Saml2 saml2 = new Saml2();
+
+        public String effectiveType() {
+            String t = type == null ? "" : type.trim().toLowerCase(java.util.Locale.ROOT);
+            if (t.equals("saml") || t.equals("saml-2") || t.equals("saml2.0")) {
+                return "saml2";
+            }
+            if (t.equals("oauth2") || t.equals("openid") || t.equals("openid-connect")) {
+                return "oidc";
+            }
+            return TYPES.contains(t) ? t : "none";
+        }
+        /** an identity provider is configured (loaded at start, so it can be tested) */
+        public boolean configured() { return !"none".equals(effectiveType()); }
+        /** single sign-on is configured and switched on */
+        public boolean active() { return configured() && enabled; }
+        public String effectiveDirectAccess() {
+            String d = directAccess == null ? "" : directAccess.trim().toLowerCase(java.util.Locale.ROOT);
+            if (d.equals("localhost") || d.equals("this-machine")) {
+                return "local";
+            }
+            if (d.equals("none") || d.equals("false") || d.equals("no")) {
+                return "off";
+            }
+            return DIRECT.contains(d) ? d : "any";
+        }
+
+        public String getType() { return type; }
+        public void setType(String type) { this.type = type; }
+        public String getLabel() { return label; }
+        public void setLabel(String label) { this.label = label; }
+        public String getGroupsAttribute() { return groupsAttribute; }
+        public void setGroupsAttribute(String groupsAttribute) { this.groupsAttribute = groupsAttribute; }
+        public String getAdminGroups() { return adminGroups; }
+        public void setAdminGroups(String adminGroups) { this.adminGroups = adminGroups; }
+        public String getViewerGroups() { return viewerGroups; }
+        public void setViewerGroups(String viewerGroups) { this.viewerGroups = viewerGroups; }
+        public String getViewerUsers() { return viewerUsers; }
+        public void setViewerUsers(String viewerUsers) { this.viewerUsers = viewerUsers; }
+        public String getAdminUsers() { return adminUsers; }
+        public void setAdminUsers(String adminUsers) { this.adminUsers = adminUsers; }
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public String getDirectAccess() { return directAccess; }
+        public void setDirectAccess(String directAccess) { this.directAccess = directAccess; }
+        /** older name: local-login=false is direct-access=off */
+        public void setLocalLogin(boolean localLogin) { if (!localLogin) { this.directAccess = "off"; } }
+        public Oidc getOidc() { return oidc; }
+        public void setOidc(Oidc oidc) { this.oidc = oidc; }
+        public Saml2 getSaml2() { return saml2; }
+        public void setSaml2(Saml2 saml2) { this.saml2 = saml2; }
+    }
+
+    /** OpenID Connect: the provider is found from its issuer URL (/.well-known/openid-configuration). */
+    public static class Oidc {
+        /** for example https://login.microsoftonline.com/<tenant id>/v2.0 or https://<company>.okta.com */
+        private String issuerUri;
+        private String clientId;
+        /** a secret like any password: ENC(...), env:, file: or vault: */
+        private String clientSecret;
+        private String scopes = "openid,profile,email";
+        /** claim used as the user name on screens and in events */
+        private String usernameClaim = "preferred_username";
+
+        public String getIssuerUri() { return issuerUri; }
+        public void setIssuerUri(String issuerUri) { this.issuerUri = issuerUri; }
+        public String getClientId() { return clientId; }
+        public void setClientId(String clientId) { this.clientId = clientId; }
+        public String getClientSecret() { return clientSecret; }
+        public void setClientSecret(String clientSecret) { this.clientSecret = clientSecret; }
+        public String getScopes() { return scopes; }
+        public void setScopes(String scopes) { this.scopes = scopes; }
+        public String getUsernameClaim() { return usernameClaim; }
+        public void setUsernameClaim(String usernameClaim) { this.usernameClaim = usernameClaim; }
+    }
+
+    /** SAML 2.0: the identity provider is read from its metadata (URL or file). */
+    public static class Saml2 {
+        /** the identity provider's metadata: https://... or file:C:/path/idp-metadata.xml */
+        private String idpMetadataUri;
+        /** this service's entity id; default <address>/saml2/service-provider-metadata/sso */
+        private String entityId;
+        /** optional, to sign the requests: PEM private key and certificate files */
+        private String signingKeyFile;
+        private String signingCertificateFile;
+
+        public String getIdpMetadataUri() { return idpMetadataUri; }
+        public void setIdpMetadataUri(String idpMetadataUri) { this.idpMetadataUri = idpMetadataUri; }
+        public String getEntityId() { return entityId; }
+        public void setEntityId(String entityId) { this.entityId = entityId; }
+        public String getSigningKeyFile() { return signingKeyFile; }
+        public void setSigningKeyFile(String v) { this.signingKeyFile = v; }
+        public String getSigningCertificateFile() { return signingCertificateFile; }
+        public void setSigningCertificateFile(String v) { this.signingCertificateFile = v; }
     }
 
     public static class Account {

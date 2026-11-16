@@ -281,6 +281,62 @@ Each environment has a **name** (`label`) and an **id**:
 
 Edit as many rows as you like in **Configuration → Business-critical data**. Changed rows are highlighted and a bar shows **Save all changes** and **Undo changes**. Edits stay in place when the list refreshes or when you save one row with its own button; the browser warns before you leave with unsaved changes.
 
+### Single sign-on: OIDC and SAML 2.0
+
+By default people sign in with the built-in **admin** and **viewer** accounts. With single sign-on they use their company account instead: Microsoft Entra ID, Okta, Ping, ADFS, Keycloak, Google or any other OIDC or SAML 2.0 identity provider. **Only login IDs mapped to the admin or viewer role get in.** The built-in accounts can stay as a direct way in.
+
+Set it up in **Configuration → Sign-in**, one step at a time. Nothing changes for anyone until the last step.
+
+1. **Choose** OpenID Connect or SAML 2.0.
+2. **Register the service:** the tab shows what to register at your identity provider, built from the address you opened the page with.
+   - **OIDC:** a web application (authorization code flow, with a client secret) and its redirect URI, `<address>/login/oauth2/code/sso`.
+   - **SAML:** the entity ID and reply URL `<address>/login/saml2/sso/sso`, or simply this service's metadata at `<address>/saml2/service-provider-metadata/sso`.
+3. **Enter what the identity provider gives back:**
+   - **OIDC:** the issuer URL (for Entra ID, `https://login.microsoftonline.com/<tenant id>/v2.0`), the client ID and the secret. The secret is stored like any password.
+   - **SAML:** the metadata URL or file.
+4. **Check settings** (optional, before saving). This server reads the identity provider with the values as typed; nobody signs in.
+   - **OIDC:** the discovery document; the issuer, which must match exactly; whether a groups claim is offered; and whether the client ID and secret are accepted.
+   - **SAML:** the metadata; the sign-on addresses; the signing certificates and when they expire; whether signed requests are required; and HTTPS.
+5. **Map login IDs to roles:** administrator and viewer login IDs (user names or e-mails, comma separated, ignoring case; `*` as a viewer means everyone). Administrator and viewer groups are an optional extra. Anyone else is told they are not authorized and that their login ID must be mapped to the admin or viewer role. Role changes apply at once.
+6. **Save, then restart** (`scripts\restart.cmd`). Identity provider settings are loaded at start; the tab says when a restart is needed.
+7. **Test sign-in:** your identity provider opens in a new window; sign in with the account to try. You stay signed in as yourself in the report. The tab shows the login ID, e-mail and groups that came back, the role they get or why they are refused, and everything the identity provider sent.
+8. **Switch single sign-on on.** This is possible only after a test sign-in went through with the settings loaded now. It applies at once, and **Switch off** applies at once too. Saving changed identity-provider settings switches it off again until they are tested.
+
+**Direct sign-in with the built-in accounts** while single sign-on is on (`obs.security.sso.direct-access`):
+
+| Value | Meaning |
+|---|---|
+| `any` (default) | Allowed. The sign-in page offers both "Sign in with your company account" and the user and password of a built-in account. Scripts, Prometheus and `curl` keep using HTTP basic |
+| `local` | From this machine only: a way in when the identity provider is down, not open to the network |
+| `off` | Single sign-on only. Allowed only when the tested login ID is an administrator, so someone can still change settings |
+
+While single sign-on is off, the built-in accounts always work, so nobody is locked out.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `obs.security.sso.type` | `none` | `none`, `oidc` or `saml2`: the identity provider loaded at start |
+| `obs.security.sso.enabled` | `false` | Single sign-on in use. Set with **Switch on** after a test sign-in; the Configuration screens refuse to set it otherwise |
+| `obs.security.sso.admin-users` / `viewer-users` | | Login IDs mapped to each role (comma separated; `*` = every viewer) |
+| `obs.security.sso.admin-groups` / `viewer-groups` | | Optional: groups mapped to each role |
+| `obs.security.sso.groups-attribute` | groups, roles, memberOf, Entra ID and ADFS group and role claims | Claims or attributes holding the groups |
+| `obs.security.sso.direct-access` | `any` | Direct sign-in with the built-in accounts: `any`, `local` or `off` |
+| `obs.security.sso.label` | | Text of the single sign-on button |
+| `obs.security.sso.oidc.issuer-uri` / `client-id` / `client-secret` | | The OIDC registration |
+| `obs.security.sso.oidc.scopes` | `openid,profile,email` | Scopes asked for |
+| `obs.security.sso.oidc.username-claim` | `preferred_username` | Claim used as the login ID |
+| `obs.security.sso.saml2.idp-metadata-uri` | | The identity provider's metadata (URL or file) |
+| `obs.security.sso.saml2.entity-id` | `<address>/saml2/service-provider-metadata/sso` | This service's entity ID |
+| `obs.security.sso.saml2.signing-key-file` / `signing-certificate-file` | | PEM files, when the identity provider wants signed requests |
+
+Good to know:
+
+- **Who is signed in:** the user name and role show at the top right, with **Sign out**. Each sign-in, refusal, test, and switch on or off is recorded in **Events**.
+- **Expired sessions:** when a session ends, the page signs in again by itself.
+- **The identity provider must be reachable at start**, once its settings are saved: its OIDC discovery document or SAML metadata is read then. Use **Check settings** first.
+- **SAML needs HTTPS:** the identity provider posts its answer back, so the session cookie is `SameSite=None; Secure`. Turn on HTTPS in **Server and storage**, or put the service behind an HTTPS proxy; plain HTTP works only on `localhost`. OIDC works over HTTP too.
+- **Behind a proxy:** the addresses sent to the identity provider follow the proxy's `X-Forwarded-*` headers.
+- **Building without SAML:** the SAML library (OpenSAML) comes from the Shibboleth Maven repository. If your network cannot reach it, build with `mvn clean install -DskipSaml`. OIDC and everything else still work.
+
 ### Web server: ports and HTTPS
 
 Section 2 of the properties file, or Configuration → **Server and storage**. Ports are read at start (`scripts\restart.cmd`).
@@ -553,7 +609,7 @@ src/main/java/com/on/ebx/observability
   ai/       AI summaries
   mcp/      MCP server
   api/      REST API for the screens
-  security/ viewer and admin roles
+  security/ viewer and admin roles, built-in accounts, single sign-on (OIDC, SAML 2.0)
   full/     Full edition: deeper database checks, archive, on-call, failover, companion tools
 src/main/resources/static   live report and configuration screens
 scripts/, service/          start / stop / restart and service definitions

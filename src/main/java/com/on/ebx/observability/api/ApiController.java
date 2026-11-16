@@ -210,7 +210,16 @@ public class ApiController {
     @GetMapping("/me")
     public Map<String, Object> me(Authentication auth) {
         List<String> roles = auth.getAuthorities().stream().map(GrantedAuthority::getAuthority).toList();
-        return Map.of("user", auth.getName(), "admin", roles.contains("ROLE_ADMIN"), "roles", roles);
+        ObsConfig.Sso sso = config.get().getSecurity().getSso();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("user", auth.getName());
+        out.put("admin", roles.contains("ROLE_ADMIN"));
+        out.put("roles", roles);
+        // with single sign-on on, sign-ins are sessions that can be ended (Sign out)
+        boolean ssoOn = com.on.ebx.observability.security.SsoState.active(sso);
+        out.put("sso", ssoOn ? sso.effectiveType() : null);
+        out.put("signOut", ssoOn);
+        return out;
     }
 
     @GetMapping("/theme")

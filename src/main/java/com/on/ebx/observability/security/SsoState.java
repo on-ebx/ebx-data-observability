@@ -1,0 +1,94 @@
+package com.on.ebx.observability.security;
+
+import com.on.ebx.observability.config.ObsConfig;
+import org.springframework.stereotype.Component;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Instant;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Single sign-on state shared by the sign-in pieces: the identity provider loaded when the service started (the
+ * settings it was loaded with, as a fingerprint), and the latest test sign-in. Single sign-on can be switched on only
+ * after a test sign-in that went through with the identity provider settings now loaded.
+ */
+@Component
+public class SsoState {
+
+    /** One test sign-in: who came back, with what, and what role they would get. */
+    public record Test(Instant at, boolean ok, String user, String email, List<String> groups, List<String> roles, String reason,
+                       Map<String, String> attributes, String error, String fingerprint, String type) { }
+
+    private static volatile String runningType = "none";
+    private static volatile String runningFingerprint = "";
+    private static volatile boolean started;
+    private static volatile Test last;
+
+    /** Called once at start with the settings the identity provider is loaded with. */
+    static void started(ObsConfig.Sso sso) {
+        runningType = sso.effectiveType();
+        runningFingerprint = fingerprint(sso);
+        started = true;
+    }
+
+    public static String runningType() {
+        return runningType;
+    }
+
+    public static String runningFingerprint() {
+        return runningFingerprint;
+    }
+
+    /** True when the provider settings in the file are the ones loaded at start (no restart needed to test them). */
+    public static boolean loaded(ObsConfig.Sso saved) {
+        if (!started) {
+            return true;   // not known yet (start-up)
+        }
+        return saved.configured() && runningType.equals(saved.effectiveType()) && runningFingerprint.equals(fingerprint(saved));
+    }
+
+    /** Single sign-on is switched on in the file and its provider is loaded: sign-ins go through it. */
+    public static boolean active(ObsConfig.Sso saved) {
+        return saved.active() && runningType.equals(saved.effectiveType());
+    }
+
+    /** The provider settings that need a restart when they change (not the roles, not on/off). */
+    public static String fingerprint(ObsConfig.Sso s) {
+        StringBuilder b = new StringBuilder(s.effectiveType());
+        if ("oidc".equals(s.effectiveType())) {
+            ObsConfig.Oidc o = s.getOidc();
+            b.append('|').append(o.getIssuerUri()).append('|').append(o.getClientId()).append('|').append(o.getClientSecret())
+                    .append('|').append(o.getScopes()).append('|').append(o.getUsernameClaim());
+        } else if ("saml2".equals(s.effectiveType())) {
+            ObsConfig.Saml2 sa = s.getSaml2();
+            b.append('|').append(sa.getIdpMetadataUri()).append('|').append(sa.getEntityId()).append('|').append(sa.getSigningKeyFile())
+                    .append('|').append(sa.getSigningCertificateFile());
+        }
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(b.toString().getBytes(StandardCharsets.UTF_8))).substring(0, 16);
+        } catch (Exception e) {
+            return Integer.toHexString(b.toString().hashCode());
+        }
+    }
+
+    public static Test lastTest() {
+        return last;
+    }
+
+    public Test last() {
+        return last;
+    }
+
+    void record(Test t) {
+        last = t;
+    }
+
+    /** The latest test went through with the provider loaded now. */
+    public static boolean tested() {
+        Test t = last;
+        return t != null && t.ok() && runningFingerprint.equals(t.fingerprint());
+    }
+}

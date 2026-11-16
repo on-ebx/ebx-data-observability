@@ -16,18 +16,43 @@ import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
+import org.springframework.security.web.header.writers.ContentSecurityPolicyHeaderWriter;
+import org.springframework.security.web.header.writers.DelegatingRequestMatcherHeaderWriter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
+import com.on.ebx.observability.config.ObsConfig;
+import com.on.ebx.observability.store.ObsStore;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.web.AuthenticationEntryPoint;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
+import org.springframework.security.web.authentication.www.BasicAuthenticationEntryPoint;
+import org.springframework.util.ClassUtils;
+
+import java.time.Instant;
+import java.util.function.Supplier;
 
 
 /**
  * Two roles: VIEWER (report, alerts, events) and ADMIN (configuration,
  * known-issue rules, approvals). The MCP endpoint uses its own per-client
  * bearer tokens; Prometheus scraping and the health probe are open.
+ *
+ * <p>People sign in with the built-in admin and viewer accounts (HTTP basic, or the sign-in page), or with single
+ * sign-on (OIDC or SAML 2.0). The identity provider is loaded at start (obs.security.sso.type) so an administrator can
+ * test a sign-in; single sign-on is then switched on (obs.security.sso.enabled), which applies at once. Only login ids
+ * mapped to the admin or viewer role get in ({@link SsoRoles}). The built-in accounts can stay as a direct way in
+ * (obs.security.sso.direct-access: any, local or off; {@link DirectAccessFilter}).
  */
 @Configuration
 public class SecurityConfig {
 
     private static final Logger LOG = LoggerFactory.getLogger(SecurityConfig.class);
+    /** the single sign-on this run started with (none, oidc or saml2): changes apply at the next start */
+    private static volatile String runningSso = "none";
+
+    public static String runningSso() {
+        return runningSso;
+    }
 
     @Bean
     PasswordEncoder passwordEncoder() {
@@ -40,7 +65,12 @@ public class SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain filterChain(HttpSecurity http, Environment env, LoginThrottle throttle) throws Exception {
+    SecurityFilterChain filterChain(HttpSecurity http, Environment env, LoginThrottle throttle, ConfigService config, ObsStore store,
+                                    SsoState ssoState) throws Exception {
+        ObsConfig.Sso sso = config.get().getSecurity().getSso();
+        runningSso = sso.effectiveType();
+        SsoState.started(sso);
+        Supplier<ObsConfig.Sso> live = () -> config.get().getSecurity().getSso();
         String mcpPath = env.getProperty("obs.ai.mcp.path", "/mcp");
         boolean openPrometheus = Boolean.parseBoolean(env.getProperty("obs.metrics.prometheus.public", "true"));
         http
@@ -52,11 +82,12 @@ public class SecurityConfig {
                     if (openPrometheus) {
                         a.requestMatchers("/actuator/prometheus").permitAll();
                     }
-                    a.requestMatchers(HttpMethod.GET, "/api/v1/theme").permitAll();
-                    a.requestMatchers(HttpMethod.GET, "/favicon.ico", "/favicon.svg", "/images/**", "/app.css", "/setup.html", "/setup.js", "/fields.js", "/i18n/**").permitAll();
+                    a.requestMatchers(HttpMethod.GET, "/api/v1/theme", "/api/v1/signin-info").permitAll();
+                    a.requestMatchers(HttpMethod.GET, "/favicon.ico", "/favicon.svg", "/images/**", "/app.css", "/setup.html", "/setup.js", "/fields.js", "/i18n/**",
+                            "/signed-out.html", "/signin.html", "/signin.js", "/login/local", "/sso-test-done.html", "/sso-test-done.js").permitAll();
                     // first-run setup: the controller itself allows it only while needed, from this machine or for an admin
                     a.requestMatchers("/api/v1/setup/**").permitAll();
-                    a.requestMatchers("/api/v1/admin/**").hasRole("ADMIN");
+                    a.requestMatchers("/api/v1/admin/**", "/sso/test").hasRole("ADMIN");
                     // a user's own screen preferences: viewers may change them too
                     a.requestMatchers("/api/v1/me/**").hasRole("VIEWER");
                     a.requestMatchers(HttpMethod.GET, "/api/**").hasRole("VIEWER");
@@ -64,13 +95,96 @@ public class SecurityConfig {
                     a.requestMatchers("/actuator/**").hasRole("ADMIN");
                     a.anyRequest().hasRole("VIEWER");
                 })
-                .httpBasic(Customizer.withDefaults())
                 .addFilterBefore(throttle.filter(), BasicAuthenticationFilter.class)
+                .addFilterBefore(new DirectAccessFilter(live), BasicAuthenticationFilter.class)
+                // direct sign-in: HTTP basic for scripts and tools, and the form of the sign-in page for people
+                .httpBasic(Customizer.withDefaults())
+                .formLogin(f -> f.loginPage("/signin.html").loginProcessingUrl("/login/direct").failureUrl("/signin.html?error=direct").permitAll())
+                .logout(l -> l.logoutUrl("/logout").logoutSuccessUrl("/signed-out.html").invalidateHttpSession(true).deleteCookies("JSESSIONID"))
                 .headers(h -> h
                         .frameOptions(f -> f.sameOrigin())
-                        .contentSecurityPolicy(c -> c.policyDirectives("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
-                                + "script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"))
+                        // not on the SAML hand-over pages: Spring's POST-binding page submits itself with a small inline script
+                        .addHeaderWriter(new DelegatingRequestMatcherHeaderWriter(req -> !req.getServletPath().startsWith("/saml2/"),
+                                new ContentSecurityPolicyHeaderWriter("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+                                        + "script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'")))
                         .referrerPolicy(r -> r.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.SAME_ORIGIN)));
+        if (sso.configured()) {
+            singleSignOn(http, sso, live, ssoState, store);
+        }
+        http.exceptionHandling(e -> e.authenticationEntryPoint(entryPoint(live)));
         return http.build();
+    }
+
+    /**
+     * Where someone who is not signed in goes, decided at each request so switching single sign-on on or off applies
+     * at once: the page's own calls get 401 (the page then reloads); with single sign-on on, people go to the sign-in
+     * page when direct sign-in is allowed for them (choice of single sign-on or a built-in account), else straight to
+     * the identity provider; with it off, the browser asks for a built-in account (HTTP basic) as before.
+     */
+    private static AuthenticationEntryPoint entryPoint(Supplier<ObsConfig.Sso> live) {
+        BasicAuthenticationEntryPoint basic = new BasicAuthenticationEntryPoint();
+        basic.setRealmName("EBX Observability");
+        basic.afterPropertiesSet();
+        AuthenticationEntryPoint status = new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED);
+        AuthenticationEntryPoint signinPage = new LoginUrlAuthenticationEntryPoint("/signin.html");
+        return (req, res, ex) -> {
+            ObsConfig.Sso sso = live.get();
+            boolean xhr = "XMLHttpRequest".equals(req.getHeader("X-Requested-With"));
+            boolean ssoOn = SsoState.active(sso);
+            if (xhr) {
+                status.commence(req, res, ex);
+            } else if (!ssoOn) {
+                basic.commence(req, res, ex);
+            } else if (req.getServletPath().startsWith("/api/") || req.getServletPath().startsWith("/actuator/")) {
+                // scripts and tools: a built-in account over HTTP basic, when direct sign-in is allowed for them
+                if (DirectAccessFilter.allowed(sso, req)) {
+                    basic.commence(req, res, ex);
+                } else {
+                    status.commence(req, res, ex);
+                }
+            } else if (DirectAccessFilter.allowed(sso, req)) {
+                signinPage.commence(req, res, ex);
+            } else {
+                new LoginUrlAuthenticationEntryPoint(startPath(sso)).commence(req, res, ex);
+            }
+        };
+    }
+
+    /** Where a single sign-on starts: /oauth2/authorization/sso or /saml2/authenticate/sso. */
+    public static String startPath(ObsConfig.Sso sso) {
+        return "oidc".equals(sso.effectiveType()) ? "/oauth2/authorization/" + SsoEnvironment.REGISTRATION : "/saml2/authenticate/" + SsoEnvironment.REGISTRATION;
+    }
+
+    /**
+     * OIDC or SAML 2.0 sign-in with the identity provider loaded at start. While single sign-on is off it is used
+     * only for test sign-ins from Configuration > Sign-in; roles come from the identity provider's groups.
+     */
+    private void singleSignOn(HttpSecurity http, ObsConfig.Sso sso, Supplier<ObsConfig.Sso> live, SsoState ssoState, ObsStore store) throws Exception {
+        String type = sso.effectiveType();
+        SsoRoles roles = new SsoRoles(live, ssoState, e -> {
+            int bar = e.indexOf('|');
+            try {
+                store.event("service", "security", "sign-in", e.substring(0, bar), e.substring(bar + 1), null, Instant.now());
+            } catch (Exception ignored) {
+                // events are best-effort
+            }
+            LOG.info("Sign-in: {}", e.substring(bar + 1));
+        });
+        if ("oidc".equals(type)) {
+            if (!ClassUtils.isPresent("org.springframework.security.oauth2.client.registration.ClientRegistrationRepository", getClass().getClassLoader())) {
+                throw new IllegalStateException("obs.security.sso.type=oidc needs the OIDC libraries (spring-boot-starter-oauth2-client) in this build.");
+            }
+            http.oauth2Login(o -> o.loginPage("/signin.html").successHandler(roles).failureHandler(roles));
+        } else {
+            if (!ClassUtils.isPresent("org.springframework.security.saml2.provider.service.registration.RelyingPartyRegistrationRepository", getClass().getClassLoader())) {
+                throw new IllegalStateException("obs.security.sso.type=saml2 needs the SAML libraries (spring-security-saml2-service-provider, built "
+                        + "without -DskipSaml) in this build.");
+            }
+            http.saml2Login(s -> s.loginPage("/signin.html").successHandler(roles).failureHandler(roles));
+            // this service's SAML metadata, to give to the identity provider: /saml2/service-provider-metadata/sso
+            http.saml2Metadata(Customizer.withDefaults());
+        }
+        LOG.info("Single sign-on: {} ({}) loaded; {}; direct sign-in with the built-in accounts: {}", type.toUpperCase(java.util.Locale.ROOT),
+                SsoEnvironment.label(sso), sso.active() ? "switched on" : "switched off (test sign-ins only)", sso.effectiveDirectAccess());
     }
 }

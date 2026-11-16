@@ -309,7 +309,71 @@ public class ConfigValidator {
         }
         validateSecrets(c, w);
         validateServer(c, w);
+        validateSso(c, w);
         return w;
+    }
+
+    /** Single sign-on: what each kind needs, and that someone can still administer the service. */
+    private void validateSso(ObsConfig c, List<Warning> w) {
+        ObsConfig.Sso s = c.getSecurity().getSso();
+        String p = "obs.security.sso";
+        String t = s.getType() == null ? "" : s.getType().trim().toLowerCase(java.util.Locale.ROOT);
+        if (!t.isEmpty() && "none".equals(s.effectiveType()) && !t.equals("none")) {
+            w.add(new Warning(Level.ERROR, p + ".type", "Unknown single sign-on '" + s.getType() + "': use none, oidc or saml2."));
+            return;
+        }
+        if (!s.configured()) {
+            return;
+        }
+        if ("oidc".equals(s.effectiveType())) {
+            ObsConfig.Oidc o = s.getOidc();
+            if (blank(o.getIssuerUri()) || !o.getIssuerUri().trim().matches("(?i)https?://\\S+")) {
+                w.add(new Warning(Level.ERROR, p + ".oidc.issuer-uri", "OIDC needs the identity provider's issuer URL (https://...), for example "
+                        + "https://login.microsoftonline.com/<tenant id>/v2.0. The service does not start without it."));
+            }
+            if (blank(o.getClientId())) {
+                w.add(new Warning(Level.ERROR, p + ".oidc.client-id", "OIDC needs the client id this service was registered with."));
+            }
+            if (blank(o.getClientSecret())) {
+                w.add(new Warning(Level.WARNING, p + ".oidc.client-secret", "No OIDC client secret: most identity providers require one for a web application."));
+            } else {
+                checkSecret(w, p + ".oidc.client-secret", o.getClientSecret(), false);
+            }
+        } else {
+            ObsConfig.Saml2 sa = s.getSaml2();
+            if (blank(sa.getIdpMetadataUri())) {
+                w.add(new Warning(Level.ERROR, p + ".saml2.idp-metadata-uri", "SAML needs the identity provider's metadata: its URL, or the path of the "
+                        + "downloaded XML file. The service does not start without it."));
+            } else if (!sa.getIdpMetadataUri().trim().matches("(?i)(https?|classpath):.*")) {
+                String path = sa.getIdpMetadataUri().trim().replaceFirst("(?i)^file:", "");
+                if (!java.nio.file.Files.isRegularFile(java.nio.file.Path.of(path))) {
+                    w.add(new Warning(Level.ERROR, p + ".saml2.idp-metadata-uri", "The identity provider metadata file was not found: " + path));
+                }
+            }
+            if (blank(sa.getSigningKeyFile()) != blank(sa.getSigningCertificateFile())) {
+                w.add(new Warning(Level.ERROR, p + ".saml2.signing-key-file", "To sign SAML requests, set both signing-key-file and signing-certificate-file."));
+            }
+            if (!c.getServer().getHttps().isEnabled()) {
+                w.add(new Warning(Level.WARNING, p + ".type", "SAML sign-in needs HTTPS (the identity provider posts its answer back, and the session "
+                        + "cookie is then Secure): turn HTTPS on in Server and storage, or put the service behind an HTTPS proxy. Plain HTTP works on localhost only."));
+            }
+        }
+        boolean direct = !"off".equals(s.effectiveDirectAccess());
+        if (blank(s.getAdminGroups()) && blank(s.getAdminUsers())) {
+            w.add(new Warning(direct || !s.isEnabled() ? Level.WARNING : Level.ERROR, p + ".admin-users",
+                    "No single sign-on login id is mapped to the admin role (admin-users, or admin-groups)"
+                            + (direct ? ": only the built-in admin account can change settings." : ", and direct sign-in is off: nobody could change settings.")));
+        }
+        if (blank(s.getViewerUsers()) && blank(s.getViewerGroups()) && blank(s.getAdminUsers()) && blank(s.getAdminGroups())) {
+            w.add(new Warning(Level.WARNING, p + ".viewer-users", "No login id is mapped to the admin or viewer role: everyone who signs in "
+                    + "with single sign-on is told they are not authorized. List login ids in admin-users or viewer-users (* = everyone may view)."));
+        }
+        if (!com.on.ebx.observability.security.SsoState.loaded(s)) {
+            w.add(new Warning(Level.INFO, p + ".type", "The identity provider settings changed: restart the service to load them, then test a sign-in "
+                    + "(Configuration > Sign-in) before switching single sign-on on."));
+        } else if (s.isEnabled() && !com.on.ebx.observability.security.SsoState.tested()) {
+            w.add(new Warning(Level.INFO, p + ".enabled", "Single sign-on is on without a test sign-in since this start."));
+        }
     }
 
     private void validateFailover(ObsConfig c, List<Warning> w) {
@@ -496,6 +560,7 @@ public class ConfigValidator {
         m.put("obs.server.https.key-store-password", c.getServer().getHttps().getKeyStorePassword());
         m.put("obs.security.admin.password", c.getSecurity().getAdmin().getPassword());
         m.put("obs.security.viewer.password", c.getSecurity().getViewer().getPassword());
+        m.put("obs.security.sso.oidc.client-secret", c.getSecurity().getSso().getOidc().getClientSecret());
         ObsConfig.Full f = c.getFull();
         m.put("obs.full.archive.password", f.getArchive().getPassword());
         m.put("obs.full.oncall.pagerduty-routing-key", f.getOncall().getPagerdutyRoutingKey());

@@ -1346,11 +1346,12 @@
         ['bell', 'On-call (critical alerts)', fs.oncall], ['plug', 'Companion tools', fs.integrations]].map(function (r) { return fact(r[0], r[1], r[2]); }).join('') + '</div><div class="hint">Settings under obs.full.* in the properties file.</div>';
       // failover: policy, then one standby card per environment
       var fo = c.failover || {};
-      $('foOn').checked = !!fo.enabled; $('foAfter').value = fo.afterFailures || 5; $('foCool').value = fo.cooldown || '';
+      $('foAfter').value = fo.afterFailures || 5; $('foCool').value = fo.cooldown || '';
       $('foWait').value = fo.activationTimeout || '';
       $('foLegacy').classList.toggle('hidden', !fo.legacy);
       renderStandbys(c.instances);
-      $('foState').textContent = fo.enabled ? '' : 'Failover is off: nothing is started or activated.';
+      $('foState').textContent = fo.automatic ? fo.automatic + (fo.automatic === 1 ? ' environment fails' : ' environments fail') + ' over automatically.'
+        : 'No environment fails over automatically: standbys are activated with Activate now.';
       // AI
       var ai = c.ai;
       $('aiProv').value = ai.provider || 'none'; $('aiModel').value = ai.model || ''; $('aiEndpoint').value = ai.endpoint || '';
@@ -1670,11 +1671,17 @@
   };
   // failover: one optional hot standby per environment, each in its own collapsible section
   var SB_MODES = [['none', 'None'], ['activate', 'Remote activation']];
+  var SB_TRIGGERS = [['manual', 'Manual'], ['automatic', 'Automatic']];
   var sbOpen = {};   // environment id -> section open (kept across refreshes)
   function sbSummary(sb) {
     if (sb.mode !== 'activate') return '<span class="sbmode off">No standby</span>';
-    return '<span class="sbmode on">' + ic('swap', 'sm') + 'Remote activation</span><span class="sbaddr" translate="no">' + esc(sb.url || 'no address') + '</span>';
+    return '<span class="sbmode on">' + ic('swap', 'sm') + 'Remote activation</span>' + chip(sb.trigger === 'automatic' ? 'Automatic' : 'Manual', sb.trigger === 'automatic' ? 'OK' : 'off') +
+      '<span class="sbaddr" translate="no">' + esc(sb.url || 'no address') + '</span>';
   }
+  var TRIG_HINT = {
+    manual: 'The standby takes over only when an administrator clicks Activate now.',
+    automatic: 'The standby takes over when the main EBX stays down for the failed checks, its repository database answers, and no live EBX holds the repository (the holder\'s heartbeat in the repository has stopped, or nobody holds it).'
+  };
   function renderStandbys(insts) {
     var admin = state.me.admin, ro = admin ? '' : ' disabled';
     var withStandby = insts.filter(function (i) { return i.standby && i.standby.mode === 'activate'; }).length;
@@ -1699,8 +1706,12 @@
               '<div class="field"><label>Activation key</label><input data-f="sbKey" type="password" autocomplete="new-password" placeholder="' +
                 esc(sb.activationKey && sb.activationKey !== '(not set)' ? 'keep ' + sb.activationKey : 'ebx.repository.ownership.activationkey') + '"' + ro + '></div>' +
             '</div>' +
-            '<div class="field"><label class="plain"><input type="checkbox" data-f="sbDb"' + (sb.requireDatabaseUp === false ? '' : ' checked') + ro + '> Only if the database answers</label>' +
-              (sb.requireDatabaseUp !== false && i.databaseMonitored === false ? '<div class="pathbad">' + ic('warn', 'sm') + 'This environment\'s database is not monitored: monitor it, or untick this.</div>' : '') + '</div>' +
+            '<div class="field"><label>Failover</label><div class="segmented small" role="radiogroup">' + SB_TRIGGERS.map(function (m) {
+              return '<label title="' + m[1] + '"><input type="radio" data-trig name="sbt-' + esc(i.id) + '" value="' + m[0] + '"' + ((sb.trigger || 'manual') === m[0] ? ' checked' : '') + ro + '><span>' + m[1] + '</span></label>';
+            }).join('') + '</div>' +
+              '<div class="hint sbtrighint">' + esc(TRIG_HINT[sb.trigger === 'automatic' ? 'automatic' : 'manual']) + '</div>' +
+              '<div class="pathbad sbtrigdb' + (sb.trigger === 'automatic' && i.databaseMonitored === false ? '' : ' hidden') + '">' + ic('warn', 'sm') +
+                'This environment\'s repository database is not monitored, so automatic failover never starts: monitor it, or choose Manual.</div></div>' +
             (sb.curl ? '<details class="sbcurl"><summary>curl</summary><div class="curlbox"><pre translate="no">' + esc(sb.curl) + '</pre>' +
               '<button class="secondary small" type="button" data-copycurl>' + ic('copy', 'sm') + 'Copy</button></div>' +
               '<div class="hint">Set EBX_ACTIVATION_KEY first. Line 1 reads the state (S waiting and ready, O owns the repository: up); line 2 activates.</div></details>' : '') +
@@ -1714,14 +1725,26 @@
     if (window.OBSF) OBSF.enhance($('foCards'));
     document.querySelectorAll('#foCards .sbitem').forEach(function (card) {
       card.addEventListener('toggle', function () { sbOpen[card.dataset.id] = card.open; });
-      card.querySelectorAll('input[type=radio]').forEach(function (r) {
+      card.querySelectorAll('input[type=radio]:not([data-trig])').forEach(function (r) {
         r.onchange = function () {
           card.dataset.mode = r.value;
-          card.querySelector('.sbsum').innerHTML = sbSummary({ mode: r.value, url: (card.querySelector('[data-f="sbUrl"]') || {}).value });
+          var t = card.querySelector('input[data-trig]:checked');
+          card.querySelector('.sbsum').innerHTML = sbSummary({ mode: r.value, url: (card.querySelector('[data-f="sbUrl"]') || {}).value, trigger: t ? t.value : 'manual' });
         };
       });
       var url = card.querySelector('[data-f="sbUrl"]');
-      if (url) url.addEventListener('input', function () { if (card.dataset.mode === 'activate') card.querySelector('.sbsum').innerHTML = sbSummary({ mode: 'activate', url: url.value }); });
+      var trig = function () { var r = card.querySelector('input[data-trig]:checked'); return r ? r.value : 'manual'; };
+      var sum = function () { if (card.dataset.mode === 'activate') card.querySelector('.sbsum').innerHTML = sbSummary({ mode: 'activate', url: url ? url.value : '', trigger: trig() }); };
+      if (url) url.addEventListener('input', sum);
+      card.querySelectorAll('input[data-trig]').forEach(function (r) {
+        r.onchange = function () {
+          card.querySelector('.sbtrighint').textContent = TRIG_HINT[trig()];
+          var db = card.querySelector('.sbtrigdb');
+          var inst = insts.filter(function (x) { return x.id === card.dataset.id; })[0] || {};
+          db.classList.toggle('hidden', !(trig() === 'automatic' && inst.databaseMonitored === false));
+          sum();
+        };
+      });
       var copy = card.querySelector('[data-copycurl]');
       if (copy) copy.onclick = function () {
         var t = card.querySelector('.sbcurl pre').textContent;
@@ -1748,6 +1771,7 @@
       out.innerHTML = sbLine(!!r.answered && r.state !== 'N' && r.state !== 'D', 'Standby', (r.standby || '-') + (r.heartBeats != null ? ' · ' + r.heartBeats + ' heartbeats' : '')) +
         (r.details ? '<div class="sbdetails"><b>Details</b> <span translate="no">' + esc(r.details) + '</span></div>' : '') +
         sbLine(!!r.keyOk, 'Activation key', r.key || '-') +
+        (r.ownership ? sbLine(!!r.ownershipOk, 'Repository', r.ownership) : '') +
         (r.ready ? '<div class="hint">Ready: the standby waits (S) and the key is set.</div>' : '');
     }).catch(function (e) { out.innerHTML = sbLine(false, 'Test', e.message); });
   }
@@ -1755,11 +1779,11 @@
     var standbys = [];
     document.querySelectorAll('#foCards .sbitem').forEach(function (card) {
       var g = function (f) { var el = card.querySelector('[data-f="' + f + '"]'); return el ? el.value.trim() : ''; };
-      var db = card.querySelector('[data-f="sbDb"]');
+      var t = card.querySelector('input[data-trig]:checked');
       standbys.push({ id: card.dataset.id, mode: card.dataset.mode || 'none', url: g('sbUrl'), activationKey: g('sbKey') || null,   // empty key box: keep the saved key
-        requireDatabaseUp: db ? db.checked : true });
+        trigger: t ? t.value : 'manual' });
     });
-    api('PUT', 'api/v1/config/failover', { enabled: $('foOn').checked, afterFailures: val('foAfter'), cooldown: val('foCool'),
+    api('PUT', 'api/v1/config/failover', { afterFailures: val('foAfter'), cooldown: val('foCool'),
       activationTimeout: val('foWait'), standbys: standbys })
       .then(function (r) { toast('Failover settings saved'); renderWarnings(r.warnings || []); loadConfig(); }).catch(function (e) { toast(e.message, true); });
   };

@@ -22,9 +22,15 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Both editions: failover of each environment to its own hot standby (EBX "failover with hot standby").
  *
- * <p>The standby EBX already runs with ebx.repository.ownership.mode=failoverstandby and waits (state S). When an
- * environment that has one stays down for a number of checks (default 5) and its repository database still
- * answers, the standby is sent the activation request, the same as
+ * <p>The standby EBX already runs with ebx.repository.ownership.mode=failoverstandby and waits (state S). Each
+ * environment chooses how it is activated (obs.instances[n].standby.trigger):
+ * <ul>
+ *   <li><b>manual</b> (default): only when an administrator clicks Activate now.</li>
+ *   <li><b>automatic</b>: when the main EBX stays down for a number of checks (default 5), its repository database
+ *       answers, and no live EBX holds the repository any more (see {@link RepositoryOwnership}: an EBX that still
+ *       holds it with a moving heartbeat is running, only unreachable from here, and is not failed over).</li>
+ * </ul>
+ * The standby is sent the activation request, the same as
  * {@code curl "http://standby/ebx/?activationKeyFromStandbyMode=KEY"}, then read with
  * {@code ?repositoryInformationRequest} until it owns the repository (state O).
  *
@@ -46,18 +52,33 @@ public class FailoverService {
         Phase phase = Phase.IDLE;
         long phaseSince;
         volatile String state = "idle";
+        // the repository holder's heartbeat, followed while the main is down (automatic failover)
+        String holder;
+        long holderBeats = -1;
+        long holderStillSince;
+        String holderText = "";
     }
+
+    /** A holder whose heartbeat count has not moved for this long (or 3 heartbeat intervals, if longer) has stopped. Tests shorten it. */
+    public static volatile long heartbeatStoppedMs = 15_000;
 
     private final ObsStore store;
     private final NotificationService notifier;
     private final StandbyClient standby;
+    /** null: ownership cannot be read, so automatic failover never starts */
+    private final RepositoryOwnership ownership;
     private final Map<String, Tracker> trackers = new ConcurrentHashMap<>();
 
     @Autowired
-    public FailoverService(ObsStore store, NotificationService notifier, StandbyClient standby) {
+    public FailoverService(ObsStore store, NotificationService notifier, StandbyClient standby, RepositoryOwnership ownership) {
         this.store = store;
         this.notifier = notifier;
         this.standby = standby;
+        this.ownership = ownership;
+    }
+
+    public FailoverService(ObsStore store, NotificationService notifier, StandbyClient standby) {
+        this(store, notifier, standby, null);
     }
 
     /** One line per environment that has a standby (or "off"). */
@@ -112,10 +133,6 @@ public class FailoverService {
             progress(cfg, plan, t);
             return;
         }
-        if (!f.isEnabled()) {
-            t.state = "automatic failover is off";
-            return;
-        }
         String main = plan.mainId();
         Snapshot s = latest.get(main);
         if (s == null || s.getCollectedAt() == null) {
@@ -125,11 +142,28 @@ public class FailoverService {
         String h = s.getHealth().status();
         boolean down = "DOWN".equals(h) || "UNREACHABLE".equals(h);
         t.consecutiveFailures = down ? t.consecutiveFailures + 1 : 0;
-        if (!down) {
-            t.state = "main is up; standby ready";
+        if (!plan.automatic()) {
+            t.state = down ? "manual: the main EBX is down; use Activate now to fail over" : "manual (Activate now); main is up";
             return;
         }
-        t.state = "main down for " + t.consecutiveFailures + " of " + f.getAfterFailures() + " checks";
+        if (!down) {
+            t.holder = null;
+            t.holderBeats = -1;
+            t.state = "automatic; main is up, standby ready";
+            return;
+        }
+        // automatic: the repository database must answer, and no live EBX may hold the repository
+        if (!"UP".equals(s.getDatabase().status())) {
+            t.state = "automatic, not acting: the repository database is " + s.getDatabase().status()
+                    + ("OFF".equals(s.getDatabase().status()) ? " (not monitored)" : "");
+            return;
+        }
+        String held = liveHolder(cfg, plan, t);
+        if (held != null) {
+            t.state = "automatic, not acting: " + held;
+            return;
+        }
+        t.state = "automatic: main down for " + t.consecutiveFailures + " of " + f.getAfterFailures() + " checks; " + t.holderText;
         if (t.consecutiveFailures < Math.max(1, f.getAfterFailures())) {
             return;
         }
@@ -138,16 +172,54 @@ public class FailoverService {
             t.state = "the standby already owns the repository";
             return;
         }
-        if (plan.requireDatabaseUp() && !"UP".equals(s.getDatabase().status())) {
-            t.state = "not acting: the repository database is " + s.getDatabase().status();
-            return;
-        }
         if (System.currentTimeMillis() - t.lastAttempt < f.getCooldown().toMillis()) {
             t.state = "failover already attempted; waiting for the cooldown";
             return;
         }
         t.lastAttempt = System.currentTimeMillis();
-        sendActivation(cfg, plan, t, s.getLabel() + " has been down for " + t.consecutiveFailures + " checks (" + s.getHealth().error() + ")");
+        sendActivation(cfg, plan, t, s.getLabel() + " has been down for " + t.consecutiveFailures + " checks (" + s.getHealth().error() + "); "
+                + "its repository database answers and " + t.holderText);
+    }
+
+    /**
+     * Reads who holds the repository. Returns why failover must wait (a live EBX holds it, or it cannot be told),
+     * or null when the repository is free or its holder's heartbeat has stopped (then t.holderText says which).
+     */
+    private String liveHolder(ObsConfig cfg, FailoverPlan plan, Tracker t) {
+        ObsConfig.Instance in = cfg.findInstance(plan.mainId());
+        if (ownership == null || in == null) {
+            return "the repository holder cannot be read";
+        }
+        RepositoryOwnership.Reading r = ownership.read(in);
+        if (!r.ok()) {
+            t.holder = null;
+            t.holderBeats = -1;
+            return "who holds the repository cannot be read (" + r.error() + ")";
+        }
+        if (r.holders().isEmpty()) {
+            t.holder = null;
+            t.holderBeats = -1;
+            t.holderText = "no EBX holds the repository";
+            return null;
+        }
+        long now = System.currentTimeMillis();
+        RepositoryOwnership.Holder hold = r.holders().get(0);
+        String key = hold.id() + "|" + hold.who();
+        if (!key.equals(t.holder) || hold.heartBeats() != t.holderBeats) {
+            boolean first = !key.equals(t.holder);
+            t.holder = key;
+            t.holderBeats = hold.heartBeats();
+            t.holderStillSince = now;
+            return first ? hold.who() + " holds the repository; reading its heartbeat"
+                    : hold.who() + " still holds the repository and its heartbeat is live (" + hold.heartBeats() + "): it runs, only unreachable from here";
+        }
+        long still = now - t.holderStillSince;
+        long limit = Math.max(heartbeatStoppedMs, 3 * Math.max(0, hold.intervalMs()));
+        if (still < limit) {
+            return hold.who() + " holds the repository; its heartbeat has not moved for " + still / 1000 + " s (stopped after " + limit / 1000 + " s)";
+        }
+        t.holderText = "the repository holder " + hold.who() + " has had no heartbeat for " + still / 1000 + " s";
+        return null;
     }
 
     /**
@@ -223,6 +295,14 @@ public class FailoverService {
         out.put("key", keyText);
         out.put("keyOk", keyOk);
         out.put("ready", info.waiting() && keyOk);
+        out.put("trigger", plan.automatic() ? "automatic" : "manual");
+        ObsConfig.Instance in = cfg.findInstance(mainId);
+        if (ownership != null && in != null) {
+            RepositoryOwnership.Reading r = ownership.read(in);
+            out.put("ownershipOk", r.ok());
+            out.put("ownership", !r.ok() ? r.error() : r.holders().isEmpty() ? "free: no EBX holds it (" + r.table() + ")"
+                    : "held by " + r.holders().get(0).who() + ", " + r.holders().get(0).heartBeats() + " heartbeats (" + r.table() + ")");
+        }
         return out;
     }
 

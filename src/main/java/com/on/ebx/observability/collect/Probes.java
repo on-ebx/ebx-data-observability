@@ -163,6 +163,28 @@ public class Probes {
         return null;
     }
 
+    /**
+     * Table prefix of an environment's EBX repository (ebx.persistence.table.prefix): from its ebx.properties when
+     * that is set, else obs.instances[n].database.table-prefix, else EBX's default EBX_. An empty prefix is valid.
+     */
+    public String repositoryTablePrefix(ObsConfig.Instance in) {
+        if (in.getEbxProperties() != null && !in.getEbxProperties().isBlank()) {
+            try {
+                String p = EbxPropertiesReader.read(in.getEbxProperties()).tablePrefix();
+                if (p != null) {
+                    return p;
+                }
+            } catch (Exception e) {
+                // falls back to the setting or the default
+            }
+        }
+        ObsConfig.Database db = in.getDatabase();
+        if (db != null && db.getTablePrefix() != null) {
+            return db.getTablePrefix().trim();
+        }
+        return "EBX_";
+    }
+
     public Snapshot.Database database(ObsConfig.Instance in) {
         DbTarget t = dbTarget(in);
         if (t == null) {

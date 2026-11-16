@@ -6,13 +6,14 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The hot standby of one environment: its address and the main EBX's activation key.
+ * The hot standby of one environment: its address, the main EBX's activation key, and whether it is activated
+ * automatically (obs.instances[n].standby.trigger=automatic) or only with Activate now (manual, the default).
  *
  * <p>Each environment's own standby (obs.instances[n].standby.*) comes first. The older single-environment
  * settings (obs.failover.instance with standby or standby-url, and activation-key) still work for the
  * environment they name until the Failover tab is saved once, which moves them to that environment.
  */
-public record FailoverPlan(String mainId, String address, String activationKey, boolean requireDatabaseUp, boolean legacy) {
+public record FailoverPlan(String mainId, String address, String activationKey, boolean automatic, boolean legacy) {
 
     public static List<FailoverPlan> all(ObsConfig cfg) {
         List<FailoverPlan> out = new ArrayList<>();
@@ -33,13 +34,14 @@ public record FailoverPlan(String mainId, String address, String activationKey, 
         }
         ObsConfig.Standby s = in.getStandby();
         if (s != null && s.configured()) {
-            return new FailoverPlan(in.getId(), toAddress(s.getUrl()), s.getActivationKey(), s.isRequireDatabaseUp(), false);
+            return new FailoverPlan(in.getId(), toAddress(s.getUrl()), s.getActivationKey(), s.automatic(), false);
         }
         ObsConfig.Failover f = cfg.getFailover();
         if (f.getInstance() != null && f.getInstance().equalsIgnoreCase(in.getId())) {
             String legacy = f.getStandbyUrl() != null && !f.getStandbyUrl().isBlank() ? f.getStandbyUrl()
                     : f.getStandby() != null && cfg.findInstance(f.getStandby()) != null ? cfg.findInstance(f.getStandby()).getBaseUrl() : null;
-            return new FailoverPlan(in.getId(), toAddress(legacy), f.getActivationKey(), f.isRequireDatabaseUp(), true);
+            // the older settings were automatic whenever obs.failover.enabled was on
+            return new FailoverPlan(in.getId(), toAddress(legacy), f.getActivationKey(), f.isEnabled(), true);
         }
         return null;
     }

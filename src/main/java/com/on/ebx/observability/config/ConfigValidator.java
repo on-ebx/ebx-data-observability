@@ -330,9 +330,13 @@ public class ConfigValidator {
                 continue;
             }
             checkStandby(w, p, in.getId(), sb.getUrl(), sb.getActivationKey());
-            if (fo.isEnabled() && sb.isRequireDatabaseUp() && !ObsConfig.databaseMonitored(in)) {
-                w.add(new Warning(Level.ERROR, p + ".require-database-up",
-                        "Failover of " + in.getId() + " waits for its database, which is not monitored: monitor it, or untick 'Only if the database answers'."));
+            String trig = sb.getTrigger() == null ? "" : sb.getTrigger().trim().toLowerCase(java.util.Locale.ROOT);
+            if (!trig.isEmpty() && !trig.equals("auto") && !ObsConfig.Standby.TRIGGERS.contains(trig)) {
+                w.add(new Warning(Level.ERROR, p + ".trigger", "Unknown failover trigger '" + sb.getTrigger() + "' for " + in.getId() + ": use manual or automatic."));
+            }
+            if (sb.automatic() && !ObsConfig.databaseMonitored(in)) {
+                w.add(new Warning(Level.ERROR, p + ".trigger", "Automatic failover of " + in.getId() + " never starts: it needs the repository database "
+                        + "(to see that it answers and that no EBX still holds the repository), which is not monitored. Monitor it, or choose Manual."));
             }
         }
         if (!fo.isEnabled()) {
@@ -344,9 +348,9 @@ public class ConfigValidator {
             if (main == null) {
                 w.add(new Warning(Level.ERROR, "obs.failover.instance", "Failover watches an unknown environment '" + fo.getInstance() + "'."));
             } else if (!main.getStandby().configured()) {
-                if (fo.isRequireDatabaseUp() && !ObsConfig.databaseMonitored(main)) {
-                    w.add(new Warning(Level.ERROR, "obs.failover.require-database-up",
-                            "Failover needs the database of '" + main.getId() + "' to be monitored, or set require-database-up=false."));
+                if (!ObsConfig.databaseMonitored(main)) {
+                    w.add(new Warning(Level.ERROR, "obs.failover.instance",
+                            "Automatic failover needs the database of '" + main.getId() + "' to be monitored."));
                 }
                 String url = !blank(fo.getStandbyUrl()) ? fo.getStandbyUrl()
                         : fo.getStandby() != null && c.findInstance(fo.getStandby()) != null ? c.findInstance(fo.getStandby()).getBaseUrl() : null;
@@ -355,7 +359,7 @@ public class ConfigValidator {
             return;
         }
         if (c.getInstances().stream().noneMatch(i -> i.getStandby().configured())) {
-            w.add(new Warning(Level.WARNING, "obs.failover.enabled", "Failover is on, but no environment has a standby yet (Configuration > Failover)."));
+            w.add(new Warning(Level.WARNING, "obs.failover.enabled", "obs.failover.enabled is no longer used: each environment's standby chooses Manual or Automatic (Configuration > Failover)."));
         }
     }
 

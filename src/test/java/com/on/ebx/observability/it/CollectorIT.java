@@ -11,6 +11,7 @@ import com.on.ebx.observability.ebx.EbxClient;
 import com.on.ebx.observability.full.ArchiveService;
 import com.on.ebx.observability.full.DeepDatabaseProbe;
 import com.on.ebx.observability.failover.FailoverService;
+import com.on.ebx.observability.failover.RepositoryOwnership;
 import com.on.ebx.observability.failover.StandbyClient;
 import com.on.ebx.observability.full.FullEdition;
 import com.on.ebx.observability.harness.FakeEbx;
@@ -73,7 +74,8 @@ class CollectorIT {
                 env.store);
         registry = new SimpleMeterRegistry();
         collector = new CollectorService(env.config, probes, new LogTailer(), env.store, env.ignore, env.alerts,
-                new ObsMetrics(registry), jmx, full, new FailoverService(env.store, env.notifier, new StandbyClient(client, env.secrets)));
+                new ObsMetrics(registry), jmx, full, new FailoverService(env.store, env.notifier, new StandbyClient(client, env.secrets),
+                        new RepositoryOwnership(probes)));
     }
 
     private Snapshot prod() {
@@ -313,13 +315,16 @@ class CollectorIT {
             standby.route("/ebx/?repositoryInformationRequest=heart_beat_count", 200, "0");
             standby.route("/ebx/?repositoryInformationRequest=info", 200, "standby on host-b, waiting for activation");
             standby.route("/ebx/?activationKeyFromStandbyMode=", 200, "");
+            String db = repository("hot", null);   // nobody holds the repository: the main EBX is gone
             start(String.join("\n",
                     "obs.instances[0].standby.mode=activate",
                     "obs.instances[0].standby.url=" + standby.baseUrl() + "/ebx",
                     "obs.instances[0].standby.activation-key=Standby2026Key",
-                    "obs.failover.enabled=true",
-                    "obs.failover.after-failures=2",
-                    "obs.instances[0].standby.require-database-up=false", ""));   // the fake EBX has no database to wait for
+                    "obs.instances[0].standby.trigger=automatic",
+                    "obs.instances[0].database.enabled=true",
+                    "obs.instances[0].database.url=" + db,
+                    "obs.instances[0].database.user=sa",
+                    "obs.failover.after-failures=2", ""));
             ebx.route("/ebx-dataservices/rest/health/v1/check", 503, "");
             collector.runCycle();
             assertThat(standby.requests()).noneMatch(q -> q.contains("activationKeyFromStandbyMode"));
@@ -336,6 +341,100 @@ class CollectorIT {
             assertThat(env.store.searchEvents("Failover done", "prod", null, 1, 10, true)).hasSize(1);
             assertThat(standby.requests()).contains("GET /ebx/?repositoryInformationRequest=state");
             assertThat(standby.requests().stream().filter(q -> q.contains("activationKeyFromStandbyMode")).count()).isEqualTo(1);
+        }
+    }
+
+    /** An H2 repository with EBX's RRO table; holderBeats null = nobody holds the repository. */
+    private static String repository(String name, Long holderBeats) throws Exception {
+        String url = "jdbc:h2:mem:" + name + ";DB_CLOSE_DELAY=-1";
+        try (Connection c = DriverManager.getConnection(url, "sa", "")) {
+            c.createStatement().execute("CREATE TABLE IF NOT EXISTS EBX_RRO (id INT PRIMARY KEY, host_name VARCHAR(100), host_address VARCHAR(100), "
+                    + "state CHAR(1), heart_beat_count BIGINT, heart_beat_interval BIGINT, heart_beat_time TIMESTAMP)");
+            c.createStatement().execute("DELETE FROM EBX_RRO");
+            c.createStatement().execute("INSERT INTO EBX_RRO VALUES (1, 'host-b', '10.0.0.2', 'S', 5, 1000, CURRENT_TIMESTAMP)");
+            if (holderBeats != null) {
+                c.createStatement().execute("INSERT INTO EBX_RRO VALUES (2, 'host-a', '10.0.0.1', 'O', " + holderBeats + ", 100, CURRENT_TIMESTAMP)");
+            }
+        }
+        return url;
+    }
+
+    private static void beat(String url) throws Exception {
+        try (Connection c = DriverManager.getConnection(url, "sa", "")) {
+            c.createStatement().execute("UPDATE EBX_RRO SET heart_beat_count = heart_beat_count + 1 WHERE state = 'O'");
+        }
+    }
+
+    private FakeEbx waitingStandby() throws Exception {
+        FakeEbx standby = new FakeEbx();
+        standby.requireLogin(false);
+        standby.route("/ebx/?repositoryInformationRequest=state", 200, "S");
+        standby.route("/ebx/?repositoryInformationRequest=heart_beat_count", 200, "0");
+        standby.route("/ebx/?repositoryInformationRequest=info", 200, "standby on host-b");
+        standby.route("/ebx/?activationKeyFromStandbyMode=", 200, "");
+        return standby;
+    }
+
+    private String standbySettings(FakeEbx standby, String db, String trigger) {
+        return String.join("\n",
+                "obs.instances[0].standby.mode=activate",
+                "obs.instances[0].standby.url=" + standby.baseUrl(),
+                "obs.instances[0].standby.activation-key=Standby2026Key",
+                trigger == null ? "" : "obs.instances[0].standby.trigger=" + trigger,
+                "obs.instances[0].database.enabled=true",
+                "obs.instances[0].database.url=" + db,
+                "obs.instances[0].database.user=sa",
+                "obs.failover.after-failures=2", "");
+    }
+
+    @Test
+    void failoverIsManualByDefault() throws Exception {
+        try (FakeEbx standby = waitingStandby()) {
+            start(standbySettings(standby, repository("manual", null), null));
+            ebx.route("/ebx-dataservices/rest/health/v1/check", 503, "");
+            for (int i = 0; i < 4; i++) {
+                collector.runCycle();
+            }
+            assertThat(standby.requests()).noneMatch(q -> q.contains("activationKeyFromStandbyMode"));
+        }
+    }
+
+    @Test
+    void automaticFailoverWaitsWhileTheMainStillHoldsTheRepository() throws Exception {
+        long before = FailoverService.heartbeatStoppedMs;
+        FailoverService.heartbeatStoppedMs = 1500;
+        try (FakeEbx standby = waitingStandby()) {
+            String db = repository("held", 100L);
+            start(standbySettings(standby, db, "automatic"));
+            ebx.route("/ebx-dataservices/rest/health/v1/check", 503, "");   // unreachable from here, yet alive
+            for (int i = 0; i < 4; i++) {
+                collector.runCycle();
+                beat(db);   // its heartbeat moves: it runs
+                Thread.sleep(600);
+            }
+            assertThat(standby.requests()).noneMatch(q -> q.contains("activationKeyFromStandbyMode"));
+
+            // its heartbeat stops: after the limit, the standby is activated
+            collector.runCycle();
+            Thread.sleep(1700);
+            collector.runCycle();
+            assertThat(standby.requests()).contains("GET /ebx/?activationKeyFromStandbyMode=Standby2026Key");
+            assertThat(env.store.searchEvents("no heartbeat", "prod", null, 1, 10, true)).hasSize(1);
+        } finally {
+            FailoverService.heartbeatStoppedMs = before;
+        }
+    }
+
+    @Test
+    void automaticFailoverNeedsTheRepositoryDatabase() throws Exception {
+        try (FakeEbx standby = waitingStandby()) {
+            start(standbySettings(standby, "jdbc:h2:tcp://127.0.0.1:1/nothing-here", "automatic"));
+            ebx.route("/ebx-dataservices/rest/health/v1/check", 503, "");
+            for (int i = 0; i < 4; i++) {
+                collector.runCycle();
+            }
+            assertThat(prod().getDatabase().status()).isEqualTo("DOWN");
+            assertThat(standby.requests()).noneMatch(q -> q.contains("activationKeyFromStandbyMode"));
         }
     }
 }

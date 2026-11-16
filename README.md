@@ -218,18 +218,29 @@ This stops the database ping and the heartbeat alerts for that environment. In F
 
 ### Failover to a hot standby EBX
 
-**Configuration → Failover.** The rules for all environments: failover on or off, failed checks in a row (5), cooldown (30m), and how long to wait for the take-over (5m). Below, one collapsible section per environment (with **Expand all** / **Collapse all**), each with its own standby settings, optional:
+**Configuration → Failover.** The rules for automatic failover: failed checks in a row (5), cooldown (30m), and how long to wait for the take-over (5m). Below, one collapsible section per environment (with **Expand all** / **Collapse all**), each with its own standby settings, optional:
 
 | Setting | Meaning |
 |---|---|
 | `obs.instances[n].standby.mode` | `activate` for remote activation; `none` (default) for no standby |
 | `obs.instances[n].standby.url` | Address of the standby EBX, which already runs with `ebx.repository.ownership.mode=failoverstandby`. A full activation URL can be pasted: only the address is kept |
 | `obs.instances[n].standby.activation-key` | `ebx.repository.ownership.activationkey` of the main EBX: letters and digits, more than 8. Stored like a password (`ENC(...)`, `env:`, `file:` or `vault:`), never logged or shown |
-| `obs.instances[n].standby.require-database-up` | **Only if the database answers**: activate only when this environment's repository database answers (default `true`) |
+| `obs.instances[n].standby.trigger` | **Failover**: `manual` (default), the standby is activated only with **Activate now**; `automatic`, see below |
+| `obs.instances[n].database.table-prefix` | Table prefix of the EBX repository when the database is given by URL (default `EBX_`; read from `ebx.properties` when that is set) |
 
 The standby's state is read with EBX's repository status request, `GET <url>/ebx/?repositoryInformationRequest=state`: `S` = started in standby mode and waiting (ready to be activated), `O` = owns the repository (up), `N` = another EBX still holds the repository, `D` = stopped. `=heart_beat_count` gives its heartbeats, and `=info` its own registration details: they are shown by **Test** and added to the failover alerts and events as they are (EBX may change their format, so they are never interpreted).
 
-When an environment with a standby stays down:
+**Automatic** failover starts only when all of these hold:
+
+- the main EBX fails the set number of checks in a row;
+- its repository database answers (so it must be monitored);
+- no live EBX holds the repository. The service reads EBX's own ownership table, `<prefix>RRO`, with the monitoring database account. It looks for the row in state `O` (holding the repository) and follows its `heart_beat_count`, which a running EBX raises every heartbeat. The repository counts as free when nobody holds it, or when the holder's count has not moved for 15 seconds (or 3 heartbeat intervals, if longer). A main EBX that still holds it with a moving heartbeat is running, only unreachable from here (a network problem), and is not failed over.
+
+Each environment's section shows where it stands, for example "automatic, not acting: host-a still holds the repository and its heartbeat is live". **Test** also shows who holds the repository.
+
+`obs.failover.enabled` and `standby.require-database-up` are no longer used: the choice is per environment, and automatic failover always needs the database.
+
+When automatic failover starts, or an administrator clicks **Activate now**:
 
 1. Its standby is sent `GET <url>/ebx/?activationKeyFromStandbyMode=<key>`. EBX makes the hand-over safe: the activated standby asks the main EBX (if it still runs) to shut down cleanly, and only then uses the repository.
 2. The service reads the standby's state until it is `O`, then checks that its EBX health check answers.

@@ -353,10 +353,7 @@
       <div data-cfgpane="failover" class="hidden">
         <div class="panel">
           <h2><svg class="i"><use href="#i-swap"/></svg>Failover</h2>
-          <p class="hint" style="margin-top:-8px">When an environment with a standby stays down and its repository database answers, its standby takes over. EBX makes the hand-over safe: the main EBX, if it still runs, shuts down cleanly first.</p>
-          <div class="fochecks">
-            <div class="field"><label class="plain"><input type="checkbox" id="foOn"> Failover enabled</label></div>
-          </div>
+          <p class="hint" style="margin-top:-8px">Each environment chooses how its standby takes over: Manual (the default), with Activate now, or Automatic. Automatic failover starts only when the main EBX stays down for the failed checks below, its repository database answers, and no live EBX still holds the repository. EBX makes the hand-over safe: the main EBX, if it still runs, shuts down cleanly first.</p>
           <div class="fgrid bottom">
             <div class="field"><label>Failed checks</label><input id="foAfter" placeholder="5" inputmode="numeric"></div>
             <div class="field"><label>Cooldown</label><input id="foCool" placeholder="30m"></div>

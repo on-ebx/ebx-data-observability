@@ -77,17 +77,18 @@ class ConfigValidatorTest {
     }
 
     @Test
-    void failoverNeedsAMonitoredDatabase() throws Exception {
-        List<ConfigValidator.Warning> ws = validate(BASE + String.join("\n",
+    void automaticFailoverNeedsAMonitoredDatabase() throws Exception {
+        String standby = String.join("\n",
                 "obs.edition=full",
                 "obs.instances[0].database.enabled=false",
-                "obs.failover.enabled=true",
                 "obs.instances[0].standby.mode=activate",
                 "obs.instances[0].standby.url=http://ebx-standby:8080",
-                "obs.instances[0].standby.activation-key=Standby2026Key",
-                ""));
-        assertThat(has(ws, ConfigValidator.Level.ERROR, "require-database-up")).isTrue();
+                "obs.instances[0].standby.activation-key=Standby2026Key", "");
+        List<ConfigValidator.Warning> ws = validate(BASE + standby + "obs.instances[0].standby.trigger=automatic\n");
+        assertThat(has(ws, ConfigValidator.Level.ERROR, "standby.trigger")).isTrue();
         assertThat(has(ws, ConfigValidator.Level.INFO, "database.enabled")).isTrue();
+        // manual (the default) does not need it
+        assertThat(has(validate(BASE + standby), ConfigValidator.Level.ERROR, "standby.trigger")).isFalse();
     }
 
     @Test

@@ -196,10 +196,12 @@ public class ConfigController {
         out.put("thresholds", th);
         ObsConfig.Failover fo = c.getFailover();
         Map<String, Object> fm = new LinkedHashMap<>();
-        fm.put("enabled", fo.isEnabled());
+        fm.put("automatic", c.getInstances().stream().filter(i -> {
+            FailoverPlan p = FailoverPlan.of(c, i.getId());
+            return p != null && p.automatic();
+        }).count());
         fm.put("afterFailures", fo.getAfterFailures());
         fm.put("cooldown", ConfigServiceDurations.text(fo.getCooldown()));
-        fm.put("requireDatabaseUp", fo.isRequireDatabaseUp());
         fm.put("activationTimeout", ConfigServiceDurations.text(fo.getActivationTimeout()));
         fm.put("legacy", fo.getInstance() != null && !fo.getInstance().isBlank());
         fm.put("state", failover.state());
@@ -479,7 +481,7 @@ public class ConfigController {
         m.put("mode", plan == null ? "none" : "activate");
         m.put("legacy", plan != null && plan.legacy());
         m.put("url", plan == null ? null : plan.address());
-        m.put("requireDatabaseUp", plan == null || plan.requireDatabaseUp());
+        m.put("trigger", plan != null && plan.automatic() ? "automatic" : "manual");
         m.put("databaseMonitored", ObsConfig.databaseMonitored(in));
         m.put("activationKey", SecretResolver.describe(plan == null ? null : plan.activationKey()));
         m.put("curl", plan == null ? null : StandbyClient.curlCommands(plan.address()));
@@ -487,7 +489,8 @@ public class ConfigController {
         return m;
     }
 
-    public record StandbyForm(String id, String mode, String url, String activationKey, Boolean requireDatabaseUp) { }
+    /** trigger: manual (default) or automatic */
+    public record StandbyForm(String id, String mode, String url, String activationKey, String trigger) { }
 
     public record FailoverForm(Boolean enabled, String afterFailures, String cooldown, String activationTimeout,
                                List<StandbyForm> standbys) { }
@@ -533,7 +536,11 @@ public class ConfigController {
                         throw new IllegalArgumentException("Standby of " + in.displayName() + ": enter the activation key.");
                     }
                     sb.setActivationKey(key);
-                    sb.setRequireDatabaseUp(sf.requireDatabaseUp() == null || sf.requireDatabaseUp());
+                    String trigger = sf.trigger() == null ? "manual" : sf.trigger().trim().toLowerCase(java.util.Locale.ROOT);
+                    if (!ObsConfig.Standby.TRIGGERS.contains(trigger)) {
+                        throw new IllegalArgumentException("Standby of " + in.displayName() + ": choose manual or automatic.");
+                    }
+                    sb.setTrigger(trigger);
                 }
                 ObsConfig.Instance copy = list.get(list.indexOf(in));
                 copy.setStandby(sb);
@@ -541,9 +548,8 @@ public class ConfigController {
         }
         config.saveInstances(list);
         Map<String, String> values = new LinkedHashMap<>();
-        if (form.enabled() != null) {
-            values.put("obs.failover.enabled", String.valueOf(form.enabled()));
-        }
+        // each environment now chooses manual or automatic: the old on/off switch for all of them is not used
+        values.put("obs.failover.enabled", null);
         values.put("obs.failover.after-failures", form.afterFailures());
         values.put("obs.failover.cooldown", form.cooldown());
         values.put("obs.failover.activation-timeout", form.activationTimeout());

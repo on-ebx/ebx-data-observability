@@ -169,6 +169,14 @@ public class ObsConfig {
         private String url;
         private String user;
         private String password;
+        /**
+         * Table prefix of the EBX repository (ebx.persistence.table.prefix), used to read who holds the repository
+         * when the database is given by URL. Read from ebx.properties when that is set. Default EBX_.
+         */
+        private String tablePrefix;
+
+        public String getTablePrefix() { return tablePrefix; }
+        public void setTablePrefix(String tablePrefix) { this.tablePrefix = tablePrefix; }
 
         /** True unless monitoring is switched off with enabled=false or source=none. */
         public boolean monitored() {
@@ -232,8 +240,25 @@ public class ObsConfig {
         private String url;
         /** ebx.repository.ownership.activationkey of this environment's EBX (a secret) */
         private String activationKey;
-        /** only activate when this environment's repository database answers (default) */
+        /** only activate when this environment's repository database answers (older setting: automatic failover always requires it) */
         private boolean requireDatabaseUp = true;
+        public static final List<String> TRIGGERS = List.of("manual", "automatic");
+        /**
+         * manual (default): the standby is activated only with Activate now. automatic: activated when the main EBX
+         * stays down, its repository database answers, and no live EBX holds the repository.
+         */
+        private String trigger;
+
+        public String effectiveTrigger() {
+            String t = trigger == null ? "" : trigger.trim().toLowerCase(java.util.Locale.ROOT);
+            if (t.equals("auto")) {
+                return "automatic";
+            }
+            return TRIGGERS.contains(t) ? t : "manual";
+        }
+        public boolean automatic() { return configured() && "automatic".equals(effectiveTrigger()); }
+        public String getTrigger() { return trigger; }
+        public void setTrigger(String trigger) { this.trigger = trigger; }
 
         public boolean isRequireDatabaseUp() { return requireDatabaseUp; }
         public void setRequireDatabaseUp(boolean requireDatabaseUp) { this.requireDatabaseUp = requireDatabaseUp; }

@@ -301,14 +301,15 @@ public class ConfigService {
             add(l, p + "database.url", db.getUrl());
             add(l, p + "database.user", db.getUser());
             add(l, p + "database.password", db.getPassword());
+            add(l, p + "database.table-prefix", db.getTablePrefix());
         }
         ObsConfig.Standby sb = in.getStandby();
         if (sb != null && sb.configured()) {
             add(l, p + "standby.mode", sb.effectiveMode());
             add(l, p + "standby.url", sb.getUrl());
             add(l, p + "standby.activation-key", sb.getActivationKey());
-            if (!sb.isRequireDatabaseUp()) {
-                add(l, p + "standby.require-database-up", "false");
+            if (sb.automatic()) {
+                add(l, p + "standby.trigger", "automatic");
             }
         }
         return l;

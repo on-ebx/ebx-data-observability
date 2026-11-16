@@ -13,6 +13,7 @@ monitoring server. Nothing is installed inside EBX.
 | `restart.bat` / `restart.sh` | Stop, then start |
 | `status.bat` / `status.sh` | Running or not, and whether the report answers (exit code 0 when healthy) |
 | `encrypt.bat` / `encrypt.sh` | Password tools: `encrypt`, `genkey <file>`, `verify` |
+| `start-options.properties` | Port and data folder used by the scripts (`port=`, `home=`), over the settings file |
 | `bin/` | Shared script code (not run directly) |
 | `service/` | Run as a service: Windows (WinSW), Linux (systemd), macOS (launchd) |
 | `ebx-data-observability.properties.example` | In the release zip: every setting, documented, for servers set up by editing a file |
@@ -71,6 +72,7 @@ only a signed-in admin can change settings. You can also skip the setup: copy
 | Start | `start.bat` | `./start.sh` |
 | Start without opening a browser | `start.bat --no-browser` | `./start.sh --no-browser` |
 | Start and show the log live (Ctrl+C stops showing it; the service keeps running) | `start.bat --logs` | `./start.sh --logs` |
+| Start on another port, data and logs in another folder, for one run (over `start-options.properties`) | `start.bat --port 9090 --home D:\obs-data` | `./start.sh --port 9090 --home /data/obs` |
 | Run in the foreground (services, containers) | `start.bat --foreground` | `./start.sh --foreground` |
 | Stop | `stop.bat` | `./stop.sh` |
 | Restart (after changing ports or log settings) | `restart.bat` | `./restart.sh` |
@@ -84,9 +86,15 @@ Optional environment variables, read by every script:
 | `OBS_CONFIG` | `./ebx-data-observability.properties` | Use a settings file elsewhere |
 | `OBS_JAVA_OPTS` | `-Xms256m -Xmx1g` | JVM options (raise `-Xmx` for many environments) |
 | `OBS_MASTER_KEY` | | Master key for `ENC(...)` passwords, when passwords are encrypted |
+| `OBS_PORT` | `port=` of `start-options.properties` | Same as `--port` |
+| `OBS_HOME` | `home=` of `start-options.properties` | Same as `--home`: the folder for data and logs |
 | `OBS_SETUP_TOKEN` | made at first start | Fix the remote setup token yourself (16 characters or more) |
 
-Logs: `observability-data/logs/` (`ebx-data-observability.log`, and `console.log` for start-up messages).
+Logs: `observability-data/logs/` (`ebx-data-observability.log`, and `console.log` for start-up messages), or `logs` in the folder given with `--home`.
+
+**Port and data folder:** `start-options.properties` next to the scripts holds them (`port=48090`, `home=observability-data`) and every script reads it; its values win over `obs.server.port` and `obs.home` of the settings file. Change a value and restart; empty a value (`port=`) to use the settings file instead. A relative `home` is inside this folder.
+
+For one run, `start` notes a `--port` / `--home` it was given in `ebx-data-observability.run.cmd` (`.run` on macOS and Linux) next to the scripts: `stop`, `status` and a plain `restart` then find the service by themselves, and `restart` starts it again with the same port and folder. `restart --port …` or `--home …` changes them; a plain `start` uses the settings file again.
 
 ## Run as a service
 

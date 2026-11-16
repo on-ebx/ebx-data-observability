@@ -3,6 +3,17 @@
 set -u
 APP_HOME="$(cd "$(dirname "$0")" && pwd)"
 . "$APP_HOME/bin/common.sh"
+# --home / --port: as given to start.sh (without them: where start.sh put it); other start options are ignored
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --port) ARG_PORT="${2:-}"; [ $# -gt 0 ] && shift ;;
+    --port=*) ARG_PORT="${1#--port=}" ;;
+    --home) ARG_HOME="${2:-}"; [ $# -gt 0 ] && shift ;;
+    --home=*) ARG_HOME="${1#--home=}" ;;
+  esac
+  shift
+done
+read_runfile
 read_settings
 if is_running; then
   code="$(health_code)"

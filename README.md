@@ -351,7 +351,7 @@ Section 2 of the properties file, or Configuration → **Server and storage**. P
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `obs.server.port` | `48090` | HTTP port of the report |
+| `obs.server.port` | `48090` | HTTP port of the report (`port=` in `start-options.properties`, or `--port` at start, wins over it) |
 | `obs.server.address` | all | Address to listen on; `127.0.0.1` = this machine only |
 | `obs.server.https.enabled` | `false` | Adds HTTPS |
 | `obs.server.https.port` | `8443` | HTTPS port |
@@ -442,6 +442,17 @@ Double-click in the project folder:
 | **Restart EBX Observability.cmd** | Stop, then start and open the report. Use it after changing ports or other settings marked (restart). |
 
 The windows close by themselves after a few seconds; when something goes wrong they stay open with the reason. The same from a command prompt: `scripts\start.cmd` (add `--no-browser` to skip the browser, `--logs` to show the log live), `scripts\stop.cmd`, `scripts\restart.cmd`; on Linux and macOS `scripts/start.sh` (also `--logs`), `stop.sh`, `restart.sh`. With `--logs` the log is shown from its first line while the service starts, then followed live; Ctrl+C stops showing it and the service keeps running. If the service stops while starting, the start script says so at once and shows the last log lines.
+
+**Port and data folder: `start-options.properties`.** The project folder has a small file read by every start, stop, status and restart script and by the double-click files:
+
+```
+port=48090
+home=observability-data
+```
+
+It holds the defaults; change a value and restart. Its values win over `obs.server.port` and `obs.home` of `ebx-data-observability.properties`; empty a value (`port=`) to use the settings file instead. A relative `home` is inside the project folder. Stop and status find the service in the folder the file names.
+
+For a single run, `--port` / `--home` win over the file, e.g. `scripts\start.cmd --port 9090 --home D:\obs-data`, `"Start EBX Observability.cmd" --port 9090` or `scripts/start.sh --port 9090` (or the environment variables `OBS_PORT` / `OBS_HOME`). The start script notes them in `ebx-data-observability.run.cmd` (`.run` on Linux and macOS), so stop and status find that run and a plain restart keeps them; a plain start goes back to `start-options.properties`. Configuration → **Server and storage** names the file and shows when the running port or folder came from it. Started directly with Java, the file is not read: use `java -Dobs.server.port=9090 -Dobs.home=D:/obs-data -jar target/ebx-data-observability.jar`.
 
 Other settings file: `set OBS_CONFIG=C:\path\my.properties` before starting. More memory for many environments: `set OBS_JAVA_OPTS=-Xmx1g`. To run it as a Windows service or a systemd unit, see the `service` folder.
 

@@ -7,6 +7,12 @@
 #   ./start.sh --foreground    run in this terminal (for systemd, launchd, containers)
 #   ./start.sh --logs          start in the background and show the log live
 #                              (Ctrl+C stops showing it; the service keeps running)
+#   ./start.sh --port 9090     for this run, the report on this port
+#   ./start.sh --home /data/obs  for this run, data and logs in this folder
+#   (options can be combined; stop, status and restart then find the service by themselves)
+#
+# Port and data folder: start-options.properties next to this script (port=, home=),
+# over obs.server.port and obs.home of the settings file. --port / --home win over both.
 #
 # Needs Java 21 or later. Looked for in this order: ./jre (a runtime copied
 # next to this script), $JAVA_HOME, then java on the PATH.
@@ -14,6 +20,7 @@
 #   OBS_CONFIG      settings file   (default: ./ebx-data-observability.properties)
 #   OBS_JAVA_OPTS   JVM options     (default: -Xms256m -Xmx1g)
 #   OBS_MASTER_KEY  master key for ENC(...) passwords, when used
+#   OBS_PORT, OBS_HOME  the same as --port and --home
 # =====================================================================
 set -u
 APP_HOME="$(cd "$(dirname "$0")" && pwd)"
@@ -21,19 +28,25 @@ APP_HOME="$(cd "$(dirname "$0")" && pwd)"
 
 MODE=background
 LOGS=no
-for a in "$@"; do
-  case "$a" in
+while [ $# -gt 0 ]; do
+  case "$1" in
     --foreground) MODE=foreground ;;
     --no-browser) NO_BROWSER=yes ;;
     --logs) LOGS=yes ;;
-    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
-    *) echo "Unknown option: $a (try --help)"; exit 2 ;;
+    --port) ARG_PORT="${2:-}"; [ $# -gt 0 ] && shift ;;
+    --port=*) ARG_PORT="${1#--port=}" ;;
+    --home) ARG_HOME="${2:-}"; [ $# -gt 0 ] && shift ;;
+    --home=*) ARG_HOME="${1#--home=}" ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    *) echo "Unknown option: $1 (try --help)"; exit 2 ;;
   esac
+  shift
 done
 
 find_java || exit 1
 find_jar || exit 1
 read_settings
+check_port || exit 2
 
 if is_running; then
   echo "Already running (PID $(cat "$PIDFILE")): $URL"
@@ -56,8 +69,16 @@ if [ ! -f "$OBS_CONFIG" ]; then
 fi
 
 export OBS_CONFIG
+write_runfile
 cd "$APP_HOME" || exit 1
-set -- $JAVA_OPTS -jar "$JAR" "--spring.pid.file=$PIDFILE"
+set -- $JAVA_OPTS
+[ -n "$START_OPTIONS" ] && set -- "$@" "-Dobs.start-options=$START_OPTIONS"
+[ -n "$ARG_PORT$OPT_PORT" ] && set -- "$@" "-Dobs.server.port=$PORT"
+[ -n "$ARG_HOME$OPT_HOME" ] && set -- "$@" "-Dobs.home=$OBS_HOME"
+set -- "$@" -jar "$JAR" "--spring.pid.file=$PIDFILE"
+# OBS_HOME / OBS_PORT from the environment went in as -D above; not again for Java
+unset OBS_HOME OBS_PORT 2>/dev/null || true
+OBS_HOME="$(dirname "$PIDFILE")"
 
 if [ "$MODE" = foreground ]; then
   echo "Starting EBX Data Observability in the foreground: $URL"
@@ -67,6 +88,9 @@ fi
 
 echo "Starting EBX Data Observability"
 echo "  settings: $OBS_CONFIG"
+[ -n "$START_OPTIONS" ] && echo "  start options: $START_OPTIONS"
+echo "  port:     $PORT"
+echo "  data:     $OBS_HOME"
 echo "  java:     $JAVA ($JAVA_VERSION)"
 nohup "$JAVA" "$@" > "$OBS_HOME/logs/console.log" 2>&1 &
 echo $! > "$PIDFILE"

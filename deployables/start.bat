@@ -7,6 +7,12 @@ rem   start.bat --no-browser    start in the background, do not open a browser
 rem   start.bat --foreground    run in this window (for a Windows service)
 rem   start.bat --logs          start in the background and show the log live
 rem                             (Ctrl+C stops showing it; the service keeps running)
+rem   start.bat --port 9090     for this run, the report on this port
+rem   start.bat --home D:\obs   for this run, data and logs in this folder
+rem   (options can be combined; stop, status and restart then find the service by themselves)
+rem
+rem Port and data folder: start-options.properties next to this script (port=, home=),
+rem over obs.server.port and obs.home of the settings file. --port / --home win over both.
 rem
 rem Needs Java 21 or later. Looked for in this order: .\jre (a runtime copied
 rem next to this script), %JAVA_HOME%, then java on the PATH.
@@ -14,6 +20,7 @@ rem Optional environment variables:
 rem   OBS_CONFIG      settings file   (default: .\ebx-data-observability.properties)
 rem   OBS_JAVA_OPTS   JVM options     (default: -Xms256m -Xmx1g)
 rem   OBS_MASTER_KEY  master key for ENC(...) passwords, when used
+rem   OBS_PORT, OBS_HOME  the same as --port and --home
 rem =====================================================================
 setlocal
 set "APP_HOME=%~dp0"
@@ -22,11 +29,15 @@ set "MODE=background"
 set "BROWSER=yes"
 set "LOGS=no"
 set "RECENT="
+set "ARG_PORT=%OBS_PORT%"
+set "ARG_HOME=%OBS_HOME%"
 :args
 if "%~1"=="" goto argsdone
 if /i "%~1"=="--foreground" (set "MODE=foreground" & shift & goto args)
 if /i "%~1"=="--no-browser" (set "BROWSER=no" & shift & goto args)
 if /i "%~1"=="--logs" (set "LOGS=yes" & shift & goto args)
+if /i "%~1"=="--port" (set "ARG_PORT=%~2" & shift & shift & goto args)
+if /i "%~1"=="--home" (set "ARG_HOME=%~2" & shift & shift & goto args)
 if /i "%~1"=="--help" (findstr /b "rem" "%~f0" & exit /b 0)
 echo Unknown option: %~1 (try --help)
 exit /b 2
@@ -35,6 +46,7 @@ exit /b 2
 call "%APP_HOME%\bin\common.cmd" :find_java || exit /b 1
 call "%APP_HOME%\bin\common.cmd" :find_jar || exit /b 1
 call "%APP_HOME%\bin\common.cmd" :read_settings
+call "%APP_HOME%\bin\common.cmd" :check_port || exit /b 2
 
 call "%APP_HOME%\bin\common.cmd" :is_running
 if not errorlevel 1 (
@@ -51,10 +63,14 @@ if not exist "%OBS_CONFIG%" (
   set "FIRST=yes"
   if not defined OBS_SETUP_TOKEN call "%APP_HOME%\bin\common.cmd" :new_token
 )
+call "%APP_HOME%\bin\common.cmd" :write_runfile
 if "%MODE%"=="foreground" goto foreground
 
 echo Starting EBX Data Observability
 echo   settings: %OBS_CONFIG%
+if defined START_OPTIONS echo   start options: %START_OPTIONS%
+echo   port:     %OBS_PORT%
+echo   data:     %OBS_HOME%
 echo   java:     %JAVA% (%JAVA_VERSION%)
 call "%APP_HOME%\bin\common.cmd" :launch || exit /b 1
 if "%LOGS%"=="yes" (
@@ -103,8 +119,11 @@ exit /b %errorlevel%
 :foreground
 echo Starting EBX Data Observability in the foreground: %URL%
 if "%FIRST%"=="yes" call "%APP_HOME%\bin\common.cmd" :print_setup
+call "%APP_HOME%\bin\common.cmd" :overrides
+rem OBS_HOME / OBS_PORT hold the file's values here: not for Java, they would pin them over later changes
+set "OBS_HOME=" & set "OBS_PORT="
 pushd "%APP_HOME%"
-"%JAVA%" %OBS_JAVA_OPTS% -XX:+ExitOnOutOfMemoryError -jar "%JAR%" "--spring.pid.file=%PIDFILE%"
+"%JAVA%" %OBS_JAVA_OPTS% %OVERRIDES% -XX:+ExitOnOutOfMemoryError -jar "%JAR%" "--spring.pid.file=%PIDFILE%"
 set "RC=%errorlevel%"
 popd
 exit /b %RC%

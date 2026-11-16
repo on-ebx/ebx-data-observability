@@ -37,17 +37,43 @@ find_jar() {
 
 # ---- settings that the scripts need: data folder and the report address
 prop() { [ -f "$OBS_CONFIG" ] && grep -E "^[[:space:]]*$1[[:space:]]*=" "$OBS_CONFIG" | tail -1 | cut -d= -f2- | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'; }
+# port and data folder: --port / --home (or OBS_PORT / OBS_HOME) for one run (ARG_*), else
+# start-options.properties next to the scripts (OPT_*), else the settings file
+START_OPTIONS="$APP_HOME/start-options.properties"
+[ -f "$START_OPTIONS" ] || START_OPTIONS=""
+opt() { [ -n "$START_OPTIONS" ] && grep -E "^[[:space:]]*$1[[:space:]]*=" "$START_OPTIONS" | tail -1 | cut -d= -f2- | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'; }
+RUNFILE="$APP_HOME/ebx-data-observability.run"
+ARG_HOME="${OBS_HOME:-}"
+ARG_PORT="${OBS_PORT:-}"
 read_settings() {
   OBS_CONFIG="${OBS_CONFIG:-$APP_HOME/ebx-data-observability.properties}"
-  OBS_HOME="$(prop obs.home)"; OBS_HOME="${OBS_HOME:-observability-data}"
+  OPT_HOME="$(opt home)"; OPT_PORT="$(opt port)"
+  OBS_HOME="${ARG_HOME:-${OPT_HOME:-$(prop obs.home)}}"; OBS_HOME="${OBS_HOME:-observability-data}"
   case "$OBS_HOME" in /*) ;; *) OBS_HOME="$APP_HOME/$OBS_HOME" ;; esac
+  case "$OBS_HOME" in */) OBS_HOME="${OBS_HOME%/}" ;; esac
   PIDFILE="$OBS_HOME/ebx-data-observability.pid"
-  PORT="$(prop obs.server.port)"; PORT="${PORT:-48090}"
+  PORT="${ARG_PORT:-${OPT_PORT:-$(prop obs.server.port)}}"; PORT="${PORT:-48090}"
   HTTPS_PORT="$(prop obs.server.https.port)"; HTTPS_PORT="${HTTPS_PORT:-8443}"
   URL="http://localhost:$PORT/"
   if [ "$(prop obs.server.https.enabled)" = true ] && [ "$(prop obs.server.http.enabled)" = false ]; then
     URL="https://localhost:$HTTPS_PORT/"
   fi
+}
+
+# ---- --port / --home
+check_port() {
+  case "$PORT" in ''|0*|*[!0-9]*) echo "The port must be a number, for example 9090 (got \"$PORT\" from --port, OBS_PORT, start-options.properties or the settings file)"; return 2 ;; esac
+}
+# stop, status and restart without --home / --port find the service where start put it
+read_runfile() { [ -z "$ARG_HOME$ARG_PORT" ] && [ -f "$RUNFILE" ] && . "$RUNFILE"; return 0; }
+# start notes the --home / --port it was given (removed when it was given none)
+write_runfile() {
+  rm -f "$RUNFILE"
+  [ -z "$ARG_HOME$ARG_PORT" ] && return 0
+  echo "# written by start.sh: where the service runs, for stop, status and restart" > "$RUNFILE"
+  [ -n "$ARG_HOME" ] && echo "ARG_HOME='$OBS_HOME'" >> "$RUNFILE"
+  [ -n "$ARG_PORT" ] && echo "ARG_PORT='$PORT'" >> "$RUNFILE"
+  return 0
 }
 
 is_running() { [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; }

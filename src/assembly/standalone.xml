@@ -35,6 +35,7 @@
             <outputDirectory>.</outputDirectory>
             <includes>
                 <include>README.md</include>
+                <include>start-options.properties</include>
                 <include>service/**</include>
             </includes>
         </fileSet>

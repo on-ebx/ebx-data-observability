@@ -1927,7 +1927,14 @@
       var now = [];
       if (r.runningHttp) now.push('<a href="http://' + location.hostname + ':' + r.runningHttp + '/">http://' + esc(location.hostname) + ':' + esc(r.runningHttp) + '</a>');
       if (r.runningHttps) now.push('<a href="https://' + location.hostname + ':' + r.runningHttps + '/">https://' + esc(location.hostname) + ':' + esc(r.runningHttps) + '</a>');
-      $('srvNow').innerHTML = '<span class="ic">' + ic('globe', 'sm') + '</span><span class="k">Running now</span><span class="v">' + (now.join(' · ') || '-') + '</span>';
+      var ov = r.overrides || {};
+      $('srvNow').innerHTML = '<span class="ic">' + ic('globe', 'sm') + '</span><span class="k">Running now</span><span class="v">' + (now.join(' · ') || '-') + '</span>' +
+        (ov['obs.server.port'] || ov['obs.home'] ? '<div class="hint" style="grid-column:1/-1">Given at start, over the settings file: ' +
+          [ov['obs.server.port'] ? 'port ' + esc(ov['obs.server.port']) : null, ov['obs.home'] ? 'data and logs in ' + esc(ov['obs.home']) : null].filter(Boolean).join(', ') +
+          ' (' + (r.startOptions ? 'from <code>' + esc(r.startOptions) + '</code>, or ' : '') + 'start option --port / --home). ' +
+          'The port below applies only when neither sets one.</div>' :
+          r.startOptions ? '<div class="hint" style="grid-column:1/-1">The start scripts take the port and the data folder from <code>' + esc(r.startOptions) +
+          '</code> when it sets them; change them there, then restart.</div>' : '');
       $('srvHttpOn').checked = r.httpEnabled; $('srvPort').value = r.port; $('srvAddr').value = r.address || '';
       $('srvHttpsOn').checked = r.httpsEnabled; $('srvHttpsPort').value = r.httpsPort; $('srvRedirect').checked = r.redirectHttp;
       $('srvKs').value = r.keyStore || ''; $('srvKsType').value = r.keyStoreType || 'PKCS12'; $('srvAlias').value = r.keyAlias || '';

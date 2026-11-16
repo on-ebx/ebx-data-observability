@@ -929,7 +929,7 @@ public class ConfigController {
         ObsConfig.Server srv = config.get().getServer();
         ObsConfig.Https https = srv.getHttps();
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("port", srv.getPort());
+        out.put("port", config.filePort());   // the file's value: a --port given at start is in "overrides"
         out.put("address", srv.getAddress());
         out.put("httpEnabled", srv.getHttp().isEnabled());
         out.put("httpsEnabled", https.isEnabled());
@@ -944,6 +944,9 @@ public class ConfigController {
         out.put("runningHttp", running.http());
         out.put("runningHttps", running.https());
         out.put("runningProblem", running.problem());
+        out.put("overrides", config.overrides());
+        // the start scripts read the port and the data folder from this file, over the settings file
+        out.put("startOptions", System.getProperty("obs.start-options"));
         return out;
     }
 

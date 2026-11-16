@@ -38,10 +38,105 @@ public class ConfigService {
     private volatile long loadedMtime = -1;
     private volatile String loadError;
 
+    /** obs.home and obs.server.port given at start (command line, -D, environment): they win over the file */
+    private final java.util.Map<String, String> overrides;
+
     public ConfigService(Environment env) {
         String configured = env.getProperty("OBS_CONFIG", env.getProperty("obs.config", "./ebx-data-observability.properties"));
         this.file = Path.of(configured).toAbsolutePath().normalize();
+        this.overrides = overrides(env);
         reload();
+        if (!overrides().isEmpty()) {
+            LOG.info("Set at start, over the settings file: {}", overrides());
+        }
+    }
+
+    /**
+     * The port and the data folder can be given at start, over the settings file: as a command-line argument
+     * (--obs.server.port=9090, --obs.home=D:/obs-data), a Java system property (-Dobs.server.port=9090), or an
+     * environment variable (OBS_PORT or OBS_SERVER_PORT, OBS_HOME). The start scripts pass --port and --home this way.
+     */
+    static java.util.Map<String, String> overrides(Environment env) {
+        java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
+        for (String key : List.of("obs.home", "obs.server.port")) {
+            String v = startValue(env, key);
+            if (v == null && key.equals("obs.server.port")) {
+                v = System.getenv("OBS_PORT");
+            }
+            if (v != null && !v.isBlank()) {
+                out.put(key, v.trim());
+            }
+        }
+        String port = out.get("obs.server.port");
+        if (port != null && !port.matches("\\d{1,5}")) {
+            LOG.warn("Ignoring the port given at start, '{}': not a number", port);
+            out.remove("obs.server.port");
+        }
+        return java.util.Collections.unmodifiableMap(out);
+    }
+
+    /** A value from the command line, the Java system properties or the environment: not from the settings file. */
+    private static String startValue(Environment env, String key) {
+        if (env instanceof org.springframework.core.env.ConfigurableEnvironment ce) {
+            for (org.springframework.core.env.PropertySource<?> ps : ce.getPropertySources()) {
+                String n = ps.getName();
+                if (ps instanceof org.springframework.core.env.CommandLinePropertySource
+                        || org.springframework.core.env.StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME.equals(n)
+                        || org.springframework.core.env.StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME.equals(n)) {
+                    Object v = ps.getProperty(key);
+                    if (v != null) {
+                        return v.toString();
+                    }
+                }
+            }
+            return null;
+        }
+        String v = System.getProperty(key);
+        return v != null ? v : System.getenv(key.toUpperCase(java.util.Locale.ROOT).replace('.', '_'));
+    }
+
+    private volatile String fileHome;
+    private volatile int filePort;
+
+    /** What was set at start and differs from the settings file (obs.home, obs.server.port). */
+    public java.util.Map<String, String> overrides() {
+        java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
+        String home = overrides.get("obs.home");
+        if (home != null && !samePath(home, fileHome)) {
+            out.put("obs.home", home);
+        }
+        String port = overrides.get("obs.server.port");
+        if (port != null && Integer.parseInt(port) != filePort) {
+            out.put("obs.server.port", port);
+        }
+        return out;
+    }
+
+    /** The port written in the settings file (what applies when started without --port). */
+    public int filePort() {
+        return filePort;
+    }
+
+    private static boolean samePath(String a, String b) {
+        try {
+            return b != null && Path.of(a).toAbsolutePath().normalize().equals(Path.of(b).toAbsolutePath().normalize());
+        } catch (Exception e) {
+            return a.equals(b);
+        }
+    }
+
+    private ObsConfig withOverrides(ObsConfig c) {
+        fileHome = c.getHome();
+        filePort = c.getServer().getPort();
+        String home = overrides.get("obs.home");
+        if (home != null) {
+            c.setHome(home);
+        }
+        String port = overrides.get("obs.server.port");
+        if (port != null) {
+            c.getServer().setPort(Integer.parseInt(port));
+        }
+        return c;
     }
 
     public ObsConfig get() {
@@ -80,12 +175,12 @@ public class ConfigService {
                 loadError = "Configuration file not found: " + file + " (running with defaults)";
                 LOG.warn(loadError);
                 loadedMtime = -1;
-                current = new ObsConfig();
+                current = withOverrides(new ObsConfig());
                 fire();
                 return;
             }
             String text = Files.readString(file, StandardCharsets.UTF_8);
-            current = bind(text);
+            current = withOverrides(bind(text));
             loadedMtime = Files.getLastModifiedTime(file).toMillis();
             loadError = null;
             LOG.info("Loaded {} ({} EBX environments, {} table checks, {} ignore rules)",

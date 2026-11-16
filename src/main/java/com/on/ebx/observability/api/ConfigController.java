@@ -183,7 +183,7 @@ public class ConfigController {
         out.put("edition", c.getEdition());
         out.put("interval", ConfigServiceDurations.text(c.getInterval()));
         out.put("dataInterval", ConfigServiceDurations.text(c.getDataInterval()));
-        out.put("appName", c.isFullEdition() ? "EBX Data Observability" : "EBX Observability");
+        out.put("appName", c.appName());
         Map<String, Object> th = new LinkedHashMap<>();
         th.put("slowCheck", ConfigServiceDurations.text(c.getThresholds().getSlowCheck()));
         th.put("dbSlow", c.getThresholds().getDbSlow() == null ? null : c.getThresholds().getDbSlow().toMillis() + "ms");

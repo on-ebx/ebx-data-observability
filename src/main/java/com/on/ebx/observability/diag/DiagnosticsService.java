@@ -299,8 +299,8 @@ public class DiagnosticsService {
         store.event(in.getId(), "diagnostics", "diagnostics", level, text, null, Instant.now());
     }
 
-    private static String header(ObsConfig.Instance in, String what) {
-        return what + " of " + in.displayName() + " (" + in.getBaseUrl() + "), " + Instant.now() + ", taken by EBX Data Observability\n\n";
+    private String header(ObsConfig.Instance in, String what) {
+        return what + " of " + in.displayName() + " (" + in.getBaseUrl() + "), " + Instant.now() + ", taken by " + config.get().appName() + "\n\n";
     }
 
     private static String cap(String text) {

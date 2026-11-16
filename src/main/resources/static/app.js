@@ -466,12 +466,21 @@
   }, true);
 
   // ------------------------------------------------------------------ fleet
+  // The product name follows the edition: EBX Observability (lite) or EBX Data Observability (full). The last one
+  // seen is remembered, so the header is right from the first paint instead of after the first refresh.
+  function brand(edition) {
+    var full = edition === 'full', name = full ? 'EBX Data Observability' : 'EBX Observability';
+    if (document.title !== name) document.title = name;
+    if ($('appName').textContent !== name) $('appName').textContent = name;
+    $('edition').textContent = full ? 'Data' : 'Platform';
+    store('obs.edition', full ? 'full' : 'lite');
+  }
+  if (store('obs.edition')) brand(store('obs.edition'));
+  else { $('appName').textContent = ''; $('edition').textContent = ''; }   // first visit: no name until the edition is known
   function loadFleet() {
     return api('GET', 'api/v1/fleet').then(function (f) {
       state.fleet = f;
-      document.title = f.appName;
-      $('appName').textContent = f.appName;
-      $('edition').textContent = f.edition === 'full' ? 'Data' : 'Platform';
+      brand(f.edition);
       document.querySelectorAll('.full-only').forEach(function (el) { el.classList.toggle('hidden', f.edition !== 'full'); });
       document.querySelectorAll('.lite-only').forEach(function (el) { el.classList.toggle('hidden', f.edition === 'full'); });
       var stale = !f.lastCycle || (Date.now() - new Date(f.lastCycle).getTime()) > Math.max(30000, (f.interval || 5) * 3000);

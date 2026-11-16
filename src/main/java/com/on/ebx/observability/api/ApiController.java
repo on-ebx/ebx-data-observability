@@ -57,7 +57,7 @@ public class ApiController {
         ObsConfig cfg = config.get();
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("edition", cfg.isFullEdition() ? "full" : "lite");
-        out.put("appName", cfg.isFullEdition() ? "EBX Data Observability" : "EBX Observability");
+        out.put("appName", cfg.appName());
         out.put("dataInterval", cfg.getDataInterval() == null ? null : cfg.getDataInterval().getSeconds());
         out.put("lastCycle", collector.lastCycle());
         out.put("slowCheckMs", cfg.getThresholds().getSlowCheck() == null ? 10000 : cfg.getThresholds().getSlowCheck().toMillis());

@@ -52,6 +52,11 @@ public class ObsConfig {
         return "full".equalsIgnoreCase(edition);
     }
 
+    /** The product name shown everywhere: EBX Observability (lite) or EBX Data Observability (full). */
+    public String appName() {
+        return isFullEdition() ? "EBX Data Observability" : "EBX Observability";
+    }
+
     public Instance findInstance(String id) {
         for (Instance i : instances) {
             if (i.getId() != null && i.getId().equalsIgnoreCase(id)) {

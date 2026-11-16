@@ -26,7 +26,12 @@
   }
   document.querySelectorAll('[data-back]').forEach(function (b) { b.onclick = function () { step(Number(b.dataset.back)); }; });
   document.querySelectorAll('input[name="sEd"]').forEach(function (r) {
-    r.onchange = function () { document.querySelectorAll('.modes .mode').forEach(function (m) { m.classList.toggle('on', m.querySelector('input').checked); }); };
+    r.onchange = function () {
+      document.querySelectorAll('.modes .mode').forEach(function (m) { m.classList.toggle('on', m.querySelector('input').checked); });
+      // the product name follows the chosen edition
+      var name = r.value === 'full' && r.checked ? 'EBX Data Observability' : 'EBX Observability';
+      if (r.checked) { $('setupName').textContent = name; document.title = 'Set up ' + name; }
+    };
   });
 
   // ---------------------------------------------------------------- start

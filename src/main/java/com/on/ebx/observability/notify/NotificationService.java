@@ -145,15 +145,15 @@ public class NotificationService {
         }
         for (String to : targets) {
             if (cfg.getMail().getHost() != null && !cfg.getMail().getHost().isBlank()) {
-                out.add("email to " + to + ": " + deliverEmail(cfg, to, "[EBX observability] Test message",
-                        "This is a test message from EBX Observability.", "service"));
+                out.add("email to " + to + ": " + deliverEmail(cfg, to, "[" + cfg.appName() + "] Test message",
+                        "This is a test message from " + cfg.appName() + ".", "service"));
             }
         }
         if (cfg.getAlerts().getWebhook().getUrl() != null) {
             Alert a = new Alert();
             a.setSeverity(Alert.Severity.WARNING);
-            out.add("webhook: " + deliverWebhook(cfg, a, "[EBX observability] Test message",
-                    "This is a test message from ebx-data-observability.", "service"));
+            out.add("webhook: " + deliverWebhook(cfg, a, "[" + cfg.appName() + "] Test message",
+                    "This is a test message from " + cfg.appName() + ".", "service"));
         } else {
             out.add("webhook: not configured");
         }
@@ -178,7 +178,7 @@ public class NotificationService {
         lastDigest = Instant.now();
         batches.forEach((to, lines) -> {
             String body = "Warnings since the last digest:\n\n" + String.join("\n", lines) + "\n\nOpen the live report for details.";
-            sender.submit(() -> deliverEmail(cfg, to, "[EBX observability] " + lines.size() + " warning updates", body, "service"));
+            sender.submit(() -> deliverEmail(cfg, to, "[" + cfg.appName() + "] " + lines.size() + " warning updates", body, "service"));
         });
     }
 

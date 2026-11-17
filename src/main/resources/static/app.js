@@ -771,11 +771,13 @@
   function logsRow(s) {
     var d = diagState(s.id), today = isoDay(new Date());
     var from = d.lFrom || today, to = d.lTo || from, scope = d.lScope || 'critical';
-    return '<div class="drow logarch"><div><b>Log files</b><div class="hint">One zip of the EBX logs and the ' + esc(srvName(s)) + ' logs for the days you choose, made in the background: ' +
-        'you get a download link when it is ready, kept 24 hours. <b>Critical</b>: EBX kernel and persistence logs, and the ' + esc(srvName(s)) + ' logs. <b>Full</b>: every EBX log, and the ' + esc(srvName(s)) + ' logs.</div></div>' +
+    var srv = esc(srvName(s));
+    return '<div class="drow logarch"><div><b>Log files</b><div class="hint">EBX and ' + srv + ' logs as one zip · link kept 24 h</div></div>' +
       '<span class="dact"><label class="plain">From <input type="date" id="lgFrom" value="' + esc(from) + '" max="' + today + '"></label>' +
         '<label class="plain">to <input type="date" id="lgTo" value="' + esc(to) + '" max="' + today + '"></label>' +
-        '<select id="lgScope"><option value="critical"' + (scope === 'critical' ? ' selected' : '') + '>Critical</option><option value="full"' + (scope === 'full' ? ' selected' : '') + '>Full</option></select>' +
+        '<select id="lgScope" title="Critical: EBX kernel and persistence logs + ' + srv + ' logs. Full: all EBX logs + ' + srv + ' logs.">' +
+          '<option value="critical"' + (scope === 'critical' ? ' selected' : '') + ' title="EBX kernel and persistence logs + ' + srv + ' logs">Critical</option>' +
+          '<option value="full"' + (scope === 'full' ? ' selected' : '') + ' title="All EBX logs + ' + srv + ' logs">Full</option></select>' +
         '<button class="secondary small" type="button" data-logs="create"' + (d.lBusy ? ' disabled' : '') + '>' + ic('box', 'sm') + 'Create zip</button></span></div>' +
       '<div id="lgJobs">' + logJobsHtml(s.id) + '</div>';
   }

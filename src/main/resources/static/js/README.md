@@ -1,0 +1,46 @@
+# Page script: one module per screen area
+
+The report and configuration screens are written as native ES modules, one file per area. There is no build step and no npm. Two or more developers can each work in their own file.
+
+| File | Area |
+|---|---|
+| `main.js` | Starts the page: calls each area's `init()`, then loads the user, layout and fleet |
+| `core.js` | Shared `state`, `$`, `api()`, `toast()`, escaping, chips and icons, durations and sizes |
+| `layout.js` | Overview layout: presets, sections, order, card sizes, drag and resize; frame refresh (`patch`, `swap`, `morph`) |
+| `shell.js` | Zoom, theme, navigation between views (`show`) |
+| `fleet.js` | Fleet polling, advice, warnings, KPI tiles |
+| `glance.js` | Overview "at a glance" charts and environment cards |
+| `minicharts.js` | Small inline SVG charts (donut, bars, legend) |
+| `charts.js` | History charts: lazy loading, time axis, batched painting, chart modal |
+| `detail.js` | Drill-down for one environment (memory pools, application server) |
+| `diagnostics.js` | Thread dump, flight recording, histogram, GC, log zip |
+| `alerts.js` · `events.js` · `known.js` | The Alerts, Events and Known issues views |
+| `config.js` | Configuration panes, `saveValues`, `loadConfig` |
+| `datahealth.js` · `settings.js` · `failover.js` · `sso.js` · `server.js` · `secrets.js` · `rawfile.js` | One Configuration tab each |
+| `wizard.js` | Environment wizard, including finding EBX on this machine |
+
+## How the browser gets them
+
+- **Normally:** `/app.js` serves all modules joined into one file. They're joined once, when the service starts (`web/AppScript.java`), in the order a browser would run them. That's one request, so the page loads as fast as with one hand-written file.
+- **While developing:** set `obs.ui.modules=true`, either in the properties file or as `-Dobs.ui.modules=true`, and restart. `/app.js` then loads `js/main.js` and the browser fetches each module itself. The debugger shows the real files, and a missing `import` fails at once with a `ReferenceError`. Always check a change in this mode as well.
+
+## Rules (the joining relies on them; `AppScript` checks the first two at start)
+
+1. **Every top-level name is unique across all modules,** including names that aren't exported. All modules end up in one scope. Two modules each declaring `function key()` would clash: the service logs it and falls back to loading the modules one by one.
+2. **Put `export` in front of the declaration** (`export function x`, `export var y`). Don't use `export default`, `export { }` or `export *`.
+3. **Import with one statement per module**, of the form `import { a, b } from './other.js';`. Renaming with `as` works.
+4. **Top level holds declarations only.** Anything that runs at start (event handlers, timers, first loads) goes in the module's `export function init()`, and `main.js` calls it. Initialisers of top-level `var`s must not read another module's variables (calling functions is fine), because modules are evaluated before any `init()` runs.
+5. **Only the module that declares a variable may assign it.** Other modules read it, or change its properties: `state.selected = …` is fine anywhere. An imported binding can't be assigned.
+6. **Use the shared `state` object (core.js) for anything several areas need.**
+7. **Keep `fields.js` (labels, help, translations, `OBSF`) a classic script.** It loads first; modules use it through `window.OBSF`.
+
+## Adding an area
+
+1. Create `js/myarea.js` with a one-line comment at the top saying what it covers.
+2. Import what it uses from `core.js` and the other areas, and export what others need.
+3. Put its wiring in `export function init() { … }`.
+4. In `main.js`, add `import { init as init_myarea } from './myarea.js';` and call `init_myarea();`.
+
+## Optional checks
+
+`tools/js-check` uses Node with `acorn` and `eslint-scope`. It verifies that every name used in a module is declared there, imported, or a browser global, and that no imported name is assigned. Run it with `cd tools/js-check && npm install && node check.js`. The service itself doesn't need it.

@@ -630,5 +630,9 @@ src/main/java/com/on/ebx/observability
   security/ viewer and admin roles, built-in accounts, single sign-on (OIDC, SAML 2.0)
   full/     Full edition: deeper database checks, archive, on-call, failover, companion tools
 src/main/resources/static   live report and configuration screens
+  js/       the page script: one ES module per screen area (see js/README.md);
+            joined into one /app.js at start (web/AppScript.java), or loaded
+            one by one with obs.ui.modules=true while developing
+tools/js-check              optional Node check of the page modules (missing imports, name clashes)
 scripts/, service/          start / stop / restart and service definitions
 ```

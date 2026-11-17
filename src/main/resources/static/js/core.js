@@ -1,0 +1,69 @@
+/* Shared state and small helpers used everywhere: escaping, chips and icons, durations and sizes, toasts, the API call. */
+
+export var state = { cache: {}, fleet: null, me: { admin: false }, selected: null, tab: 'overview', range: 5, cfg: null, editingId: null, timer: null,
+  pick: { env: null, space: null, set: null, chosen: {} } };
+export var $ = function (id) { return document.getElementById(id); };
+export var RANGES = [[5, '5 min'], [60, '1 h'], [120, '2 h'], [300, '5 h'], [720, '12 h'], [1440, '1 day'], [10080, '7 days'], [43200, '1 month']];
+// ------------------------------------------------------------------ helpers
+export function esc(v) {
+  if (v === null || v === undefined) return '';
+  return String(v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
+}
+// environment names: the label people chose (spaces and dots allowed); the id stays the internal key
+var NAMES = {};
+export function learnNames(list) { (list || []).forEach(function (x) { if (x && x.id) NAMES[x.id] = x.label || x.id; }); }
+export function nm(id) { return NAMES[id] || id; }
+export function envOpt(i) { return '<option value="' + esc(i.id) + '" translate="no">' + esc(i.label || i.id) + '</option>'; }
+export function ic(name, cls) { return '<svg class="i ' + (cls || '') + '"><use href="#i-' + name + '"/></svg>'; }
+export function grip() { return '<span class="grip" role="button" tabindex="0" title="Drag to move (or focus and use the arrow keys)" aria-label="Move">' + ic('grip', 'sm') + '</span>'; }
+export function chip(v, cls) { return '<span class="chip ' + esc(cls || v) + '">' + esc(v) + '</span>'; }
+export function ago(ts) {
+  if (!ts) return '-';
+  var s = Math.round((Date.now() - new Date(ts).getTime()) / 1000);
+  if (s < 60) return Math.max(s, 0) + ' s ago';
+  if (s < 3600) return Math.round(s / 60) + ' min ago';
+  if (s < 172800) return Math.round(s / 3600) + ' h ago';
+  return Math.round(s / 86400) + ' days ago';
+}
+export function durSeconds(t) {
+  var m = String(t || '').trim().match(/^(\d+)\s*(ms|s|m|h|d)?$/i);
+  if (!m) return null;
+  var n = Number(m[1]), u = (m[2] || 's').toLowerCase();
+  return u === 'ms' ? n / 1000 : u === 's' ? n : u === 'm' ? n * 60 : u === 'h' ? n * 3600 : n * 86400;
+}
+export function dur(sec) {
+  if (sec === null || sec === undefined) return '-';
+  if (sec < 120) return sec + ' s';
+  if (sec < 7200) return Math.round(sec / 60) + ' min';
+  if (sec < 172800) return Math.round(sec / 3600) + ' h';
+  return Math.round(sec / 86400) + ' d';
+}
+export function time(ts) { return ts ? new Date(ts).toLocaleString() : '-'; }
+export function pct(v) { return v === null || v === undefined ? '-' : Math.round(v) + ' %'; }
+export function gb(mb) { return mb === null || mb === undefined ? '-' : (mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : Math.round(mb) + ' MB'); }
+export function num(v) { return v === null || v === undefined ? '-' : Number(v).toLocaleString(); }
+export function level(p, w, c) { return p === null || p === undefined ? '' : p >= (c || 95) ? 'crit' : p >= (w || 85) ? 'warn' : ''; }
+export function meter(p, w, c) { return '<span class="meter ' + level(p, w, c) + '"><i style="width:' + Math.min(100, Math.max(0, p || 0)) + '%"></i></span>'; }
+export function toast(msg, err) {
+  var t = $('toast');
+  t.textContent = msg;
+  t.className = 'toast' + (err ? ' err' : '');
+  clearTimeout(toast.h);
+  toast.h = setTimeout(function () { t.className = 'toast hidden'; }, err ? 7000 : 3500);
+}
+export function api(method, url, body) {
+  var opts = { method: method, headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' };
+  if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+  return fetch(url, opts).then(function (r) {
+    return r.text().then(function (t) {
+      var data = null;
+      try { data = t ? JSON.parse(t) : null; } catch (e) { data = { error: t }; }
+      // single sign-on session ended: reload, which signs in again through the identity provider
+      if (r.status === 401 && state.me && state.me.sso) { location.reload(); }
+      if (!r.ok) throw new Error((data && data.error) || ('HTTP ' + r.status));
+      return data;
+    });
+  });
+}
+export function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } return null; }
+var isFull = function () { return state.fleet && state.fleet.edition === 'full'; };

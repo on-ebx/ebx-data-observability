@@ -1,0 +1,195 @@
+/* Diagnostics on the EBX JVM (administrators): thread dump, flight recording, histogram, GC, log zip. */
+import { $, api, dur, esc, ic, meter, nm, state } from './core.js';
+import { renderDetail, srvName } from './detail.js';
+import { size } from './server.js';
+
+// ------------------------------------------------------------------ diagnostics on the EBX JVM (administrators)
+// Thread dump, flight recording (JFR), class histogram and garbage collection, over the JMX connection.
+var diag = {}; // environment id -> { rec: recording status, msg: last result, busy: action running }
+function diagState(id) { return diag[id] || (diag[id] = { rec: null, msg: '', busy: '' }); }
+export function diagBody(s) {
+  var j = s.jvm || {};
+  if (!j.status || j.status === 'OFF') {
+    return '<div class="diag">' + logsRow(s) +
+      '<div class="hint">Turn on memory and threads monitoring (JMX) for this environment to use the other diagnostics (thread dump, flight recording, class histogram).</div></div>';
+  }
+  var d = diagState(s.id), rec = d.rec || { state: 'none' }, busy = d.busy;
+  var dis = busy ? ' disabled' : '';
+  var recHtml;
+  if (rec.state === 'running') {
+    recHtml = '<span class="diagrec">' + ic('timer', 'sm') + 'Recording: <b>' + dur(rec.secondsLeft) + '</b> left</span>' +
+      '<button class="secondary small" type="button" data-diag="cancel"' + dis + '>Discard</button>';
+  } else if (rec.state === 'ready') {
+    recHtml = '<button class="small" type="button" data-diag="download"' + dis + '>' + ic('file', 'sm') + 'Download recording (.jfr' + (rec.sizeBytes ? ', ' + Math.max(1, Math.round(rec.sizeBytes / 1048576)) + ' MB' : '') + ')</button>' +
+      '<button class="secondary small" type="button" data-diag="cancel"' + dis + '>Discard</button>';
+  } else {
+    var secs = d.secs || 120;
+    recHtml = '<select id="diagSecs">' + [[60, '1 minute'], [120, '2 minutes'], [300, '5 minutes'], [600, '10 minutes']].map(function (o) {
+      return '<option value="' + o[0] + '"' + (o[0] === secs ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+      '<button class="secondary small" type="button" data-diag="record"' + dis + '>' + ic('zap', 'sm') + 'Start recording</button>';
+  }
+  return '<div class="diag">' +
+    '<div class="drow"><div><b>Thread dump</b><div class="hint">Every thread and what it waits for, like jstack. Safe at any time: take two or three, a few seconds apart, when EBX is slow or stuck.</div></div>' +
+      '<button class="secondary small" type="button" data-diag="threads"' + dis + '>' + ic('file', 'sm') + 'Download (.txt)</button></div>' +
+    '<div class="drow"><div><b>Flight recording (JFR)</b><div class="hint">What EBX spends its time and memory on, with low overhead. Open it in JDK Mission Control.</div></div>' +
+      '<span class="dact">' + recHtml + '</span></div>' +
+    '<div class="drow"><div><b>Class histogram</b><div class="hint">Which classes fill the memory. Runs a full garbage collection first: EBX pauses briefly.</div></div>' +
+      '<button class="secondary small" type="button" data-diag="histogram"' + dis + '>' + ic('file', 'sm') + 'Download (.txt)</button></div>' +
+    '<div class="drow"><div><b>Garbage collection</b><div class="hint">Asks Java to free unused memory now. EBX pauses while it runs, and it rarely helps: Java does this by itself.</div></div>' +
+      '<button class="danger small" type="button" data-diag="gc"' + dis + '>' + ic('refresh', 'sm') + 'Run now</button></div>' +
+    logsRow(s) +
+    (busy ? '<div class="hint diagmsg">' + esc(busy) + '...</div>' : d.msg ? '<div class="diagmsg ' + (d.err ? 'pathbad' : 'pathok') + '">' + esc(d.msg) + '</div>' : '') +
+    '<div class="hint">Administrators only. Each action is recorded in Events.</div></div>';
+}
+// ---- log files: a zip of the EBX and application-server logs for a period, made in the background
+function isoDay(dt) { return dt.getFullYear() + '-' + ('0' + (dt.getMonth() + 1)).slice(-2) + '-' + ('0' + dt.getDate()).slice(-2); }
+function logsRow(s) {
+  var d = diagState(s.id), today = isoDay(new Date());
+  var from = d.lFrom || today, to = d.lTo || from, scope = d.lScope || 'critical';
+  var srv = esc(srvName(s));
+  return '<div class="drow logarch"><div><b>Log files</b><div class="hint">EBX and ' + srv + ' logs as one zip · link kept 24 h</div></div>' +
+    '<span class="dact"><label class="plain">From <input type="date" id="lgFrom" value="' + esc(from) + '" max="' + today + '"></label>' +
+      '<label class="plain">to <input type="date" id="lgTo" value="' + esc(to) + '" max="' + today + '"></label>' +
+      '<select id="lgScope" title="Critical: EBX kernel and persistence logs + ' + srv + ' logs. Full: all EBX logs + ' + srv + ' logs.">' +
+        '<option value="critical"' + (scope === 'critical' ? ' selected' : '') + ' title="EBX kernel and persistence logs + ' + srv + ' logs">Critical</option>' +
+        '<option value="full"' + (scope === 'full' ? ' selected' : '') + ' title="All EBX logs + ' + srv + ' logs">Full</option></select>' +
+      '<button class="secondary small" type="button" data-logs="create"' + (d.lBusy ? ' disabled' : '') + '>' + ic('box', 'sm') + 'Create zip</button></span></div>' +
+    '<div id="lgJobs">' + logJobsHtml(s.id) + '</div>';
+}
+function logJobsHtml(id) {
+  var d = diagState(id), jobs = d.logs || [];
+  var rows = jobs.map(function (j) {
+    var what = (j.scope === 'full' ? 'Full' : 'Critical') + ' · ' + esc(j.from) + (j.to !== j.from ? ' to ' + esc(j.to) : '');
+    var st;
+    if (j.state === 'running' || j.state === 'queued') {
+      st = '<span class="inline">' + meter(j.percent, 101, 101) + '<span>' + (j.state === 'queued' ? 'waiting' : j.percent + ' %') + ' · ' + j.filesDone + '/' + j.files + ' files · ' + size(j.bytesDone) + ' of ' + size(j.bytesTotal) + '</span></span>' +
+        ' <button class="secondary small" type="button" data-logdel="' + esc(j.id) + '">Cancel</button>';
+    } else if (j.state === 'ready') {
+      var left = Math.max(0, Math.round((Date.parse(j.expiresAt) - Date.now()) / 3600000));
+      st = '<a class="btn small" href="' + esc(j.download) + '" download="' + esc(j.name) + '">' + ic('file', 'sm') + 'Download ' + esc(j.name) + ' (' + size(j.sizeBytes) + ')</a>' +
+        ' <span class="muted">deleted in ' + (left < 1 ? 'less than an hour' : left + ' h') + '</span>' +
+        ' <button class="danger small" type="button" data-logdel="' + esc(j.id) + '" title="Delete now">' + ic('trash', 'sm') + '</button>';
+    } else if (j.state === 'failed') {
+      st = '<span class="pathbad">' + esc(j.error || 'Failed') + '</span> <button class="secondary small" type="button" data-logdel="' + esc(j.id) + '">Remove</button>';
+    } else {
+      st = '<span class="muted">Cancelled</span> <button class="secondary small" type="button" data-logdel="' + esc(j.id) + '">Remove</button>';
+    }
+    return '<div class="logjob"><span class="lw">' + ic('box', 'sm') + what + (j.by ? ' <span class="muted">by ' + esc(j.by) + '</span>' : '') + '</span><span class="dact">' + st + '</span></div>';
+  }).join('');
+  return (d.lMsg ? '<div class="diagmsg ' + (d.lErr ? 'pathbad' : 'pathok') + '">' + esc(d.lMsg) + '</div>' : '') + rows;
+}
+function logsShow(id) { var box = $('lgJobs'); if (box && state.selected === id) { box.innerHTML = logJobsHtml(id); wireLogJobs(id); } }
+function logsPoll(id) {
+  var d = diagState(id);
+  clearTimeout(d.lTimer);
+  return api('GET', diagUrl(id, 'logs')).then(function (jobs) {
+    d.logs = jobs || [];
+    var active = d.logs.some(function (j) { return j.state === 'running' || j.state === 'queued'; });
+    if (!active && d.lInfo) { d.lMsg = ''; d.lInfo = false; }   // the "Zipping ..." note goes once the link is there
+    logsShow(id);
+    if (active && state.selected === id) {
+      d.lTimer = setTimeout(function () { logsPoll(id); }, 1500);
+    }
+  }).catch(function () { });
+}
+function wireLogJobs(id) {
+  var d = diagState(id);
+  document.querySelectorAll('#lgJobs [data-logdel]').forEach(function (b) {
+    b.onclick = function () {
+      var j = (d.logs || []).filter(function (x) { return x.id === b.dataset.logdel; })[0];
+      if (j && j.state === 'ready' && !confirm('Delete this zip now? The link stops working.')) return;
+      api('DELETE', diagUrl(id, 'logs/' + encodeURIComponent(b.dataset.logdel))).then(function () { d.lMsg = ''; return logsPoll(id); })
+        .catch(function (e) { d.lMsg = e.message; d.lErr = true; logsShow(id); });
+    };
+  });
+}
+function wireLogs(s) {
+  var id = s.id, d = diagState(id);
+  if (!$('lgFrom')) return;
+  $('lgFrom').onchange = function () {
+    d.lFrom = $('lgFrom').value;
+    if (!d.lTo || d.lTo < d.lFrom) { d.lTo = d.lFrom; $('lgTo').value = d.lFrom; }
+  };
+  $('lgTo').onchange = function () { d.lTo = $('lgTo').value; };
+  $('lgScope').onchange = function () { d.lScope = $('lgScope').value; };
+  var btn = document.querySelector('#detail [data-logs="create"]');
+  btn.onclick = function () {
+    var from = $('lgFrom').value, to = $('lgTo').value || from, scope = $('lgScope').value;
+    if (!from) { d.lMsg = 'Choose the start date.'; d.lErr = true; logsShow(id); return; }
+    if (to < from) { d.lMsg = 'The end date is before the start date.'; d.lErr = true; logsShow(id); return; }
+    d.lBusy = true; btn.disabled = true; d.lMsg = 'Listing the log files...'; d.lErr = false; logsShow(id);
+    api('POST', diagUrl(id, 'logs?from=' + from + '&to=' + to + '&logs=' + scope)).then(function (j) {
+      d.lBusy = false; btn.disabled = false;
+      d.lMsg = 'Zipping ' + j.files + ' files (' + size(j.bytesTotal) + ' of logs). The download link appears here when it is ready; you can leave this page.';
+      d.lErr = false; d.lInfo = true;
+      return logsPoll(id);
+    }).catch(function (e) { d.lBusy = false; btn.disabled = false; d.lMsg = e.message; d.lErr = true; logsShow(id); });
+  };
+  wireLogJobs(id);
+  // archives made earlier (maybe by someone else), or still being made when this page was left
+  var active = (d.logs || []).some(function (j) { return j.state === 'running' || j.state === 'queued'; });
+  if (!d.lPolled || active) { d.lPolled = true; logsPoll(id); }
+}
+function diagUrl(id, path) { return 'api/v1/admin/diagnostics/' + encodeURIComponent(id) + '/' + path; }
+// a file answer (thread dump, histogram, recording) becomes a download in the browser
+function diagDownload(method, url, fallbackName) {
+  return fetch(url, { method: method, credentials: 'same-origin' }).then(function (r) {
+    if (!r.ok) return r.text().then(function (t) { var m; try { m = JSON.parse(t).error; } catch (e) { m = null; } throw new Error(m || ('HTTP ' + r.status)); });
+    var cd = r.headers.get('Content-Disposition') || '', m = /filename="?([^";]+)"?/.exec(cd);
+    return r.blob().then(function (b) {
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(b); a.download = m ? m[1] : fallbackName;
+      document.body.appendChild(a); a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      return b.size;
+    });
+  });
+}
+function diagRefresh(id) { if (state.selected === id) renderDetail(id, false); }
+function diagPoll(id) {
+  var d = diagState(id);
+  clearTimeout(d.timer);
+  api('GET', diagUrl(id, 'recording')).then(function (rec) {
+    d.rec = rec;
+    diagRefresh(id);
+    if (rec.state === 'running') d.timer = setTimeout(function () { diagPoll(id); }, Math.min(5000, Math.max(1000, (rec.secondsLeft || 1) * 1000)));
+  }).catch(function () { });
+}
+export function wireDiag(s) {
+  wireLogs(s);
+  var id = s.id, d = diagState(id);
+  if (!d.polled) { d.polled = true; diagPoll(id); }   // a recording started earlier, maybe by someone else
+  function run(label, p) {
+    d.busy = label; d.msg = ''; d.err = false; diagRefresh(id);
+    return p.then(function (msg) { d.busy = ''; d.msg = msg; d.err = false; diagRefresh(id); })
+      .catch(function (e) { d.busy = ''; d.msg = e.message; d.err = true; diagRefresh(id); });
+  }
+  if ($('diagSecs')) $('diagSecs').onchange = function () { d.secs = Number($('diagSecs').value); };
+  document.querySelectorAll('#detail [data-diag]').forEach(function (b) {
+    b.onclick = function () {
+      var a = b.dataset.diag, name = nm(id);
+      if (a === 'threads') run('Taking a thread dump', diagDownload('POST', diagUrl(id, 'thread-dump'), id + '-threads.txt').then(function (n) { return 'Thread dump downloaded (' + Math.max(1, Math.round(n / 1024)) + ' KB).'; }));
+      if (a === 'histogram') {
+        if (!confirm('Take a class histogram of ' + name + '? Java runs a full garbage collection first, so EBX pauses briefly.')) return;
+        run('Taking a class histogram', diagDownload('POST', diagUrl(id, 'class-histogram'), id + '-classes.txt').then(function (n) { return 'Class histogram downloaded (' + Math.max(1, Math.round(n / 1024)) + ' KB).'; }));
+      }
+      if (a === 'gc') {
+        if (!confirm('Run a full garbage collection on ' + name + ' now? EBX pauses while it runs (longer on a large heap).')) return;
+        run('Running garbage collection', api('POST', diagUrl(id, 'gc')).then(function (r) {
+          return 'Heap ' + r.beforeMb + ' MB before, ' + r.afterMb + ' MB after: ' + r.freedMb + ' MB freed in ' + r.tookMs + ' ms.';
+        }));
+      }
+      if (a === 'record') {
+        var secs = Number(($('diagSecs') || {}).value || 120);
+        run('Starting the recording', api('POST', diagUrl(id, 'recording?seconds=' + secs)).then(function (rec) { d.rec = rec; diagPoll(id); return 'Recording started.'; }));
+      }
+      if (a === 'download') run('Downloading the recording', diagDownload('GET', diagUrl(id, 'recording/download'), id + '.jfr').then(function (n) {
+        d.rec = { state: 'none' }; return 'Recording downloaded (' + Math.max(1, Math.round(n / 1048576)) + ' MB).';
+      }));
+      if (a === 'cancel') {
+        if (!confirm('Discard this recording?')) return;
+        run('Discarding', api('DELETE', diagUrl(id, 'recording')).then(function () { d.rec = { state: 'none' }; return 'Recording discarded.'; }));
+      }
+    };
+  });
+}

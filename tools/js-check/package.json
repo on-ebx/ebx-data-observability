@@ -1,0 +1,7 @@
+{
+  "name": "ebx-observability-js-check",
+  "private": true,
+  "description": "Optional check of the page modules in src/main/resources/static/js (not needed to build or run the service)",
+  "scripts": { "check": "node check.js" },
+  "devDependencies": { "acorn": "8.12.1", "eslint-scope": "8.0.2" }
+}

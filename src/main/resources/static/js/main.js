@@ -1,0 +1,60 @@
+/* EBX Observability / EBX Data Observability - live report and configuration.
+ * Native ES modules, no build step, no external libraries. Each file is one area of the screen; this one starts the page. */
+import { $, api, state } from './core.js';
+import { init as init_config } from './config.js';
+import { applyPreset, loadLayoutFromServer, init as init_layout } from './layout.js';
+import { show, init as init_shell } from './shell.js';
+import { loadFleet, renderKpis, init as init_fleet } from './fleet.js';
+import { renderEnvs, renderGlance } from './glance.js';
+import { init as init_charts } from './charts.js';
+import { init as init_alerts } from './alerts.js';
+import { init as init_events } from './events.js';
+import { init as init_known } from './known.js';
+import { init as init_datahealth } from './datahealth.js';
+import { init as init_settings } from './settings.js';
+import { init as init_failover } from './failover.js';
+import { init as init_sso } from './sso.js';
+import { init as init_server } from './server.js';
+import { init as init_secrets } from './secrets.js';
+import { init as init_wizard } from './wizard.js';
+import { init as init_rawfile } from './rawfile.js';
+import './minicharts.js';
+import './detail.js';
+import './diagnostics.js';
+
+// the wiring of each area, once, in this order (the order of the screen areas)
+init_layout();
+init_shell();
+init_fleet();
+init_charts();
+init_alerts();
+init_events();
+init_known();
+init_config();
+init_datahealth();
+init_settings();
+init_failover();
+init_sso();
+init_server();
+init_secrets();
+init_wizard();
+init_rawfile();
+
+// ------------------------------------------------------------------ start
+loadLayoutFromServer().then(function () {
+  applyPreset();
+  if (state.fleet) { renderKpis(state.fleet); renderGlance(state.fleet); renderEnvs(state.fleet.instances || []); }
+});
+api('GET', 'api/v1/me').then(function (me) {
+  state.me = me;
+  $('user').textContent = me.user + (me.admin ? ' · admin' : ' · viewer');
+  if (me.signOut) {
+    var out = document.createElement('a');
+    out.href = 'logout'; out.className = 'signout'; out.textContent = 'Sign out';
+    $('user').after(out);
+  }
+  $('checkNow').classList.toggle('hidden', !me.admin);
+  document.querySelectorAll('.admin-only').forEach(function (el) { el.classList.toggle('hidden', !me.admin); });
+}).catch(function () { }).then(function () {
+  loadFleet().then(function () { show(location.hash.replace('#', '') || 'overview'); });
+});

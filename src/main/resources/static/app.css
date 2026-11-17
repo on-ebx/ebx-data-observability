@@ -361,6 +361,9 @@ th .qhelp { margin-left: 4px; }
 .qtip { position: fixed; z-index: 200; max-width: 320px; background: #07073C; color: #fff; padding: 10px 12px; border-radius: 8px; font: 13px/1.45 var(--font);
   text-transform: none; letter-spacing: 0; font-weight: 400; box-shadow: 0 10px 30px rgba(7,7,60,.25); pointer-events: none; }
 .qtip.hidden { display: none; }
+.qtip.wide { max-width: 460px; }
+.qtip .qline + .qline { margin-top: 3px; }
+.qtip code { font: 12px/1.4 Consolas, "Cascadia Mono", Menlo, monospace; background: rgba(255,255,255,.14); border-radius: 4px; padding: 0 4px; user-select: all; white-space: pre-wrap; overflow-wrap: anywhere; }
 select { appearance: auto; }
 
 /* language picker in the top bar */
@@ -648,3 +651,29 @@ body.is-resizing, body.is-resizing * { cursor: nwse-resize !important; user-sele
 .pathwarn { color: #B26B00; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
 #ssoCheckOut { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
 #ssoCheckOut .pathok, #ssoCheckOut .pathbad, #ssoCheckOut .pathwarn, .ssotest .pathok, .ssotest .pathbad, .ssotest .pathwarn { display: flex; }
+
+/* environment wizard: find EBX on this machine, and what it filled in */
+.fsec-find { grid-column: 1 / -1; background: linear-gradient(0deg, var(--panel), var(--main-soft) 260%); border-color: #D9C4FF; }
+.find-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-bottom: 10px; }
+.find-bar label.plain { margin: 0; display: inline-flex; align-items: center; gap: 6px; text-transform: none; letter-spacing: 0; font-weight: 400; }
+.found-list { display: grid; gap: 8px; margin-bottom: 10px; }
+.found-list .fcard { background: var(--panel); }
+.found-list .fcard.picked { border-color: var(--main); box-shadow: 0 0 0 2px var(--main-soft); }
+.found-list .fcard.other { background: #FAFAFC; }
+.found-list .fcard.other .fi { background: var(--off-bg); color: var(--off); }
+.found-list .fcard b { overflow-wrap: anywhere; }
+.found-list .fcard .hint { overflow-wrap: anywhere; }
+.found-list .more { font-size: 12px; }
+.filled-note { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 6px 12px; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; background: var(--info-bg); color: var(--info); font-size: 13px; }
+.field.found > input, .field.found > select, .segmented.found { border-color: var(--main) !important; background: var(--main-soft); box-shadow: 0 0 0 2px var(--main-soft); transition: background .6s, box-shadow .6s; }
+.field.needs > input { border-color: var(--warn) !important; background: var(--warn-bg); }
+.fbadge { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 8px; font-size: 10px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; vertical-align: 1px; background: var(--main); color: #fff; }
+.fbadge.needs { background: var(--warn); }
+.filled-note > .i { flex: none; margin-top: 2px; }
+.filled-note > span:first-of-type { flex: 1 1 auto; }
+.filled-note > button { flex: none; white-space: nowrap; }
+.field .suggest { margin-top: 4px; font-size: 12px; color: var(--info); overflow-wrap: anywhere; }
+.field .suggest code { font-size: 11px; }
+.gaps { margin-top: 12px; border-radius: 8px; padding: 10px 14px; background: var(--info-bg); color: var(--info); font-size: 13px; }
+.gaps ul { margin: 6px 0 0 18px; padding: 0; }
+.gaps li { margin: 2px 0; }

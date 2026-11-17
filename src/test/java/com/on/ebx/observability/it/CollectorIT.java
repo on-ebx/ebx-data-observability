@@ -92,7 +92,6 @@ class CollectorIT {
         collector.runCycle();
         Snapshot s = prod();
         assertThat(s.getHealth().status()).isEqualTo("UP");
-        assertThat(s.getWorkflow().status()).isEqualTo("OK");
         assertThat(s.getDatabase().status()).isEqualTo("OFF");
         assertThat(s.getChecks()).singleElement().satisfies(c -> {
             assertThat(c.rows()).isEqualTo(1250L);
@@ -103,6 +102,8 @@ class CollectorIT {
         assertThat(s.getEdition()).isEqualTo("full");
         assertThat(registry.get("ebx.obs.up").tag("instance", "prod").gauge().value()).isEqualTo(1.0);
         assertThat(ebx.requests()).noneMatch(r -> r.contains("PUT") || r.contains("POST") || r.contains("DELETE"));
+        // the workflow service is not monitored
+        assertThat(ebx.requests()).noneMatch(r -> r.contains("/rest/workflow/"));
     }
 
     @Test
@@ -114,6 +115,8 @@ class CollectorIT {
         assertThat(s.getChecks()).isEmpty();
         assertThat(s.getTimings()).containsKey("EBX health");
         assertThat(ebx.requests()).noneMatch(r -> r.contains("/data/v1/"));
+        // Lite makes no call with the EBX user at all
+        assertThat(ebx.requests()).noneMatch(r -> r.contains("/rest/workflow/"));
     }
 
     @Test
@@ -124,9 +127,11 @@ class CollectorIT {
         collector.runCycle();
         assertThat(openKeys()).contains("table-stale:CustomerMaster/Customer/root/Customer");
 
-        ebx.route("/ebx-dataservices/rest/workflow/v1/workitems", 401, "{}");
+        // EBX refuses the user: one sign-in alert (not one per table) and advice
+        ebx.route("/ebx-dataservices/rest/data/v1/BCustomerMaster/Customer/root/Customer:count", 401, "{}");
         collector.runCycle();
         assertThat(openKeys()).contains("ebx-auth");
+        assertThat(prod().getAdvice()).anySatisfy(a -> assertThat(a.component()).isEqualTo("signin"));
 
         ebx.route("/ebx-dataservices/rest/health/v1/check", 503, "");
         collector.runCycle();
@@ -141,14 +146,10 @@ class CollectorIT {
         // EBX 5: the REST layer asks for a login before it looks at the path, and there is no health service
         ebx.route("/ebx-dataservices/rest/health/v1/check", 401, "{\"code\":401}");
         ebx.route("/ebx/?repositoryInformationRequest=state", 200, "O");
-        ebx.route("/ebx-dataservices/rest/workflow/v1/workitems", 500, "{}");
         collector.runCycle();
         Snapshot s = prod();
         assertThat(s.getHealth().status()).isEqualTo("UP");
-        assertThat(s.getWorkflow().status()).isEqualTo("UNAVAILABLE");
-        assertThat(s.getWorkflow().error()).isEqualTo(Probes.WORKFLOW_EBX5);
         assertThat(s.isEbx5()).isTrue();
-        assertThat(openKeys()).doesNotContain("workflow-api");
         // data health is not offered: no table is asked, and the report says why
         assertThat(s.getChecks()).isEmpty();
         assertThat(s.getDataNote()).isEqualTo(Probes.DATA_HEALTH_EBX5);
@@ -182,7 +183,6 @@ class CollectorIT {
         assertThat(s.getHealth().error()).isEqualTo(Probes.DR_STANDBY);
         assertThat(s.getOverall()).isEqualTo("OK");
         assertThat(openKeys()).doesNotContain("ebx-down");
-        assertThat(s.getWorkflow().status()).isEqualTo("STANDBY");
         assertThat(s.getChecks()).isEmpty();
         assertThat(s.getAdvice()).anySatisfy(a -> assertThat(a.reason()).isEqualTo(Probes.DR_STANDBY));
         // a standby serves nothing: its health, workflow and data services are not asked
@@ -195,7 +195,6 @@ class CollectorIT {
         ebx.route("/ebx-dataservices/rest/health/v1/check", 200, "OK");
         collector.runCycle();
         assertThat(prod().getHealth().status()).isEqualTo("UP");
-        assertThat(prod().getWorkflow().status()).isEqualTo("OK");
     }
 
     @Test
@@ -207,22 +206,6 @@ class CollectorIT {
         assertThat(prod().getHealth().status()).isEqualTo("DOWN");
         assertThat(prod().getOverall()).isEqualTo("CRITICAL");
         assertThat(openKeys()).contains("ebx-down");
-    }
-
-    @Test
-    void servicesMissingInOlderEbxVersionsDoNotAlert() throws Exception {
-        start("");
-        ebx.route("/ebx-dataservices/rest/workflow/v1/workitems", 404, "{}");
-        collector.runCycle();
-        assertThat(prod().getWorkflow().status()).isEqualTo("UNAVAILABLE");
-        assertThat(openKeys()).doesNotContain("workflow-api", "ebx-auth");
-
-        // EBX 6.2 logs a WARN for every call to the missing service: it is asked once, not on every check
-        long asked = ebx.requests().stream().filter(r -> r.contains("/rest/workflow/v1/")).count();
-        collector.runCycle();
-        collector.runCycle();
-        assertThat(ebx.requests().stream().filter(r -> r.contains("/rest/workflow/v1/")).count()).isEqualTo(asked);
-        assertThat(prod().getWorkflow().status()).isEqualTo("UNAVAILABLE");
     }
 
     @Test

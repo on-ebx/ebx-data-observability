@@ -236,6 +236,8 @@ public class ConfigController {
             m.put("jmxPassword", in.getJmx() == null ? null : SecretResolver.describe(in.getJmx().getPassword()));
             m.put("databaseSource", in.getDatabase() == null ? "auto" : in.getDatabase().getSource());
             m.put("databaseUrl", in.getDatabase() == null ? null : in.getDatabase().getUrl());
+            m.put("databaseUser", in.getDatabase() == null ? null : in.getDatabase().getUser());
+            m.put("databasePassword", in.getDatabase() == null ? null : SecretResolver.describe(in.getDatabase().getPassword()));
             List<Map<String, Object>> paths = new ArrayList<>();
             path(paths, "EBX log folder", in.getLogDir(), true);
             path(paths, "ebx.properties", in.getEbxProperties(), false);
@@ -371,6 +373,9 @@ public class ConfigController {
             String v = e.getValue();
             if (k.equals("obs.security.sso.enabled") && "true".equalsIgnoreCase(v == null ? "" : v.trim())) {
                 throw new IllegalArgumentException("Single sign-on is switched on with Switch on (Configuration > Sign-in), after a test sign-in.");
+            }
+            if (k.equals("obs.data-interval")) {
+                v = dataInterval(v);
             }
             if (k.equals("obs.secrets.master-key")) {
                 requireReference("The master key", v);
@@ -647,7 +652,8 @@ public class ConfigController {
         out.put("health", h);
         boolean ebx5 = probes.isEbx5(in.getId());
         out.put("ebx5", ebx5);
-        out.put("workflow", "UP".equals(h.status()) && !ebx5 ? probes.workflow(in, true) : null);
+        // the EBX user is needed by data health only; checked here once, never on a schedule
+        out.put("signIn", "UP".equals(h.status()) && !ebx5 ? probes.signIn(in) : null);
         out.put("database", probes.database(in));
         out.put("logs", in.getLogDir() == null ? "not configured" : (logs.enabled(in) ? "folder found" : "folder not found: " + in.getLogDir()));
         String tl = in.getServer().getLogDir();
@@ -1117,6 +1123,23 @@ public class ConfigController {
     }
 
     /** Formats durations the way the properties file writes them. */
+    /** Data health runs every 1 min, 5 min, 30 min, 1 h, 6 h or 24 h; the value already set in the file is kept as it is. */
+    private String dataInterval(String v) {
+        Duration d;
+        try {
+            d = v == null || v.isBlank() ? null : org.springframework.boot.convert.DurationStyle.detectAndParse(v.trim());
+        } catch (Exception e) {
+            d = null;
+        }
+        if (d != null && ObsConfig.DATA_INTERVALS.contains(d)) {
+            return ObsConfig.dataIntervalText(d);
+        }
+        if (d != null && d.equals(config.get().getDataInterval())) {
+            return v.trim();
+        }
+        throw new IllegalArgumentException("Data health every: choose 1 min, 5 min, 30 min, 1 h, 6 h or 24 h.");
+    }
+
     static final class ConfigServiceDurations {
         private ConfigServiceDurations() { }
 

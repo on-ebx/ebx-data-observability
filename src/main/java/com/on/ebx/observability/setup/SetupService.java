@@ -4,6 +4,7 @@ import com.on.ebx.observability.api.ConfigController;
 import com.on.ebx.observability.collect.LocalJvmLocator;
 import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.config.EbxPropertiesReader;
+import com.on.ebx.observability.config.JndiDataSourceReader;
 import com.on.ebx.observability.config.InstanceIds;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretCipher;
@@ -62,7 +63,9 @@ public class SetupService {
 
     /** An EBX found running on this machine, with everything the setup can fill in for it. */
     public record Found(String id, String environment, String baseUrl, String folder, String logDir, String ebxProperties,
-                        String serverType, String serverLogDir, String jmxLocalMatch, Integer httpPort, boolean databaseEmbedded, String javaVersion) { }
+                        String serverType, String serverLogDir, String jmxLocalMatch, Integer httpPort, boolean databaseEmbedded, String javaVersion,
+                        String pid, String process, String ebxHome, String serverBase, String database,
+                        String databaseFrom, String databaseUrl, String databaseUser, String databasePassword) { }
 
     public List<Found> discover() {
         List<Found> out = new ArrayList<>();
@@ -78,8 +81,23 @@ public class SetupService {
             String logDir = ebxLogDir(j.ebxHome(), ebxProps);
             String serverLogs = j.serverLogDir() == null ? null : existing(Path.of(j.serverLogDir()));
             String id = uniqueId(suggestId(folder), ids);
+            // ebx.properties without ebx.persistence.url: EBX uses the JNDI datasource jdbc/EBX_REPOSITORY of Tomcat
+            String dbFrom = null;
+            JndiDataSourceReader.DataSource jndi = null;
+            String dbName = databaseName(ebxProps);
+            if (repositoryUrl(ebxProps) != null) {
+                dbFrom = "ebx.properties";
+            } else {
+                jndi = JndiDataSourceReader.find(j.serverBase(), j.serverLogDir() == null ? null : JndiDataSourceReader.serverFolderOfLogs(j.serverLogDir()));
+                if (jndi != null) {
+                    dbFrom = jndi.file();
+                    dbName = databaseNameOfUrl(jndi.url(), false);
+                }
+            }
             out.add(new Found(id, "dev", port == null ? null : "http://localhost:" + port, folder, logDir, ebxProps, j.serverType(), serverLogs,
-                    folder != null ? folder : base, port, embeddedDatabase(ebxProps), j.javaVersion()));
+                    folder != null ? folder : base, port, embeddedDatabase(ebxProps), j.javaVersion(),
+                    j.pid(), j.displayName(), slash(j.ebxHome()), slash(j.serverBase()), dbName,
+                    dbFrom, jndi == null ? null : jndi.url(), jndi == null ? null : jndi.user(), jndi == null ? null : jndi.password()));
         }
         return out;
     }
@@ -297,6 +315,45 @@ public class SetupService {
     }
 
     /** True when the repository is an embedded H2 file: EBX locks it, so a second connection would fail. */
+    private static String slash(String s) {
+        return s == null ? null : s.replace('\\', '/');
+    }
+
+    /** ebx.persistence.url of an ebx.properties; null when the file or the setting is missing. */
+    static String repositoryUrl(String ebxProps) {
+        if (ebxProps == null) {
+            return null;
+        }
+        try {
+            String u = EbxPropertiesReader.read(ebxProps).url();
+            return u == null || u.isBlank() ? null : u;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** The repository database named in ebx.properties, in words (PostgreSQL, Oracle, H2 embedded...); null when unknown. */
+    static String databaseName(String ebxProps) {
+        return databaseNameOfUrl(repositoryUrl(ebxProps), embeddedDatabase(ebxProps));
+    }
+
+    static String databaseNameOfUrl(String url, boolean embedded) {
+        if (url == null || !url.startsWith("jdbc:")) {
+            return null;
+        }
+        String kind = url.substring(5).split("[:;]", 2)[0].toLowerCase(Locale.ROOT);
+        return switch (kind) {
+            case "postgresql" -> "PostgreSQL";
+            case "oracle" -> "Oracle";
+            case "sqlserver" -> "SQL Server";
+            case "db2" -> "Db2";
+            case "mysql" -> "MySQL";
+            case "mariadb" -> "MariaDB";
+            case "h2" -> embedded ? "H2 (embedded)" : "H2";
+            default -> kind;
+        };
+    }
+
     static boolean embeddedDatabase(String ebxProps) {
         if (ebxProps == null) {
             return false;

@@ -17,7 +17,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Test harness: a fake EBX on a random local port that answers the REST calls
- * the module makes (health, data :count and rows, workflow).
+ * the module makes (health, data :count and rows).
  * Routes match the start of "path?query"; the longest matching prefix wins.
  */
 public final class FakeEbx implements AutoCloseable {
@@ -48,7 +48,6 @@ public final class FakeEbx implements AutoCloseable {
         route("/ebx-dataservices/rest/data/v1/BCustomerMaster/Customer/root/Customer?", 200,
                 "{\"rows\":[{\"content\":{\"id\":{\"content\":1}},\"ebx-metadata\":{\"content\":{\"system\":{\"content\":"
                         + "{\"update_time\":{\"content\":\"" + now + "\"}}}}}}]}");
-        route("/ebx-dataservices/rest/workflow/v1/workitems", 200, "{\"rows\":[]}");
     }
 
     public FakeEbx route(String prefix, int status, String body) {

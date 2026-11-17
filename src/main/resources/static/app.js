@@ -28,6 +28,24 @@
     if (s < 172800) return Math.round(s / 3600) + ' h ago';
     return Math.round(s / 86400) + ' days ago';
   }
+  /** "300s", "5m", "6h", "1d" (as the settings file has it) -> seconds; null when unreadable */
+  function durSeconds(t) {
+    var m = String(t || '').trim().match(/^(\d+)\s*(ms|s|m|h|d)?$/i);
+    if (!m) return null;
+    var n = Number(m[1]), u = (m[2] || 's').toLowerCase();
+    return u === 'ms' ? n / 1000 : u === 's' ? n : u === 'm' ? n * 60 : u === 'h' ? n * 3600 : n * 86400;
+  }
+  // data health runs every 1 min, 5 min, 30 min, 1 hr, 6 hr or 24 hr; a value set otherwise in the file is shown as it is,
+  // marked, so saving the other settings does not change it
+  var DATA_CHOICES = { 60: '1m', 300: '5m', 1800: '30m', 3600: '1h', 21600: '6h', 86400: '24h' };
+  function setDataInterval(t) {
+    var sel = $('iData'), sec = durSeconds(t) || 300;
+    Array.prototype.slice.call(sel.querySelectorAll('option[data-other]')).forEach(function (o) { o.remove(); });
+    if (DATA_CHOICES[sec]) { sel.value = DATA_CHOICES[sec]; return; }
+    var o = document.createElement('option');
+    o.value = t; o.dataset.other = '1'; o.textContent = dur(sec) + ' (set in the file; choose one of the others)';
+    sel.appendChild(o); sel.value = t;
+  }
   function dur(sec) {
     if (sec === null || sec === undefined) return '-';
     if (sec < 120) return sec + ' s';
@@ -661,14 +679,12 @@
     var rank = function (e) { e = (e || '').toLowerCase(); return e in order ? order[e] : 9; };
     list = list.slice().sort(function (a, b) { return rank(a.environment) - rank(b.environment); });
     patch($('envs'), list.map(function (s) {
-      var h = s.health || {}, d = s.database || {}, wf = s.workflow || {}, lg = s.logs || {}, jv = s.jvm || {}, tc = s.tomcat || {}, p = s.platform || {};
+      var h = s.health || {}, d = s.database || {}, lg = s.logs || {}, jv = s.jvm || {}, tc = s.tomcat || {}, p = s.platform || {};
       var heap = jv.oldGenAfterGcPercent !== null && jv.oldGenAfterGcPercent !== undefined ? jv.oldGenAfterGcPercent : jv.heapPercent;
       var rows = [
         ['globe', 'EBX', statusChip(h.status, s, 'ebx') + (h.status === 'UP' ? ' <span class="muted">' + esc(h.latencyMs) + ' ms</span>' : '') +
           (h.status === 'STANDBY' ? ' <span class="muted" title="' + esc(h.error || '') + '">DR, ready to take over</span>' : '') + (p.ebxVersion ? ' <span class="muted">v' + esc(p.ebxVersion) + '</span>' : '')],
-        ['db', 'Database', statusChip(d.status, s, 'database') + (d.status === 'UP' ? ' <span class="muted">' + esc(d.product) + ' · ' + esc(d.latencyMs) + ' ms</span>' : '')],
-        s.ebx5 ? ['flow', 'Workflow', '<span class="muted" title="' + esc(wf.error || '') + '">Not supported on EBX 5</span>']
-          : wf.status === 'STANDBY' ? ['flow', 'Workflow', '<span class="muted">Not checked in standby</span>'] : ['flow', 'Workflow', statusChip(wf.status, s, 'workflow')]
+        ['db', 'Database', statusChip(d.status, s, 'database') + (d.status === 'UP' ? ' <span class="muted">' + esc(d.product) + ' · ' + esc(d.latencyMs) + ' ms</span>' : '')]
       ];
       if (jv.status === 'OK') rows.push(['mem', 'Heap', '<span class="inline">' + meter(heap) + '<span>' + pct(heap) + ' of ' + gb(jv.heapMaxMb) + '</span></span>' + why(s, 'jvm')]);
       else if (jv.status && jv.status !== 'OFF') rows.push(['mem', 'JVM', statusChip('ERROR', s, 'jvm')]);
@@ -709,7 +725,7 @@
     ['EBX response', 'health_latency_ms', ' ms'], ['Database response', 'db_latency_ms', ' ms'], ['Heap used', 'jvm_heap_percent', ' %'],
     ['GC time', 'jvm_gc_time_percent', ' %'], ['JVM CPU', 'jvm_cpu_percent', ' %'], ['Busy request threads', 'tomcat_busy_threads', ''],
     ['Requests per minute', 'http_requests_per_min', ''], ['HTTP 5xx per minute', 'http_5xx_per_min', ''], ['Repository heartbeat', 'db_heartbeat_ms', ' ms'],
-    ['Workflow service', 'workflow_latency_ms', ' ms'], ['Free machine RAM', 'machine_free_ram_mb', ' MB']
+    ['Free machine RAM', 'machine_free_ram_mb', ' MB']
   ];
 
   // ------------------------------------------------------------------ diagnostics on the EBX JVM (administrators)
@@ -1345,11 +1361,11 @@
       // monitoring
       $('edSel').value = c.edition === 'full' ? 'full' : 'lite';
       $('edHint').textContent = c.edition === 'full' ? 'Platform, application server and business data.' : 'Platform and application server: EBX, database ping, logs, JMX, failover.';
-      $('iPlatform').value = c.interval || ''; $('iData').value = c.dataInterval || '';
+      $('iPlatform').value = c.interval || ''; setDataInterval(c.dataInterval);
       var t = c.thresholds || {};
       $('tSlow').value = t.slowCheck || ''; $('tHeapW').value = t.heapWarningPercent || ''; $('tHeapC').value = t.heapCriticalPercent || ''; $('tGc').value = t.gcTimePercent || '';
       $('tThreads').value = t.tomcatThreadsPercent || ''; $('t5xx').value = t.http5xxPercent || ''; $('tDb').value = t.dbSlow || '';
-      $('dataEvery').textContent = c.dataInterval || '300s';
+      $('dataEvery').textContent = dur(durSeconds(c.dataInterval) || 300);
       $('cfgMetrics').innerHTML = '<div>Prometheus: ' + (c.metrics.prometheus ? chip('on', 'OK') + ' <code>' + esc(location.origin) + '/actuator/prometheus</code>' : chip('off')) + '</div>' +
         '<div>OTLP push: ' + (c.metrics.otlp ? chip('on', 'OK') : chip('off')) + '</div><div class="hint">Works with Grafana, Datadog, Dynatrace, Splunk and Elastic.</div>';
       var fs = c.full || {};
@@ -2094,7 +2110,8 @@
     $('wLogDir').value = i.logDir || '';
     $('wProps').value = i.ebxProperties || '';
     $('wDbUrl').value = i.databaseUrl || '';
-    $('wDbUser').value = ''; $('wDbPwd').value = '';
+    $('wDbUser').value = i.databaseUser || ''; $('wDbPwd').value = '';
+    $('wDbPwd').placeholder = i.databasePassword && i.databasePassword !== '(not set)' ? 'keep ' + i.databasePassword : '';
     $('wDbOn').checked = i.databaseMonitored !== false;
     $('wDbRow').classList.toggle('hidden', !$('wDbOn').checked);
     $('wServerLogs').value = i.serverLogDir || i.tomcatLogDir || '';
@@ -2106,9 +2123,15 @@
     $('wJmxHost').value = i.jmxHost || ''; $('wJmxPort').value = i.jmxPort || ''; $('wJmxUrl').value = i.jmxUrl || '';
     $('wJmxUser').value = i.jmxUser || ''; $('wJmxPwd').value = '';
     $('wJmxList').innerHTML = '';
+    clearFound();
+    $('wFound').innerHTML = '';
+    $('wFilled').classList.add('hidden');
+    $('wGaps').classList.add('hidden');
     $('wizard').classList.remove('hidden');
     step(1);
     $('wizard').scrollIntoView({ behavior: 'smooth' });
+    // a new environment: look for EBX on this machine at once, so it can be picked before typing anything
+    if (!state.editingId) findEbx();
   }
   // the id shown under the name: a preview of what the service makes from it (it adds -2 when taken)
   function slugId(label) {
@@ -2128,14 +2151,28 @@
       jmxUser: val('wJmxUser'), jmxPassword: val('wJmxPwd'),
       databaseUrl: val('wDbUrl'), databaseUser: val('wDbUser'), databasePassword: val('wDbPwd') };
   }
+  /** What cannot be observed with the form as it is: shown with the test; saving stays possible. */
+  function showGaps() {
+    var g = [];
+    if (!val('wLogDir')) g.push('<b>No EBX log folder</b>: EBX errors and warnings from its logs are not followed (log alerts, error counts).');
+    if (!val('wProps') && $('wDbOn').checked && !val('wDbUrl')) g.push('<b>No ebx.properties</b> (and no JDBC URL): the repository database is not found, so its availability, response time and heartbeat are not checked.');
+    else if (!val('wProps')) g.push('<b>No ebx.properties</b>: the repository settings of EBX are not read from this machine.');
+    if (!val('wServerLogs') && (val('wServerType') === 'auto' || !val('wServerType')) && jmxMode() !== 'local') g.push('<b>No server log folder</b>: application server errors, request rate and HTTP 5xx are not shown.');
+    if (jmxMode() === 'off') g.push('<b>JMX off</b>: memory, GC and threads are not shown.');
+    if (state.cfg && state.cfg.edition === 'full' && !val('wUser')) g.push('<b>No EBX user</b>: the Data health checks cannot read the tables of this environment.');
+    $('wGaps').innerHTML = g.length ? ic('info', 'sm') + ' <b>Not all features can be observed</b> with these settings. You can save now and add them later (Configuration → Environments → Edit).<ul><li>' + g.join('</li><li>') + '</li></ul>' : '';
+    $('wGaps').classList.toggle('hidden', !g.length);
+  }
   function runTest() {
+    showGaps();
     $('wTest').innerHTML = '<span class="muted">Testing ' + esc(val('wUrl')) + '...</span>';
     api('POST', 'api/v1/config/instances/test', instanceForm()).then(function (r) {
       function line(name, v, extra) { return '<tr><td>' + esc(name) + '</td><td>' + (v ? chip(v.status) : chip('skipped')) + '</td><td>' + esc(extra || (v && v.error) || '') + '</td></tr>'; }
       $('wTest').innerHTML = '<table><tbody>' +
         line('EBX health check (no login needed)', r.health, r.health && r.health.status === 'UP' ? r.health.latencyMs + ' ms' : null) +
-        (r.ebx5 ? '<tr><td>Login with the monitoring user (workflow service)</td><td>' + chip('skipped') + '</td><td>' + esc('Not supported on EBX 5: the workflow service is not called, and the monitoring user is not needed for these versions') + '</td></tr>'
-          : line('Login with the monitoring user (workflow service)', r.workflow)) +
+        (r.ebx5 ? '<tr><td>Sign-in with the EBX user (for Data health)</td><td>' + chip('skipped') + '</td><td>' + esc('EBX 5 has no data health, so the EBX user is not needed') + '</td></tr>'
+          : r.signIn && r.signIn.status === 'OFF' ? '<tr><td>Sign-in with the EBX user (for Data health)</td><td>' + chip('skipped') + '</td><td>' + esc('No user given: only the Data health checks (EBX Data Observability) need one') + '</td></tr>'
+          : line('Sign-in with the EBX user (for Data health)', r.signIn, r.signIn && r.signIn.status === 'OK' ? r.signIn.latencyMs + ' ms' : null)) +
         line('Repository database', r.database, r.database && r.database.status === 'UP' ? r.database.product + ', ' + r.database.latencyMs + ' ms' : null) +
         line('JVM over JMX', r.jmx, r.jmx && r.jmx.status === 'OK' ? 'heap ' + pct(r.jmx.heapPercent) + ' of ' + gb(r.jmx.heapMaxMb) + ', ' + r.jmx.threads + ' threads' : null) +
         '<tr><td>EBX log folder</td><td colspan="2">' + esc(r.logs) + '</td></tr><tr><td>' + esc((r.serverName || 'Application server') + ' log folder') + '</td><td colspan="2">' + esc(r.serverLogs) + '</td></tr></tbody></table>';
@@ -2150,22 +2187,224 @@
   }
   document.querySelectorAll('input[name="wJmx"]').forEach(function (r) { r.onchange = function () { setJmxMode(jmxMode()); }; });
   $('wDbOn').onchange = function () { $('wDbRow').classList.toggle('hidden', !$('wDbOn').checked); };
-  $('wJmxFind').onclick = function () {
-    $('wJmxList').innerHTML = '<span class="muted">Looking for Java processes on this machine...</span>';
-    api('GET', 'api/v1/jmx/local').then(function (list) {
-      $('wJmxList').innerHTML = list.length ? '<table><thead><tr><th>PID</th><th>Process</th><th>EBX</th><th></th></tr></thead><tbody>' + list.map(function (j) {
-        return '<tr><td>' + esc(j.pid || '-') + '</td><td>' + esc(j.displayName || '') + '<div class="hint">' + esc(j.error || j.ebxHome || j.serverBase || j.workingDir || '') +
+  // ---- find EBX on this machine and fill the form from it
+  var FIELD_NAMES = { wLabel: 'name', wUrl: 'EBX URL', wLogDir: 'EBX log folder', wProps: 'ebx.properties', wServerType: 'server',
+    wServerLogs: 'server log folder', wJmxMatch: 'Java process', wJmxHttpPort: 'HTTP port', wDbOn: 'database monitoring', wJmx: 'JMX',
+    wDbUrl: 'database JDBC URL', wDbUser: 'database user', wDbPwd: 'database password' };
+  var finder = { ebx: [], jvms: null };
+  function fieldOf(id) { var e = $(id); return e && e.closest('.field'); }
+  function badge(field, text, cls) {
+    if (!field) return;
+    var lab = field.querySelector('label'); if (!lab) return;
+    var b = lab.querySelector('.fbadge'); if (!b) { b = document.createElement('span'); lab.appendChild(b); }
+    b.className = 'fbadge' + (cls ? ' ' + cls : ''); b.textContent = text;
+  }
+  function unmark(field) {
+    if (!field) return;
+    field.classList.remove('found', 'needs');
+    var b = field.querySelector('label .fbadge'); if (b) b.remove();
+    var g = field.querySelector('.suggest'); if (g) g.remove();
+  }
+  function clearFound() {
+    document.querySelectorAll('#wizard .field.found, #wizard .field.needs, #wizard .field .suggest').forEach(function (f) {
+      if (f.classList.contains('suggest')) f.remove(); else unmark(f);
+    });
+    var seg = document.querySelector('#wizard .segmented'); if (seg) seg.classList.remove('found');
+    document.querySelectorAll('#wFound .fcard.picked').forEach(function (c) { c.classList.remove('picked'); });
+  }
+  // a highlight goes away as soon as the field is changed by hand
+  ['wLabel', 'wUrl', 'wUser', 'wPwd', 'wLogDir', 'wProps', 'wServerType', 'wServerLogs', 'wJmxMatch', 'wJmxHttpPort', 'wDbOn', 'wDbUrl', 'wDbUser', 'wDbPwd'].forEach(function (id) {
+    var e = $(id); if (!e) return;
+    ['input', 'change'].forEach(function (ev) { e.addEventListener(ev, function (x) { if (x.isTrusted) unmark(fieldOf(id)); }); });
+  });
+  /** Sets a found value: an empty field takes it; a field the user already filled differently keeps its value and offers it. */
+  function offer(id, value, filled, kept) {
+    if (value === null || value === undefined || value === '') return;
+    var e = $(id), f = fieldOf(id), v = String(value);
+    var cur = e.type === 'checkbox' ? null : String(e.value || '');
+    var empty = cur === '' || (id === 'wServerType' && cur === 'auto');
+    if (empty) {
+      e.value = v; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change'));
+      f.classList.add('found'); badge(f, 'found'); filled.push(FIELD_NAMES[id] || id);
+    } else if (e.type !== 'password' && cur.replace(/\\/g, '/').toLowerCase() !== v.replace(/\\/g, '/').toLowerCase()) {
+      var g = document.createElement('div'); g.className = 'suggest';
+      g.innerHTML = 'Found here: <code translate="no">' + esc(id === 'wServerType' ? (SERVER_NAMES[v] || v) : v) + '</code> <button class="link small" type="button">Use it</button>';
+      g.querySelector('button').onclick = function () { e.value = v; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); unmark(f); f.classList.add('found'); badge(f, 'found'); };
+      f.appendChild(g); kept.push(FIELD_NAMES[id] || id);
+    }
+  }
+  function applyFound(f, card) {
+    clearFound();
+    if (card) card.classList.add('picked');
+    var filled = [], kept = [];
+    if (!val('wLabel')) offer('wLabel', f.label || f.id, filled, kept);   // a name already given is never offered over
+    offer('wUrl', f.baseUrl, filled, kept);
+    offer('wLogDir', f.logDir, filled, kept);
+    offer('wProps', f.ebxProperties, filled, kept);
+    offer('wServerType', f.serverType, filled, kept);
+    offer('wServerLogs', f.serverLogDir, filled, kept);
+    if (jmxMode() === 'off') {
+      setJmxMode('local');
+      var seg = document.querySelector('#wizard .segmented'); if (seg) seg.classList.add('found');
+      filled.push('JMX: this machine');
+    }
+    if (jmxMode() === 'local') {
+      offer('wJmxMatch', f.jmxLocalMatch || f.pid, filled, kept);
+      offer('wJmxHttpPort', f.httpPort, filled, kept);
+    }
+    // the repository database: from ebx.properties (read when checking), from the JNDI datasource jdbc/EBX_REPOSITORY
+    // of the server (filled in here), or to be typed in
+    var dbTodo = false;
+    if ($('wDbOn').checked && !f.databaseEmbedded) {
+      if (f.databaseUrl) {
+        offer('wDbUrl', f.databaseUrl, filled, kept);
+        offer('wDbUser', f.databaseUser, filled, kept);
+        if (f.databasePassword && !val('wDbPwd') && !/^keep /.test($('wDbPwd').placeholder || '')) offer('wDbPwd', f.databasePassword, filled, kept);
+      } else if (!f.databaseFrom && !val('wDbUrl')) {
+        ['wDbUrl', 'wDbUser', 'wDbPwd'].forEach(function (id) { var x = fieldOf(id); x.classList.add('needs'); badge(x, 'to fill', 'needs'); });
+        dbTodo = true;
+      }
+    }
+    // an embedded H2 repository is held open by EBX: it cannot be checked from here
+    if (f.databaseEmbedded && $('wDbOn').checked) {
+      $('wDbOn').checked = false; $('wDbOn').onchange();
+      var df = fieldOf('wDbOn'); df.classList.add('found'); badge(df, 'off: embedded H2'); filled.push('database monitoring off (embedded H2)');
+    }
+    // what only a person can give: the read-only account
+    var todo = [];
+    var needsUser = state.cfg && state.cfg.edition === 'full';   // only data health signs in to EBX
+    if (needsUser && !val('wUser')) { var uf = fieldOf('wUser'); uf.classList.add('needs'); badge(uf, 'to fill', 'needs'); todo.push('read-only EBX user'); }
+    if (needsUser && !val('wPwd') && !/^keep /.test($('wPwd').placeholder || '')) { var pf = fieldOf('wPwd'); pf.classList.add('needs'); badge(pf, 'to fill', 'needs'); todo.push('its password'); }
+    var missing = [];
+    if (!f.logDir) missing.push('EBX log folder');
+    if (!f.ebxProperties) missing.push('ebx.properties');
+    if (dbTodo) todo.push('the database JDBC URL, user and password (ebx.properties has no ebx.persistence.url, and the JNDI datasource jdbc/EBX_REPOSITORY was not found in context.xml or server.xml; or untick the database check)');
+    var dbNote = f.databaseUrl && f.databaseFrom ? ' Database connection read from ' + esc(f.databaseFrom) + ' (JNDI jdbc/EBX_REPOSITORY); it is used read-only.' : '';
+    $('wFilled').innerHTML = ic('check', 'sm') + '<span><b>' + filled.length + ' field' + (filled.length === 1 ? '' : 's') + ' filled in</b> from ' +
+      esc(f.baseUrl || ('process ' + (f.pid || ''))) + (filled.length ? ' (' + esc(filled.join(', ')) + ')' : '') + '. Check the highlighted fields.' +
+      (kept.length ? ' Kept what you typed for ' + esc(kept.join(', ')) + ': the value found is offered under each.' : '') +
+      (todo.length ? ' Still to fill: <b>' + esc(todo.join(' and ')) + '</b>.' : '') +
+      (missing.length ? ' Not found: ' + esc(missing.join(' and ')) + ' (optional; you can save without them).' : '') + dbNote +
+      '</span><span style="flex:1"></span><button class="link small" type="button" id="wClearFound">Clear highlights</button>';
+    $('wFilled').classList.remove('hidden');
+    $('wClearFound').onclick = function () { clearFound(); $('wFilled').classList.add('hidden'); };
+    var first = document.querySelector('#wizard .field.needs input') || document.querySelector('#wizard .field.found input');
+    if (first) { first.scrollIntoView({ behavior: 'smooth', block: 'center' }); if (first.closest('.field.needs')) setTimeout(function () { first.focus({ preventScroll: true }); }, 400); }
+  }
+  // a Java process that is not EBX: only its JVM part (JMX, server type and logs) is used
+  function applyJvm(j, card) {
+    clearFound();
+    if (card) card.classList.add('picked');
+    var filled = [], kept = [];
+    if (jmxMode() === 'off') { setJmxMode('local'); var seg = document.querySelector('#wizard .segmented'); if (seg) seg.classList.add('found'); filled.push('JMX: this machine'); }
+    if (jmxMode() === 'local') {
+      offer('wJmxMatch', j.ebxHome || j.serverBase || j.pid, filled, kept);
+      offer('wJmxHttpPort', (j.httpPorts || [])[0], filled, kept);
+    }
+    offer('wServerType', j.serverType, filled, kept);
+    offer('wServerLogs', j.serverLogDir, filled, kept);
+    $('wFilled').innerHTML = ic('check', 'sm') + '<span><b>' + filled.length + ' field' + (filled.length === 1 ? '' : 's') + ' filled in</b> from process ' + esc(j.pid) +
+      ' (JVM only: it is not an EBX, so the EBX URL and folders are yours to give).</span>';
+    $('wFilled').classList.remove('hidden');
+  }
+  function shortProcess(t) {
+    t = String(t || '');
+    return t.length > 140 ? t.slice(0, 137) + '...' : t;
+  }
+  // the same EBX: same address (localhost, 127.0.0.1 and this host's name count as one), or the same Java process folder
+  function sameUrl(a, b) {
+    function n(u) { return String(u || '').trim().toLowerCase().replace(/\/+$/, '').replace(/\/ebx$/, '')
+      .replace(/\/\/(127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(?=[:\/]|$)/, '//localhost').replace('//' + location.hostname.toLowerCase(), '//localhost'); }
+    return !!a && !!b && n(a) === n(b);
+  }
+  function samePath(a, b) {
+    function n(x) { return String(x || '').trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase(); }
+    return !!a && !!b && n(a) === n(b);
+  }
+  function configuredAs(f) {
+    var known = (state.cfg && state.cfg.instances) || [];
+    return known.filter(function (i) {
+      return i.id !== state.editingId && (sameUrl(f.baseUrl, i.baseUrl) || (i.jmxLocal && samePath(f.jmxLocalMatch, i.jmxLocalMatch)));
+    })[0];
+  }
+  function renderFound() {
+    // EBX already configured as an environment are left out (the one being edited stays)
+    var skipped = [];
+    var fresh = finder.ebx.filter(function (f) { var c = configuredAs(f); if (c) skipped.push(c.label || c.id); return !c; });
+    finder.fresh = fresh;
+    var html = fresh.map(function (f, n) {
+      var meta = [f.folder || f.ebxHome, f.serverType ? (SERVER_NAMES[f.serverType] || f.serverType) : null, f.javaVersion ? 'Java ' + f.javaVersion : null,
+        f.pid ? 'PID ' + f.pid : null, f.database ? 'database ' + f.database + (f.databaseUrl ? ' (JNDI)' : '') : (f.databaseFrom ? null : 'database: not found')].filter(Boolean);
+      return '<div class="fcard" data-found="' + n + '"><div class="fi">' + ic('server') + '</div><div><b translate="no">' + esc(f.baseUrl || 'EBX (HTTP port not found)') + '</b>' +
+        '<div class="hint" translate="no">' + esc(meta.join(' · ')) + '</div></div>' +
+        '<div class="auto"><button type="button" data-use="' + n + '">' + ic('check', 'sm') + 'Use this EBX</button></div></div>';
+    }).join('');
+    if ($('wFindAll').checked && finder.jvms) {
+      var others = finder.jvms.filter(function (j) { return !j.ebx && j.pid && !j.error; });
+      html += others.map(function (j, n) {
+        return '<div class="fcard other" data-jvm="' + n + '"><div class="fi">' + ic('cpu') + '</div><div><b>PID ' + esc(j.pid) + '</b> ' + chip('not EBX', 'off') +
+          (j.serverType ? ' ' + chip(SERVER_NAMES[j.serverType] || j.serverType, 'envtag') : '') +
+          '<div class="hint" translate="no">' + esc(shortProcess(j.displayName)) + (j.httpPorts && j.httpPorts.length ? ' · HTTP ' + esc(j.httpPorts.join(', ')) : '') + '</div></div>' +
+          '<div class="auto"><button class="secondary small" type="button" data-usejvm="' + n + '">Use for JMX only</button></div></div>';
+      }).join('') || '<div class="hint">No other Java process.</div>';
+      finder.others = others;
+    }
+    var skippedNote = skipped.length ? '<div class="hint">Already configured, so not shown: <span translate="no">' + esc(skipped.join(', ')) + '</span>.</div>' : '';
+    if (!fresh.length) {
+      html = '<div class="hint">' + (skipped.length ? 'No other EBX is running on this machine.' :
+        'No EBX is running on this machine (or it runs under another OS user).') + ' Start it and search again, or fill in the form below for an EBX elsewhere.</div>' + html;
+    }
+    html += skippedNote;
+    $('wFound').innerHTML = html;
+    $('wFound').querySelectorAll('[data-use]').forEach(function (b) {
+      b.onclick = function () { applyFound(finder.fresh[Number(b.dataset.use)], b.closest('.fcard')); };
+    });
+    $('wFound').querySelectorAll('[data-usejvm]').forEach(function (b) {
+      b.onclick = function () { applyJvm(finder.others[Number(b.dataset.usejvm)], b.closest('.fcard')); };
+    });
+  }
+  function findEbx() {
+    $('wFindBtn').disabled = true;
+    $('wFound').innerHTML = '<div class="hint">Looking for EBX on this machine...</div>';
+    var wantAll = $('wFindAll').checked;
+    Promise.all([api('GET', 'api/v1/setup/discover'), wantAll ? api('GET', 'api/v1/jmx/local') : Promise.resolve(null)]).then(function (r) {
+      finder.ebx = r[0] || []; finder.jvms = r[1];
+      renderFound();
+    }).catch(function (e) {
+      $('wFound').innerHTML = '<div class="hint">' + esc(e.message) + ' Fill in the form below instead.</div>';
+    }).then(function () { $('wFindBtn').disabled = false; });
+  }
+  $('wFindBtn').onclick = findEbx;
+  $('wFindAll').onchange = function () {
+    if ($('wFindAll').checked && !finder.jvms) {
+      api('GET', 'api/v1/jmx/local').then(function (l) { finder.jvms = l; renderFound(); }).catch(function (e) { toast(e.message, true); });
+    } else renderFound();
+  };
+
+  // JMX section: Java processes on this machine, EBX ones first; others behind "show all"
+  var jmxShowAll = false;
+  function renderJmxList(list) {
+    var shown = jmxShowAll ? list : list.filter(function (j) { return j.ebx; });
+    var hidden = list.length - shown.length;
+    $('wJmxList').innerHTML = (shown.length ? '<table><thead><tr><th>PID</th><th>Process</th><th>EBX</th><th></th></tr></thead><tbody>' + shown.map(function (j) {
+        return '<tr><td>' + esc(j.pid || '-') + '</td><td>' + esc(shortProcess(j.displayName)) + '<div class="hint">' + esc(j.error || j.ebxHome || j.serverBase || j.workingDir || '') +
           (j.httpPorts && j.httpPorts.length ? ' · HTTP ' + j.httpPorts.join(', ') : '') + '</div></td><td>' + (j.ebx ? chip('EBX', 'OK') : '') + (j.serverType ? ' ' + chip(SERVER_NAMES[j.serverType] || j.serverType, 'envtag') : '') + '</td>' +
           '<td>' + (j.pid && !j.error ? '<button class="secondary small" data-pick="' + esc(j.ebxHome || j.serverBase || j.pid) + '" data-port="' + esc((j.httpPorts || [])[0] || '') +
             '" data-type="' + esc(j.serverType || '') + '" data-logs="' + esc(j.serverLogDir || '') + '">Use</button>' : '') + '</td></tr>';
-      }).join('') + '</tbody></table>' : '<span class="muted">No other Java process found.</span>';
-      document.querySelectorAll('[data-pick]').forEach(function (b) { b.onclick = function () {
-        $('wJmxMatch').value = b.dataset.pick; $('wJmxHttpPort').value = b.dataset.port || '';
-        // the server type and log folder come with it, unless already filled in
-        if (b.dataset.type && val('wServerType') === 'auto') $('wServerType').value = b.dataset.type;
-        if (b.dataset.logs && !val('wServerLogs')) $('wServerLogs').value = b.dataset.logs;
-      }; });
-    }).catch(function (e) { $('wJmxList').textContent = e.message; });
+      }).join('') + '</tbody></table>' : '<span class="muted">' + (list.length ? 'No EBX among the Java processes on this machine.' : 'No other Java process found.') + '</span>') +
+      (hidden ? ' <button class="link small" type="button" id="wJmxAll">Show the ' + hidden + ' other Java process' + (hidden === 1 ? '' : 'es') + '</button>' :
+        jmxShowAll && list.some(function (j) { return !j.ebx; }) ? ' <button class="link small" type="button" id="wJmxAll">EBX only</button>' : '');
+    if ($('wJmxAll')) $('wJmxAll').onclick = function () { jmxShowAll = !jmxShowAll; renderJmxList(list); };
+    document.querySelectorAll('[data-pick]').forEach(function (b) { b.onclick = function () {
+      $('wJmxMatch').value = b.dataset.pick; $('wJmxHttpPort').value = b.dataset.port || '';
+      // the server type and log folder come with it, unless already filled in
+      if (b.dataset.type && val('wServerType') === 'auto') $('wServerType').value = b.dataset.type;
+      if (b.dataset.logs && !val('wServerLogs')) $('wServerLogs').value = b.dataset.logs;
+    }; });
+  }
+  $('wJmxFind').onclick = function () {
+    $('wJmxList').innerHTML = '<span class="muted">Looking for Java processes on this machine...</span>';
+    api('GET', 'api/v1/jmx/local').then(renderJmxList).catch(function (e) { $('wJmxList').textContent = e.message; });
   };
   $('addEnv').onclick = function () { openWizard(null); };
   $('wCancel').onclick = function () { $('wizard').classList.add('hidden'); };

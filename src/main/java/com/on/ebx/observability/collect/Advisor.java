@@ -53,13 +53,10 @@ public final class Advisor {
             default -> { }
         }
 
-        Snapshot.Workflow wf = s.getWorkflow();
-        switch (wf.status()) {
-            case "AUTH" -> a.add(new Snapshot.Advice("WARNING", "workflow", "EBX refused user '" + in.getUser() + "'.",
-                    "Check that the user exists in this EBX and that the password reference resolves to its password."));
-            case "UNAVAILABLE" -> a.add(new Snapshot.Advice("INFO", "workflow", wf.error(), "Nothing to fix; this EBX version has no workflow REST service."));
-            case "ERROR" -> a.add(new Snapshot.Advice("WARNING", "workflow", wf.error(), "Check the workflow engine in EBX and workflow.log."));
-            default -> { }
+        // the EBX user is used by data health only: a refusal shows there
+        if (s.getChecks() != null && s.getChecks().stream().anyMatch(Probes::refused)) {
+            a.add(new Snapshot.Advice("WARNING", "signin", "EBX refused user '" + in.getUser() + "' for the data health checks.",
+                    "Check that the user exists in this EBX, can read the checked tables, and that the password reference resolves to its password."));
         }
 
         Snapshot.Jvm j = s.getJvm();

@@ -12,7 +12,8 @@ public class Snapshot {
     public record Database(String status, String product, long latencyMs, String error) { }
 
 
-    public record Workflow(String status, long latencyMs, String error) { }
+    /** The EBX user signing in to the data service (Test button only). */
+    public record SignIn(String status, long latencyMs, String error) { }
 
     public record Logs(boolean enabled, int errors, int warnings, int ignored, Long heartbeatMs, String lastError) { }
 
@@ -88,7 +89,7 @@ public class Snapshot {
     public void setAppServerName(String appServerName) { this.appServerName = appServerName; }
     /** why data health does not run here (EBX 5.9 and 5.10), or null */
     private String dataNote;
-    /** true for EBX 5.9 and 5.10: no workflow service and no data health */
+    /** true for EBX 5.9 and 5.10: no data health */
     private boolean ebx5;
     public String getDataNote() { return dataNote; }
     public void setDataNote(String dataNote) { this.dataNote = dataNote; }
@@ -98,7 +99,6 @@ public class Snapshot {
     private long cycleMs;
     private Health health = new Health("UNKNOWN", 0, 0, null);
     private Database database = new Database("OFF", null, 0, null);
-    private Workflow workflow = new Workflow("UNKNOWN", 0, null);
     private Logs logs = new Logs(false, 0, 0, 0, null, null);
     private List<TableCheck> checks = new ArrayList<>();
     private Jvm jvm = Jvm.off();
@@ -153,8 +153,6 @@ public class Snapshot {
     public void setHealth(Health health) { this.health = health; }
     public Database getDatabase() { return database; }
     public void setDatabase(Database database) { this.database = database; }
-    public Workflow getWorkflow() { return workflow; }
-    public void setWorkflow(Workflow workflow) { this.workflow = workflow; }
     public Logs getLogs() { return logs; }
     public void setLogs(Logs logs) { this.logs = logs; }
     public List<TableCheck> getChecks() { return checks; }

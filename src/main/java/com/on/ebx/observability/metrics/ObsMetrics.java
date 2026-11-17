@@ -42,9 +42,6 @@ public class ObsMetrics {
         if (s.getLogs().heartbeatMs() != null) {
             gauge("ebx.obs.db.heartbeat.ms", t, s.getLogs().heartbeatMs());
         }
-        if (!"OFF".equals(s.getWorkflow().status())) {
-            gauge("ebx.obs.workflow.latency.ms", t, s.getWorkflow().latencyMs());
-        }
         if (s.getLogs().enabled()) {
             gauge("ebx.obs.log.errors", t, s.getLogs().errors());
             gauge("ebx.obs.log.warnings", t, s.getLogs().warnings());

@@ -128,12 +128,10 @@ public class AlertEngine {
         }
 
         if (!down) {
-            if ("AUTH".equals(s.getWorkflow().status())) {
+            // the EBX user is used by data health only: one alert when EBX refuses it, not one per table
+            if (s.getChecks() != null && s.getChecks().stream().anyMatch(com.on.ebx.observability.collect.Probes::refused)) {
                 c.add(new Candidate("ebx-auth", Alert.Severity.WARNING, "EBX " + id + " refused the monitoring user",
-                        "Check user '" + in.getUser() + "' and its password reference."));
-            }
-            if ("ERROR".equals(s.getWorkflow().status())) {
-                c.add(new Candidate("workflow-api", Alert.Severity.WARNING, "Workflow service on " + id + " is failing", s.getWorkflow().error()));
+                        "Check user '" + in.getUser() + "' and its password reference; the data health checks cannot read the tables."));
             }
             for (Snapshot.TableCheck t : s.getChecks()) {
                 switch (t.status()) {

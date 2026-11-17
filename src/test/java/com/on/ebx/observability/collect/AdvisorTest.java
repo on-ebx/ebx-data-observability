@@ -28,9 +28,10 @@ class AdvisorTest {
     void refusedSignInExplainsWhyAndHowToFix() {
         Snapshot s = new Snapshot();
         s.setHealth(new Snapshot.Health("UP", 200, 20, null));
-        s.setWorkflow(new Snapshot.Workflow("AUTH", 5, "HTTP 401"));
+        s.setChecks(new java.util.ArrayList<>(java.util.List.of(new Snapshot.TableCheck("ds/d/root/T", "ds", "d", "/root/T", null, null, false, null, null,
+                "ERROR", "HTTP 401 (Unauthorized)"))));
         assertThat(Advisor.advise(cfg, cfg.getInstances().get(0), s)).anySatisfy(x -> {
-            assertThat(x.component()).isEqualTo("workflow");
+            assertThat(x.component()).isEqualTo("signin");
             assertThat(x.reason()).contains("obs-reader");
         });
     }
@@ -47,7 +48,6 @@ class AdvisorTest {
     void healthyEnvironmentNeedsNoAdvice() {
         Snapshot s = new Snapshot();
         s.setHealth(new Snapshot.Health("UP", 200, 20, null));
-        s.setWorkflow(new Snapshot.Workflow("OK", 10, null));
         assertThat(Advisor.advise(cfg, cfg.getInstances().get(0), s)).noneMatch(x -> "ERROR".equals(x.level()));
     }
 }

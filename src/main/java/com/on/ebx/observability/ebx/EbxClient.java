@@ -24,7 +24,6 @@ public class EbxClient {
     /** Repository state, no login: O owner, S standby, N not owner, D stopped. Answered by EBX 5.9 and later. */
     public static final String REPOSITORY_STATE = "/ebx/?repositoryInformationRequest=state";
     public static final String DATA = "/ebx-dataservices/rest/data/v1/";
-    public static final String WORKFLOW_ITEMS = "/ebx-dataservices/rest/workflow/v1/workitems?pageSize=5";
 
     public record Result(int status, String body, long millis, String error) {
         public boolean ok() {

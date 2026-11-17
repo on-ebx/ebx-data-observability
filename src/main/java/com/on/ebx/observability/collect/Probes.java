@@ -2,6 +2,7 @@ package com.on.ebx.observability.collect;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.on.ebx.observability.config.EbxPropertiesReader;
+import com.on.ebx.observability.config.JndiDataSourceReader;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
 import com.on.ebx.observability.ebx.EbxClient;
@@ -45,7 +46,8 @@ public class Probes {
     // ---------------------------------------------------------------- platform health
     /** environment id -> true when it is an EBX 5 (5.9, 5.10): it has no health service, and no data health (see below) */
     private final Map<String, Boolean> ebx5 = new ConcurrentHashMap<>();
-    /** environment id -> when it last answered without a health service; asked again after {@link #WORKFLOW_RECHECK} */
+    /** environment id -> when it last answered without a health service; asked again after {@link #SERVICE_RECHECK} */
+    static final long SERVICE_RECHECK = Duration.ofHours(6).toMillis();
     private final Map<String, Long> healthServiceMissing = new ConcurrentHashMap<>();
 
     /** True once the environment answered like EBX 5.9 or 5.10. */
@@ -83,7 +85,7 @@ public class Probes {
             }
         }
         Long since = healthServiceMissing.get(in.getId());
-        if (since != null && System.currentTimeMillis() - since < WORKFLOW_RECHECK) {
+        if (since != null && System.currentTimeMillis() - since < SERVICE_RECHECK) {
             // known EBX 5: no call to the missing health service, which EBX would log as a refused request every check
             Snapshot.Health legacy = repositoryState(in);
             if (legacy != null) {
@@ -153,7 +155,15 @@ public class Probes {
                     return new DbTarget(null, null, null, repo.factory(), "SAP HANA is not supported");
                 }
                 if (repo.url() == null) {
-                    return new DbTarget(null, null, null, repo.factory(), "ebx.persistence.url is not set in " + in.getEbxProperties());
+                    // EBX then uses the JNDI datasource jdbc/EBX_REPOSITORY of the application server
+                    JndiDataSourceReader.DataSource ds = JndiDataSourceReader.find(
+                            JndiDataSourceReader.serverFolderOfLogs(in.getServer() == null ? null : in.getServer().getLogDir()));
+                    if (ds != null) {
+                        return new DbTarget(ds.url(), ds.user(), ds.password(), product(ds.url()), null);
+                    }
+                    return new DbTarget(null, null, null, repo.factory(), "ebx.persistence.url is not set in " + in.getEbxProperties()
+                            + ", and the JNDI datasource " + JndiDataSourceReader.NAME + " was not found in the server's context.xml or server.xml: "
+                            + "give the database JDBC URL, user and password for this environment.");
                 }
                 return new DbTarget(repo.url(), repo.user(), repo.password(), repo.factory(), null);
             } catch (Exception e) {
@@ -203,7 +213,7 @@ public class Probes {
         }
         loadDriver(t.url());
         DriverManager.setLoginTimeout((int) Math.max(1, in.getTimeout().getSeconds()));
-        try (Connection c = DriverManager.getConnection(t.url(), p); Statement s = c.createStatement()) {
+        try (Connection c = DriverManager.getConnection(t.url(), p); Statement s = readOnly(c).createStatement()) {
             s.setQueryTimeout((int) Math.max(1, in.getTimeout().getSeconds()));
             try (ResultSet rs = s.executeQuery(EbxPropertiesReader.validationQuery(t.url()))) {
                 rs.next();
@@ -213,6 +223,16 @@ public class Probes {
             return new Snapshot.Database("DOWN", t.product(), (System.nanoTime() - t0) / 1_000_000,
                     e.getClass().getSimpleName() + ": " + e.getMessage());
         }
+    }
+
+    /** The check only reads: the connection is read-only (where the driver supports it). */
+    static Connection readOnly(Connection c) {
+        try {
+            c.setReadOnly(true);
+        } catch (Exception e) {
+            // drivers without read-only mode: the check runs SELECT 1 only
+        }
+        return c;
     }
 
     /** Registers the JDBC driver explicitly; ServiceLoader discovery is unreliable inside an executable jar. */
@@ -255,63 +275,37 @@ public class Probes {
         return "jdbc";
     }
 
-    // ---------------------------------------------------------------- workflow
-    /**
-     * EBX before 6.3 has no workflow REST category: each call answers 404 and EBX writes a WARN line
-     * ("Operation handler for [workflow] REST category and [v1] version is not found") in its own log.
-     * Once an instance answers like that, it is not asked again for {@link #WORKFLOW_RECHECK},
-     * or until EBX restarts ({@link #forgetWorkflowAnswer}), so the EBX log stays clean.
-     */
-    static final long WORKFLOW_RECHECK = Duration.ofHours(6).toMillis();
-    private final Map<String, Long> workflowMissing = new ConcurrentHashMap<>();
-
+    // ---------------------------------------------------------------- sign-in (Test button only)
     /** Called when EBX comes back after being down: it may have been upgraded meanwhile. */
-    public void forgetWorkflowAnswer(String instanceId) {
-        workflowMissing.remove(instanceId);
+    public void forgetServiceAnswers(String instanceId) {
         healthServiceMissing.remove(instanceId);
     }
 
-    public Snapshot.Workflow workflow(ObsConfig.Instance in) {
-        return workflow(in, false);
-    }
-
-    /** @param ask true to call EBX even when it is known to have no workflow service (the "Test" button) */
-    public Snapshot.Workflow workflow(ObsConfig.Instance in, boolean ask) {
+    /**
+     * Whether EBX accepts the EBX user, for the Test button of the environment wizard only (never on a schedule):
+     * one read of the dataspace list of the data service (2 rows: EBX answers HTTP 400 to a page size below 2), which data health uses too. OFF without a user.
+     */
+    public Snapshot.SignIn signIn(ObsConfig.Instance in) {
         if (in.getUser() == null || in.getUser().isBlank()) {
-            return new Snapshot.Workflow("OFF", 0, "No EBX user configured");
+            return new Snapshot.SignIn("OFF", 0, "No EBX user given");
         }
-        if (isEbx5(in.getId())) {
-            // EBX 5.9 and 5.10 have no workflow REST category and answer HTTP 500 with an ERROR stack trace
-            // ("REST category not supported [workflow]") in their dataservices log: never asked
-            return new Snapshot.Workflow("UNAVAILABLE", 0, WORKFLOW_EBX5);
-        }
-        Long missingSince = workflowMissing.get(in.getId());
-        if (!ask && missingSince != null && System.currentTimeMillis() - missingSince < WORKFLOW_RECHECK) {
-            return new Snapshot.Workflow("UNAVAILABLE", 0, NO_WORKFLOW_API);
-        }
-        EbxClient.Result r = ebx.get(in, EbxClient.WORKFLOW_ITEMS, true);
+        EbxClient.Result r = ebx.get(in, EbxClient.DATA + "?pageSize=2", true);   // EBX refuses a page size below 2 (HTTP 400)
         if (!r.reachable()) {
-            return new Snapshot.Workflow("ERROR", r.millis(), r.error());
+            return new Snapshot.SignIn("ERROR", r.millis(), r.error());
         }
         if (r.status() == 401 || r.status() == 403) {
-            return new Snapshot.Workflow("AUTH", r.millis(), "EBX refused the credentials (HTTP " + r.status() + ")");
+            return new Snapshot.SignIn("AUTH", r.millis(), "EBX refused the user (HTTP " + r.status() + ")");
         }
         if (!r.ok()) {
-            if (r.status() == 404) {
-                workflowMissing.put(in.getId(), System.currentTimeMillis());
-                return new Snapshot.Workflow("UNAVAILABLE", r.millis(), NO_WORKFLOW_API);
-            }
-            return new Snapshot.Workflow("ERROR", r.millis(), "Workflow service returned HTTP " + r.status());
+            return new Snapshot.SignIn("ERROR", r.millis(), "The data service answered HTTP " + r.status());
         }
-        workflowMissing.remove(in.getId());
-        return new Snapshot.Workflow("OK", r.millis(), null);
+        return new Snapshot.SignIn("OK", r.millis(), null);
     }
 
-    public static final String WORKFLOW_EBX5 = "The workflow service is not supported on EBX 5.9 and 5.10: they have no workflow REST service "
-            + "(it arrived in EBX 6.3), so it is not called.";
-
-    static final String NO_WORKFLOW_API = "This EBX version has no workflow REST service (it arrived in EBX 6.3; EBX 5.9, 5.10 and earlier 6.x have none); "
-            + "checked again every 6 hours and after EBX restarts";
+    /** A data health check that EBX refused for the EBX user (HTTP 401 or 403). */
+    public static boolean refused(Snapshot.TableCheck t) {
+        return t != null && "ERROR".equals(t.status()) && t.error() != null && t.error().matches("HTTP 40[13]\\b.*");
+    }
 
     // ---------------------------------------------------------------- business-critical tables
     public Snapshot.TableCheck table(ObsConfig.Instance in, ObsConfig.Check c) {

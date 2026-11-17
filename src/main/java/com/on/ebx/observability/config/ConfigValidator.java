@@ -88,7 +88,8 @@ public class ConfigValidator {
                 w.add(new Warning(Level.INFO, p + ".enabled", "Environment '" + in.getId() + "' is disabled and not checked."));
                 continue;
             }
-            checkSecret(w, p + ".password", in.getPassword(), in.getUser() != null);
+            // the EBX user is used by data health (EBX Data Observability) only
+            checkSecret(w, p + ".password", in.getPassword(), in.getUser() != null && c.isFullEdition());
             if ("shared-folder".equalsIgnoreCase(in.getLogs())) {
                 if (in.getLogDir() == null || !Files.isDirectory(Path.of(in.getLogDir()))) {
                     w.add(new Warning(Level.WARNING, p + ".log-dir", "Log folder not found: " + in.getLogDir() + ". Log checks are off for " + in.getId() + "."));
@@ -274,8 +275,19 @@ public class ConfigValidator {
         if (c.getInterval() != null && c.getInterval().toMillis() < 2000) {
             w.add(new Warning(Level.WARNING, "obs.interval", "Platform checks run more often than every 2 s; this adds load on EBX."));
         }
-        if (c.isFullEdition() && c.getDataInterval() != null && c.getDataInterval().toSeconds() < 30) {
-            w.add(new Warning(Level.WARNING, "obs.data-interval", "Data health runs more often than every 30 s; record counts read EBX tables, keep it at 30 s or more."));
+        if (c.isFullEdition() && c.getDataInterval() != null && !ObsConfig.DATA_INTERVALS.contains(c.getDataInterval())) {
+            w.add(new Warning(Level.WARNING, "obs.data-interval", "Data health every " + c.getDataInterval().toSeconds()
+                    + " s is not one of the choices: use 1m, 5m, 30m, 1h, 6h or 24h (Configuration > Monitoring)."));
+        }
+        if (c.isFullEdition() && c.getDataInterval() != null) {
+            // a freshness limit shorter than the interval is only noticed at the next check
+            for (ObsConfig.Check k : c.getChecks()) {
+                if (k.getFreshness() != null && k.getFreshness().compareTo(c.getDataInterval()) < 0) {
+                    w.add(new Warning(Level.INFO, "obs.checks", "Data health runs every " + c.getDataInterval().toSeconds()
+                            + " s, longer than the freshness limit of " + k.getTable() + ": a table that stops changing is noticed only at the next check."));
+                    break;
+                }
+            }
         }
         if (!c.isFullEdition() && !c.getChecks().isEmpty()) {
             w.add(new Warning(Level.INFO, "obs.checks", "Business-critical data checks run only in EBX Data Observability (obs.edition=full)."));
@@ -494,7 +506,7 @@ public class ConfigValidator {
     private void checkSecret(List<Warning> w, String key, String value, boolean required) {
         if (value == null || value.isBlank()) {
             if (required) {
-                w.add(new Warning(Level.WARNING, key, "No password is set; authenticated EBX checks (workflow, tables) will fail."));
+                w.add(new Warning(Level.WARNING, key, "No password is set; the data health checks (tables) will fail."));
             }
             return;
         }

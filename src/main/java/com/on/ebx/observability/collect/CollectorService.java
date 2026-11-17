@@ -51,7 +51,6 @@ public class CollectorService {
     private final FullEdition full;
     private final FailoverService failover;
     private final Set<String> busy = ConcurrentHashMap.newKeySet();
-    private final Map<String, Long> lastServices = new ConcurrentHashMap<>();
     private final Map<String, Long> lastData = new ConcurrentHashMap<>();
     private final Map<String, Long> lastDetail = new ConcurrentHashMap<>();
 
@@ -242,7 +241,7 @@ public class CollectorService {
         s.setHealth(h);
         if ("UP".equals(h.status()) && prev != null && prev.getHealth() != null && !"UP".equals(prev.getHealth().status())) {
             // EBX is back: it may have been upgraded, so ask again which REST services it has
-            probes.forgetWorkflowAnswer(in.getId());
+            probes.forgetServiceAnswers(in.getId());
         }
         store.sample(in.getId(), "health_up", null, "UP".equals(h.status()) ? 1 : 0);
         boolean standby = Probes.STANDBY.equals(h.status());
@@ -257,22 +256,6 @@ public class CollectorService {
 
         s.setEbx5(probes.isEbx5(in.getId()));
         boolean up = "UP".equals(h.status());
-        // EBX workflow service: at most every 30 s, whatever the platform interval
-        Duration servicesEvery = max(cfg.getInterval(), Duration.ofSeconds(30));
-        if (standby) {
-            // a DR EBX in standby serves nothing: its services are not called
-            s.setWorkflow(new Snapshot.Workflow(Probes.STANDBY, 0, "Not checked while this DR environment is in standby"));
-        } else if (up && (force || prev == null || due(lastServices, in.getId(), servicesEvery))) {
-            lastServices.put(in.getId(), System.currentTimeMillis());
-            Snapshot.Workflow wf = timed(s, "Workflow service", () -> probes.workflow(in));
-            s.setWorkflow(wf);
-            if ("OK".equals(wf.status())) {
-                store.sample(in.getId(), "workflow_latency_ms", null, wf.latencyMs());
-            }
-        } else if (prev != null) {
-            s.setWorkflow(prev.getWorkflow());
-        }
-
         // data health (EBX Data Observability only), on its own, slower interval
         if (fullEdition && probes.isEbx5(in.getId())) {
             // EBX 5.9 and 5.10 lack the REST services data health needs: no table is asked

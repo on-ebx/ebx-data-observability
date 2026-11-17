@@ -5,9 +5,8 @@ An ON EBX accelerator: a standalone Spring Boot service that watches one or many
 | What it watches | How |
 |---|---|
 | EBX up / down / slow | `/ebx-dataservices/rest/health/v1/check` (no login needed) |
-| Repository database up / slow | JDBC connect + `SELECT 1`, using the same connection as `ebx.properties` (PostgreSQL, Oracle, SQL Server, Azure SQL, H2; SAP HANA is not supported) |
+| Repository database up / slow | JDBC connect + `SELECT 1` on a read-only connection, using the same connection as `ebx.properties`, or, when it has no `ebx.persistence.url`, the JNDI datasource `jdbc/EBX_REPOSITORY` of Tomcat (`conf/context.xml`, `conf/Catalina/<host>/*.xml` or `conf/server.xml`, found from the server log folder) (PostgreSQL, Oracle, SQL Server, Azure SQL, H2; SAP HANA is not supported) |
 | Repository heartbeat slowness | `Long heartbeat update of N ms` in `persistence.log` |
-| Workflow service | EBX workflow REST service |
 | Business-critical tables | Row count (`:count`) and last change time (`ebx-metadata.system.update_time`) through the data REST service |
 | Errors in the logs | Follows `ebxLog/*.log`, groups errors per file, applies known-issue rules |
 | Application server errors, request rate, HTTP 5xx | Follows the server's log folder: Tomcat, JBoss EAP / WildFly or WebSphere Liberty (see [Application servers](#application-servers-tomcat-jboss-eap-liberty)) |
@@ -28,10 +27,10 @@ Every edition provides:
 
 | `obs.edition` | Name | What runs |
 |---|---|---|
-| `lite` (default) | **EBX Observability** | EBX and application-server health: health check, database ping, workflow, EBX and server logs, JMX; alerts; standby failover (`obs.failover.*`) |
+| `lite` (default) | **EBX Observability** | EBX and application-server health: health check, database ping, EBX and server logs, JMX; alerts; standby failover (`obs.failover.*`) |
 | `full` | **EBX Data Observability** | Everything in Lite, plus business data health (`obs.checks`, picked from a dataspace / dataset / table browser), the detailed JVM view, deeper database checks, archive, on-call and companion tools (`obs.full.*`) |
 
-Platform checks run every `obs.interval` (default 5 s); data checks every `obs.data-interval` (default 300 s). Any check slower than `obs.thresholds.slow-check` (default 10 s) raises a warning. Switch the edition in **Configuration → Monitoring** or in the file; no restart needed. See `EDITIONS.md`.
+Platform checks run every `obs.interval` (default 5 s); data checks every `obs.data-interval`: 1 min, 5 min (default), 30 min, 1 h, 6 h or 24 h, chosen in **Configuration → Monitoring** (`1m`, `5m`, `30m`, `1h`, `6h`, `24h` in the file). Any check slower than `obs.thresholds.slow-check` (default 10 s) raises a warning. Switch the edition in **Configuration → Monitoring** or in the file; no restart needed. See `EDITIONS.md`.
 
 ### Report
 
@@ -130,13 +129,12 @@ set EBX_DEV_OBS_PASSWORD=password-of-obs-reader
 set OBS_MCP_TOKEN_CLAUDE=long-random-token
 ```
 
-In EBX, create a user such as `obs-reader` with **read-only** access to the dataspaces you check. The user needs no write rights and no admin role.
+The EBX user is used only by the data health checks of **EBX Data Observability** (`full`): **EBX Observability** (`lite`) makes no call that needs a login, and the user can be left empty. For `full`, create a user in EBX such as `obs-reader` with **read-only** access to the dataspaces you check. The user needs no write rights and no admin role. If EBX refuses it, one "refused the monitoring user" alert is raised for the environment (not one per table).
 
 | Check | EBX permission |
 |---|---|
 | EBX up / down (health check) | None; no login is used |
 | Key tables | Read access to each dataspace and dataset in `obs.checks` |
-| Workflow service | A valid login only (it lists work items offered to the user) |
 
 1. Create the user in Administration → Users.
 2. Give it a role such as `Observability reader`.
@@ -144,6 +142,8 @@ In EBX, create a user such as `obs-reader` with **read-only** access to the data
 4. Set the password environment variable named in `obs.instances[n].password`.
 
 HTTP 401 answers in the server's access log mean EBX does not recognise the user or the password. If no admin password is set, the service prints a one-time password in its log.
+
+The connection is read-only and runs only `SELECT 1`. When `ebx.properties` has no `ebx.persistence.url`, the module reads the `jdbc/EBX_REPOSITORY` datasource from Tomcat's `context.xml` or `server.xml` (including a `ResourceLink` to a global resource and `${...}` from `catalina.properties`); the wizard's **Find EBX on this machine** fills the JDBC URL, user and password from it. If it cannot be read, the wizard marks the JDBC fields to fill in.
 
 Database monitoring is on by default. To keep the module away from an environment's repository database, set `obs.instances[n].database.enabled=false`, or untick **Monitor the repository database** in the wizard. The ping and the heartbeat alerts then stop for that environment; everything else keeps working.
 
@@ -155,7 +155,6 @@ The service works with EBX 6.x and with EBX 5.9 (checked against 5.9.27) and 5.1
 |---|---|---|
 | Is EBX up | `rest/health/v1/check` (no login) | no health service: `/ebx/?repositoryInformationRequest=state` (no login), `O` = up |
 | Data health (business tables, Full) | `<table>:count`, sort on `ebx-metadata/system/update_time` | not supported: these versions lack the REST services it needs (`:count`, sorting on the update time, listing dataspaces and datasets). The report and the Data health picker say so, and no table is asked |
-| Workflow service | `rest/workflow/v1` (from 6.3) | not supported: EBX 5 answers HTTP 500 and logs an ERROR stack trace ("REST category not supported [workflow]"), so it is never called. The card shows "Not supported on EBX 5", no alert, and the Test button skips the login check (the monitoring user is not needed on EBX 5) |
 | Failover to a hot standby | activation key and repository state | the same requests |
 
 Logs, JMX, the repository database and the access log are read the same way. EBX 5 log lines carry a build number instead of the version, so the EBX version may show as unknown. Flight recordings need Java 11 or later on the EBX server (or Java 8 update 262 or later); thread dumps, class histograms and garbage collection work on Java 8 too.
@@ -270,7 +269,7 @@ The older single-environment settings (`obs.failover.instance` with `standby` or
 
 To watch the standby EBX itself, add it as its own environment with the type `dr` (`obs.instances[n].environment=dr`, or **Type** `dr` in the wizard). Each check first asks it for its repository state (`/ebx/?repositoryInformationRequest=state`, no login, EBX 5 and 6):
 
-- `S` (waiting in failover standby mode, its normal state): the EBX row shows **STANDBY** with "DR, ready to take over", and the environment stays **OK**. No alert is raised. It is neither counted as up nor as not answering: the **EBX environments up** tile says "1 DR on standby". Its health, workflow and data services are not called, since a standby serves nothing. Database, logs and JMX are watched as usual. The Prometheus gauge `ebx_obs_standby` is 1 (and `ebx_obs_up` 0).
+- `S` (waiting in failover standby mode, its normal state): the EBX row shows **STANDBY** with "DR, ready to take over", and the environment stays **OK**. No alert is raised. It is neither counted as up nor as not answering: the **EBX environments up** tile says "1 DR on standby". Its health and data services are not called, since a standby serves nothing. Database, logs and JMX are watched as usual. The Prometheus gauge `ebx_obs_standby` is 1 (and `ebx_obs_up` 0).
 - `O` (it took over): it is checked like any other environment.
 - `N`, `D`, or no answer: down, with a critical alert, as for any environment.
 
@@ -618,7 +617,7 @@ You can add, search, test and remove rules on the **Known issues** screen. You c
 src/main/java/com/on/ebx/observability
   config/   properties model, loader/writer, secret references, validation
   ebx/      EBX REST client and response readers
-  collect/  probes (health, database, workflow, tables), JMX (remote and local attach),
+  collect/  probes (health, database, tables), JMX (remote and local attach),
             EBX and application-server log follower (Tomcat, JBoss, Liberty), collection loop
   diag/     admin diagnostics: thread dump, class histogram, GC, flight recording (JFR), log zips
   alert/    alert engine and known-issue rules

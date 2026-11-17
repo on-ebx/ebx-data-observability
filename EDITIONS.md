@@ -11,7 +11,6 @@ obs.edition=lite
 |---|---|---|
 | EBX health check and response time | yes | yes |
 | Repository database ping and heartbeat (can be turned off) | yes | yes |
-| Workflow service | yes | yes |
 | EBX and Tomcat logs, known-issue rules | yes | yes |
 | JVM over JMX: heap, GC, threads, Tomcat threads | yes | yes, plus memory pools, collectors, sessions and connection pools |
 | Platform facts: EBX, Tomcat and Java versions, max heap, machine RAM | yes | yes |
@@ -24,8 +23,8 @@ The application name follows the edition. Switch with `obs.edition` or **Configu
 
 ## Intervals and load on EBX
 
-- `obs.interval` (default `5s`): EBX and application-server checks. The workflow service is polled at most every 30 s.
-- `obs.data-interval` (default `300s`, 30 s minimum advised): business data checks, full edition only.
+- `obs.interval` (default `5s`): EBX and application-server checks.
+- `obs.data-interval` (default `5m`): business data checks, full edition only. One of `1m`, `5m`, `30m`, `1h`, `6h`, `24h`.
 - Every call has a time limit, an environment never gets overlapping checks, and any single check slower than `obs.thresholds.slow-check` (default `10s`) raises a `slow-check` warning.
 - **Check now** forces every check at once.
 

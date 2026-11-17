@@ -172,6 +172,16 @@
           <div class="steps"><div class="step" data-step="1">1 &middot; Connect</div><div class="step" data-step="2">2 &middot; Test</div><div class="step" data-step="3">3 &middot; Done</div></div>
           <div data-pane="1">
             <div class="fsecs">
+              <fieldset class="fsec fsec-find" id="wFind">
+                <legend><svg class="i sm"><use href="#i-search"/></svg>Start here: EBX running on this machine</legend>
+                <p class="fdesc">Pick the EBX to monitor: its address, folders, application server and JVM are filled in below and highlighted for you to check. For an EBX on another machine, fill in the form yourself.</p>
+                <div class="find-bar">
+                  <button class="secondary" id="wFindBtn"><svg class="i sm"><use href="#i-search"/></svg>Find EBX on this machine</button>
+                  <label class="plain hint"><input type="checkbox" id="wFindAll"> Also show Java processes that are not EBX</label>
+                </div>
+                <div id="wFound" class="found-list"></div>
+                <div id="wFilled" class="filled-note hidden" role="status"></div>
+              </fieldset>
               <fieldset class="fsec">
                 <legend><svg class="i sm"><use href="#i-server"/></svg>Environment</legend>
                 <p class="fdesc">How this EBX is named in the report and alerts, and where it answers.</p>
@@ -184,7 +194,7 @@
               </fieldset>
               <fieldset class="fsec">
                 <legend><svg class="i sm"><use href="#i-lock"/></svg>Sign-in</legend>
-                <p class="fdesc">A read-only EBX account for the health, workflow and data checks.</p>
+                <p class="fdesc">A read-only EBX account, used only by the Data health checks (EBX Data Observability) to read the checked tables. EBX health needs none.</p>
                 <div class="fgrid">
                   <div class="field"><label>Read-only EBX user</label><input id="wUser" placeholder="obs-reader"></div>
                   <div class="field"><label>Password</label><input id="wPwd" type="password" autocomplete="new-password"></div>
@@ -255,6 +265,7 @@
           </div>
           <div data-pane="2" class="hidden">
             <div id="wTest" class="muted">Testing...</div>
+            <div id="wGaps" class="gaps hidden"></div>
             <div class="row" style="margin-top:12px"><div></div><div class="auto"><button class="secondary" id="wBack2">Back</button></div><div class="auto"><button class="secondary" id="wRetest">Test again</button></div><div class="auto"><button id="wNext2">Save</button></div></div>
           </div>
           <div data-pane="3" class="hidden">
@@ -333,7 +344,9 @@
               <select id="edSel"><option value="lite">EBX Observability (platform and application server)</option><option value="full">EBX Data Observability (adds data health)</option></select>
               <div class="hint" id="edHint"></div></div>
             <div class="field"><label>Platform health every</label><input id="iPlatform" placeholder="5s"><div class="hint">EBX, database ping, logs, JMX. 5s by default.</div></div>
-            <div class="field full-only"><label>Data health every</label><input id="iData" placeholder="300s"><div class="hint">Record counts and freshness. 30s to 300s.</div></div>
+            <div class="field full-only"><label>Data health every</label><select id="iData">
+              <option value="1m">1 min</option><option value="5m">5 min</option><option value="30m">30 min</option>
+              <option value="1h">1 hr</option><option value="6h">6 hr</option><option value="24h">24 hr</option></select><div class="hint">Record counts and freshness. 5 min by default.</div></div>
           </div>
           <h3><svg class="i sm"><use href="#i-gauge"/></svg>Limits</h3>
           <div class="grid3">

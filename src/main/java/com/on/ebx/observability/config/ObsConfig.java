@@ -1182,6 +1182,16 @@ public class ObsConfig {
     public void setHome(String home) { this.home = home; }
     public Duration getInterval() { return interval; }
     public Duration getDataInterval() { return dataInterval; }
+
+    /** How often data health may run: these choices only (Configuration > Monitoring). */
+    public static final List<Duration> DATA_INTERVALS = List.of(Duration.ofMinutes(1), Duration.ofMinutes(5), Duration.ofMinutes(30),
+            Duration.ofHours(1), Duration.ofHours(6), Duration.ofHours(24));
+
+    /** The choice as written in the settings file: 1m, 5m, 30m, 1h, 6h, 24h. */
+    public static String dataIntervalText(Duration d) {
+        long s = d.getSeconds();
+        return s % 3600 == 0 ? (s / 3600) + "h" : (s / 60) + "m";
+    }
     public void setDataInterval(Duration dataInterval) { this.dataInterval = dataInterval; }
     public Failover getFailover() { return failover; }
     public void setFailover(Failover failover) { this.failover = failover; }

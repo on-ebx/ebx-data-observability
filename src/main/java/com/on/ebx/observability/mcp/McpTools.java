@@ -51,7 +51,7 @@ public class McpTools {
         List<Map<String, Object>> t = new ArrayList<>();
         t.add(tool("list_instances", "List the monitored EBX environments (dev, test, stage, uat, prod...) with their overall status.",
                 schema(Map.of(), List.of())));
-        t.add(tool("get_fleet_status", "Current status of every EBX environment: platform health, repository database, JVM memory and GC (JMX), the application server (Tomcat, JBoss or Liberty), workflow, open alerts.",
+        t.add(tool("get_fleet_status", "Current status of every EBX environment: platform health, repository database, JVM memory and GC (JMX), the application server (Tomcat, JBoss or Liberty), open alerts.",
                 schema(Map.of(), List.of())));
         t.add(tool("get_instance_health", "Full latest health snapshot of one EBX environment, including table checks and log counts.",
                 schema(Map.of("instance", prop("string", "Environment id, for example prod")), List.of("instance"))));
@@ -139,7 +139,6 @@ public class McpTools {
             m.put("overall", s.getOverall());
             m.put("ebx", s.getHealth());
             m.put("database", s.getDatabase());
-            m.put("workflow", s.getWorkflow().status());
             m.put("jvm", s.getJvm());
             m.put("appServer", s.getAppServerName());
             m.put("tomcat", s.getTomcat());

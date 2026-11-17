@@ -204,7 +204,6 @@ public class SummaryService {
         if ("UP".equals(s.getDatabase().status())) {
             b.append(" (").append(s.getDatabase().latencyMs()).append(" ms)");
         }
-        b.append(", workflow ").append(s.getWorkflow().status());
         if (s.getLogs().enabled()) {
             b.append(", log errors this cycle ").append(s.getLogs().errors());
         }

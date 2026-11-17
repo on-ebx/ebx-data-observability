@@ -229,16 +229,35 @@
   function show(btn) {
     var tt = ensureTip();
     owner = btn;
-    tt.textContent = t(btn.dataset.helpKey) || '';
+    var text = t(btn.dataset.helpKey) || '';
+    render(tt, text);
     tt.classList.remove('hidden');
     btn.setAttribute('aria-describedby', 'qtip');
-    var r = btn.getBoundingClientRect(), w = Math.min(320, window.innerWidth - 24);
+    // help with examples (several lines, `code`) gets more room
+    var wide = text.indexOf('\n') >= 0 || text.indexOf('`') >= 0;
+    tt.classList.toggle('wide', wide);
+    var r = btn.getBoundingClientRect(), w = Math.min(wide ? 460 : 320, window.innerWidth - 24);
     tt.style.maxWidth = w + 'px';
     var tw = tt.offsetWidth, th = tt.offsetHeight;
     var left = Math.max(12, Math.min(r.left + r.width / 2 - tw / 2, window.innerWidth - tw - 12));
     var top = r.top - th - 10;
     if (top < 8) top = r.bottom + 10;
     tt.style.left = left + 'px'; tt.style.top = top + 'px';
+  }
+  /** Help text as text nodes: a new line per \n, and `...` shown as code (for patterns to copy). Never parsed as HTML. */
+  function render(el, text) {
+    el.textContent = '';
+    String(text).split('\n').forEach(function (line, i) {
+      var row = document.createElement('div');
+      row.className = 'qline';
+      String(line).split('`').forEach(function (part, j) {
+        if (!part) return;
+        if (j % 2) { var c = document.createElement('code'); c.textContent = part; row.appendChild(c); }
+        else row.appendChild(document.createTextNode(part));
+      });
+      if (!row.childNodes.length) row.innerHTML = '&nbsp;';
+      el.appendChild(row);
+    });
   }
   function hide() { if (tip) tip.classList.add('hidden'); if (owner) owner.removeAttribute('aria-describedby'); owner = null; }
 

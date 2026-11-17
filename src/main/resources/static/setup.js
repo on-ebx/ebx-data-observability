@@ -166,7 +166,7 @@
       var up = r.health && r.health.status === 'UP';
       e.tested = up;
       box.innerHTML = row('EBX answers', r.health, function (v) { return v.status === 'UP'; }, up ? r.health.latencyMs + ' ms' : null) +
-        row('Sign-in with this user', r.workflow, function (v) { return v.status === 'OK' || v.status === 'UNAVAILABLE'; }) +
+        (r.signIn && r.signIn.status !== 'OFF' ? row('Sign-in with this user (for Data health)', r.signIn, function (v) { return v.status === 'OK'; }) : '') +
         row('Database', r.database, function (v) { return v.status === 'UP' || v.status === 'OFF'; }, r.database && r.database.status === 'UP' ? r.database.product : null) +
         row('Memory (JMX)', r.jmx, function (v) { return v.status === 'OK'; }, r.jmx && r.jmx.status === 'OK' ? Math.round(r.jmx.heapPercent) + ' % heap used' : null) +
         '<div class="trow skip">' + ic('chev') + '<span>Log folders</span><span class="muted">' + esc(r.logs) + ' · ' + esc(r.serverName || 'Server') + ': ' + esc(r.serverLogs) + '</span></div>';

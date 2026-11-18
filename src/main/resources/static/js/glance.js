@@ -18,7 +18,7 @@ export function renderGlance(f) {
   // 1. environment status
   var cnt = { OK: 0, WARNING: 0, CRITICAL: 0, UNKNOWN: 0 };
   inst.forEach(function (s) { var o = s.overall in cnt ? s.overall : 'UNKNOWN'; cnt[o]++; });
-  var st = [['Healthy', cnt.OK, COL.OK], ['Warning', cnt.WARNING, COL.WARNING], ['Critical', cnt.CRITICAL, COL.CRITICAL], ['Not checked yet', cnt.UNKNOWN, COL.UNKNOWN]];
+  var st = [['Healthy', cnt.OK, COL.OK], ['Warning', cnt.WARNING, COL.WARNING], ['Critical', cnt.CRITICAL, COL.CRITICAL], ['Not checked yet or stuck', cnt.UNKNOWN, COL.UNKNOWN]];
   card('g-status', 'server', 'Environment status', '<div class="dwrap">' + donut(st, cnt.OK + ' / ' + inst.length, 'healthy') + legend(st) + '</div>');
   // 2. open alerts
   var crit = 0, warn = 0, per = {};
@@ -87,6 +87,8 @@ export function renderEnvs(list) {
     return '<div class="env ' + esc(s.overall) + (state.selected === s.id ? ' selected' : '') + '" data-id="' + esc(s.id) + '" data-key="' + esc(s.id) + '">' +
       '<div class="head"><a class="name" href="' + esc(s.ebxUrl || s.baseUrl) + '" target="_blank" rel="noopener" title="Open EBX in a new tab"><span translate="no">' + esc(nm(s.id)) + '</span>' + ic('ext', 'sm') + '</a>' + chip(s.environment, 'envtag') + '<span style="flex:1"></span>' + chip(s.overall) + grip() + '</div>' +
       '<div class="url">' + esc(s.baseUrl) + '</div>' +
+      // the check of this environment is stuck: what is shown below is the last result, possibly old
+      (s.stuck ? '<div class="stuck">' + ic('warn', 'sm') + '<span>' + esc(s.stuck) + '</span></div>' : '') +
       '<div class="lines">' + rows.map(function (r) { return '<span class="ic">' + ic(r[0], 'sm') + '</span><span class="k">' + r[1] + '</span><span>' + r[2] + '</span>'; }).join('') + '</div>' +
       '<div class="hint" style="margin-top:8px">' + esc(s.openCritical || 0) + ' critical · ' + esc(s.openWarning || 0) + ' warning · checked ' + ago(s.collectedAt) + '</div></div>';
   }).join(''), function (el) {

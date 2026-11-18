@@ -677,3 +677,7 @@ body.is-resizing, body.is-resizing * { cursor: nwse-resize !important; user-sele
 .gaps { margin-top: 12px; border-radius: 8px; padding: 10px 14px; background: var(--info-bg); color: var(--info); font-size: 13px; }
 .gaps ul { margin: 6px 0 0 18px; padding: 0; }
 .gaps li { margin: 2px 0; }
+
+/* a card whose check is stuck: its values are the last result, possibly old */
+.env .stuck { display: flex; gap: 6px; align-items: flex-start; margin: 6px 0 2px; padding: 6px 8px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); font-size: 12px; }
+.env.STALE .lines { opacity: .55; }

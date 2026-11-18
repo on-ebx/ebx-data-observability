@@ -661,14 +661,14 @@ public class JmxProbe {
                 how = j.serviceUrl();
             } else {
                 try {
-                    connector = connect(locator.connectorAddress(j.getLocalMatch(), j.getLocalHttpPort()), Map.of(), timeout);
+                    connector = connect(() -> locator.connectorAddress(j.getLocalMatch(), j.getLocalHttpPort()), Map.of(), timeout);
                     how = "local attach (JMX port " + j.getPort() + " did not answer)";
                 } catch (Exception attachError) {
                     throw new IllegalStateException("JMX port: " + rootMessage(portError) + "; local attach: " + rootMessage(attachError));
                 }
             }
         } else {
-            connector = connect(locator.connectorAddress(j.getLocalMatch(), j.getLocalHttpPort()), Map.of(), timeout);
+            connector = connect(() -> locator.connectorAddress(j.getLocalMatch(), j.getLocalHttpPort()), Map.of(), timeout);
             how = "local attach";
         }
         connectors.put(in.getId(), connector);
@@ -769,9 +769,17 @@ public class JmxProbe {
     }
 
     private JMXConnector connect(String address, Map<String, ?> env, Duration timeout) throws Exception {
-        JMXServiceURL url = new JMXServiceURL(address);
+        return connect(() -> address, env, timeout);
+    }
+
+    /**
+     * Connects within the timeout. The address is found inside it too: for local attach that means attaching to the
+     * Java processes of this machine, which can block when one of them does not answer (stopping, suspended).
+     */
+    private JMXConnector connect(java.util.concurrent.Callable<String> address, Map<String, ?> env, Duration timeout) throws Exception {
         Object loader = env.get(JMXConnectorFactory.PROTOCOL_PROVIDER_CLASS_LOADER);
         Future<JMXConnector> f = connectPool.submit(() -> {
+            JMXServiceURL url = new JMXServiceURL(address.call());
             Thread t = Thread.currentThread();
             ClassLoader before = t.getContextClassLoader();
             if (loader instanceof ClassLoader cl) {
@@ -787,10 +795,15 @@ public class JmxProbe {
             return f.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
         } catch (java.util.concurrent.TimeoutException e) {
             f.cancel(true);
-            throw new IllegalStateException("no answer from " + address + " within " + timeout.toSeconds() + " s");
+            throw new IllegalStateException("no answer within " + timeout.toSeconds() + " s (JMX connection or local attach)");
         } catch (java.util.concurrent.ExecutionException e) {
             throw e.getCause() instanceof Exception ex ? ex : e;
         }
+    }
+
+    /** Closes the JMX connection of an environment (a check stuck on it then gets an error and ends). */
+    public void reset(String id) {
+        drop(id);
     }
 
     private void drop(String id) {

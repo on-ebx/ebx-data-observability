@@ -50,7 +50,16 @@ public class CollectorService {
     private final JmxProbe jmx;
     private final FullEdition full;
     private final FailoverService failover;
-    private final Set<String> busy = ConcurrentHashMap.newKeySet();
+    /** A check under way: when it started, the step it is in, and its thread (to see where it waits). */
+    static final class Running {
+        final long started = System.currentTimeMillis();
+        volatile String step = "starting";
+        volatile Thread thread;
+        volatile boolean reported;
+    }
+    /** environment id -> its check under way; at most one at a time per environment */
+    private final Map<String, Running> busy = new ConcurrentHashMap<>();
+    private static final ThreadLocal<Running> CURRENT = new ThreadLocal<>();
     private final Map<String, Long> lastData = new ConcurrentHashMap<>();
     private final Map<String, Long> lastDetail = new ConcurrentHashMap<>();
 
@@ -175,16 +184,22 @@ public class CollectorService {
             if (!in.isEnabled()) {
                 continue;
             }
-            if (!busy.add(in.getId())) {
+            Running now = new Running();
+            Running before = busy.putIfAbsent(in.getId(), now);
+            if (before != null) {
+                watchdog(cfg, in, before);
                 continue;
             }
             running.add(workers.submit(() -> {
+                now.thread = Thread.currentThread();
+                CURRENT.set(now);
                 try {
                     collect(cfg, in, force);
                 } catch (Throwable t) {
                     LOG.warn("Collection of {} failed: {}", in.getId(), t.toString());
                 } finally {
-                    busy.remove(in.getId());
+                    CURRENT.remove();
+                    busy.remove(in.getId(), now);
                 }
             }));
         }
@@ -210,7 +225,55 @@ public class CollectorService {
         }
     }
 
+    /**
+     * A check that has not finished for much longer than its timeouts allow is stuck (for example on a Java process
+     * that stopped answering). Its environment would otherwise keep showing the last result, however old, and never
+     * be checked again. So: the card says so (STALE, with the step it waits on), the place it waits is logged once,
+     * its JMX connection is closed and the thread interrupted to free it; if it still does not end, it is abandoned
+     * (its late result is ignored) and the next cycle starts a new check.
+     */
+    private void watchdog(ObsConfig cfg, ObsConfig.Instance in, Running r) {
+        long timeout = in.getTimeout() == null ? 10_000 : in.getTimeout().toMillis();
+        long interval = cfg.getInterval() == null ? 5_000 : cfg.getInterval().toMillis();
+        long stuckAfter = Math.max(120_000, 6 * timeout + interval);
+        long age = System.currentTimeMillis() - r.started;
+        if (age < stuckAfter) {
+            return;
+        }
+        String what = "The check has not finished for " + (age / 60_000) + " min (waiting on: " + r.step + "); this result is from the previous check.";
+        Snapshot shown = latest.get(in.getId());
+        if (shown != null) {
+            shown.setStuck(what);
+            shown.setOverall("STALE");
+        }
+        if (!r.reported) {
+            r.reported = true;
+            Thread t = r.thread;
+            StringBuilder where = new StringBuilder();
+            if (t != null) {
+                StackTraceElement[] st = t.getStackTrace();
+                for (int i = 0; i < Math.min(st.length, 25); i++) {
+                    where.append("\n    at ").append(st[i]);
+                }
+            }
+            LOG.warn("The check of {} is stuck for {} s in '{}': closing its JMX connection and interrupting it.{}", in.getId(), age / 1000, r.step, where);
+            store.event(in.getId(), "service", "collector", "WARN", "The check of " + in.displayName() + " was stuck for " + (age / 1000)
+                    + " s in " + r.step + "; it was interrupted and is started again.", null, Instant.now());
+            jmx.reset(in.getId());
+            if (t != null) {
+                t.interrupt();
+            }
+        } else if (age > stuckAfter + 60_000 && busy.remove(in.getId(), r)) {
+            LOG.warn("The check of {} still does not end after {} s; it is abandoned and a new check starts.", in.getId(), age / 1000);
+            jmx.reset(in.getId());
+        }
+    }
+
     private <T> T timed(Snapshot s, String name, java.util.function.Supplier<T> check) {
+        Running r = CURRENT.get();
+        if (r != null) {
+            r.step = name;
+        }
         long t0 = System.nanoTime();
         try {
             return check.get();
@@ -351,6 +414,10 @@ public class CollectorService {
             }
         }
 
+        Running self = CURRENT.get();
+        if (self != null && busy.get(in.getId()) != self) {
+            return;   // abandoned as stuck (see watchdog): a newer check owns this environment, this late result is dropped
+        }
         s.setCollectedAt(Instant.now());
         s.setCycleMs(System.currentTimeMillis() - t0);
         alerts.evaluate(cfg, in, s, extra);

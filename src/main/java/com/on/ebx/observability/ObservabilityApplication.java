@@ -18,8 +18,20 @@ public class ObservabilityApplication {
             // password tools: encrypt / genkey / verify, without starting the service
             System.exit(SecretsCli.run(args, System.out, System.err));
         }
+        rmiTimeouts();
         SpringApplication app = new SpringApplication(ObservabilityApplication.class);
         app.addListeners(new ApplicationPidFileWriter());
         app.run(args);
+    }
+
+    /**
+     * JMX (remote, and local attach, which is RMI too) waits for an answer forever by default: a JVM that stops
+     * answering (shutting down, suspended, a half-open connection after a restart) would hold a check for good.
+     * These bound every call; values given with -D are kept.
+     */
+    static void rmiTimeouts() {
+        System.setProperty("sun.rmi.transport.tcp.responseTimeout", System.getProperty("sun.rmi.transport.tcp.responseTimeout", "120000"));
+        System.setProperty("sun.rmi.transport.connectionTimeout", System.getProperty("sun.rmi.transport.connectionTimeout", "15000"));
+        System.setProperty("sun.rmi.transport.tcp.handshakeTimeout", System.getProperty("sun.rmi.transport.tcp.handshakeTimeout", "15000"));
     }
 }

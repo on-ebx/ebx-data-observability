@@ -89,6 +89,10 @@ public class Snapshot {
     public void setAppServerName(String appServerName) { this.appServerName = appServerName; }
     /** why data health does not run here (EBX 5.9 and 5.10), or null */
     private String dataNote;
+    /** set when the check of this environment has not finished for too long: what it is waiting on; this result is old */
+    private String stuck;
+    public String getStuck() { return stuck; }
+    public void setStuck(String stuck) { this.stuck = stuck; }
     /** true for EBX 5.9 and 5.10: no data health */
     private boolean ebx5;
     public String getDataNote() { return dataNote; }

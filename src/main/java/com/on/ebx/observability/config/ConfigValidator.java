@@ -88,6 +88,12 @@ public class ConfigValidator {
                 w.add(new Warning(Level.INFO, p + ".enabled", "Environment '" + in.getId() + "' is disabled and not checked."));
                 continue;
             }
+            if (!in.getAlerting().active(java.time.Instant.now())) {
+                ObsConfig.Alerting al = in.getAlerting();
+                w.add(new Warning(Level.INFO, p + ".alerting.enabled", "Alerts of '" + in.displayName() + "' are switched off"
+                        + (al.getOffBy() == null ? "" : " by " + al.getOffBy())
+                        + (al.until() == null ? " until switched on again" : " until " + al.getOffUntil()) + "; it is still checked."));
+            }
             // the EBX user is used by data health (EBX Data Observability) only
             checkSecret(w, p + ".password", in.getPassword(), in.getUser() != null && c.isFullEdition());
             if ("shared-folder".equalsIgnoreCase(in.getLogs())) {

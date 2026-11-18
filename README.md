@@ -49,6 +49,17 @@ obs.environments.koch.alerts.warning-email=platform-ops@koch.com
 
 Critical alerts go out at once; warnings in the digest (`obs.alerts.warning.digest`). Set `obs.mail.host`, `obs.mail.user` and `obs.mail.password`. Editable in **Configuration → Alerts and email**, with **Send test message**.
 
+### Turning alerts off for one environment
+
+Alerts are on for every environment by default. An administrator can turn them off for one environment, for example during maintenance or a known outage, with **Turn alerts off**. The button is on the environment's detail view and in **Configuration → Environments**.
+
+- **Duration:** 1 hour, 4 hours, 8 hours, 24 hours, 3 days, 1 week, or until turned back on. After a timed period they come back on by themselves.
+- **Reason:** optional.
+- **While off:** the environment is still checked and its status still shows. No alert is opened or sent, and alerts already open are closed without a message.
+- **On the card:** an **Alerts off** badge, a dashed frame, a note with who, until when and why, and what would have been raised.
+- **History:** each change is written to Events.
+- **In the settings file:** `obs.instances[n].alerting.enabled=false` with `alerting.off-until`, `off-by`, `off-at` and `off-reason`.
+
 ### Enterprise LLM
 
 `obs.ai.llm.provider=openai-compatible` with `endpoint`, `api-key`, optional `proxy`, `headers.<name>`, `timeout` and `allow-log-text=false` to keep log text out of prompts. **Configuration → AI → Test** checks the connection.

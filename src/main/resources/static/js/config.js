@@ -8,6 +8,7 @@ import { renderSso } from './sso.js';
 import { loadServer } from './server.js';
 import { loadSecrets } from './secrets.js';
 import { openWizard } from './wizard.js';
+import { alertingButton, alertsOffText, wireAlerting } from './alerting.js';
 
 // data health runs every 1 min, 5 min, 30 min, 1 hr, 6 hr or 24 hr; a value set otherwise in the file is shown as it is,
 // marked, so saving the other settings does not change it
@@ -45,12 +46,15 @@ export function loadConfig() {
       var paths = (i.paths || []).map(function (p) {
         return '<div class="' + (p.reachable ? 'pathok' : 'pathbad') + '" title="' + esc(p.path) + '">' + ic(p.reachable ? 'check' : 'warn', 'sm') + esc(p.what) + (p.reachable ? '' : ': not reachable') + '</div>';
       }).join('');
-      return '<tr><td><b translate="no">' + esc(i.label || i.id) + '</b>' + (i.label && i.label !== i.id ? '<div class="hint" translate="no">id ' + esc(i.id) + '</div>' : '') + (i.enabled ? '' : ' ' + chip('disabled')) + '</td><td>' + chip(i.environment, 'envtag') + '</td><td><a href="' + esc(i.baseUrl) + '/ebx/" target="_blank" rel="noopener">' + esc(i.baseUrl) + '</a></td>' +
+      return '<tr><td><b translate="no">' + esc(i.label || i.id) + '</b>' + (i.label && i.label !== i.id ? '<div class="hint" translate="no">id ' + esc(i.id) + '</div>' : '') + (i.enabled ? '' : ' ' + chip('disabled')) +
+        (i.alertsOn === false ? '<div><span class="chip mutechip" title="' + esc(alertsOffText({ by: i.alerting.offBy, until: i.alerting.offUntil, reason: i.alerting.offReason })) + '">' + ic('mute', 'sm') + 'Alerts off</span></div>' : '') +
+        '</td><td>' + chip(i.environment, 'envtag') + '</td><td><a href="' + esc(i.baseUrl) + '/ebx/" target="_blank" rel="noopener">' + esc(i.baseUrl) + '</a></td>' +
         '<td>' + esc(i.user || '-') + '<div class="hint">' + esc(i.password) + '</div></td><td>' + (paths || '<span class="muted">none</span>') + '</td>' +
         '<td>' + (i.databaseMonitored ? esc(i.databaseSource) + '<div class="hint">' + esc(i.databaseUrl || i.ebxProperties || '') + '</div>' : chip('not monitored')) + '</td>' +
         '<td>' + (i.jmxEnabled ? 'JMX ' + (i.jmxLocal ? 'local' + (i.jmxLocalMatch ? ' (' + esc(i.jmxLocalMatch) + (i.jmxLocalHttpPort ? ', http ' + esc(i.jmxLocalHttpPort) : '') + ')' : '') : esc(i.jmxUrl || ((i.jmxHost || 'localhost') + ':' + (i.jmxPort || '')))) : '<span class="muted">JMX off</span>') + '</td>' +
-        '<td style="white-space:nowrap">' + (state.me.admin ? '<button class="secondary small" data-edit="' + esc(i.id) + '">' + ic('edit', 'sm') + 'Edit</button> <button class="danger small" data-del="' + esc(i.id) + '">' + ic('trash', 'sm') + '</button>' : '') + '</td></tr>';
+        '<td style="white-space:nowrap">' + (state.me.admin ? alertingButton(i.id, i.label || i.id, i.alertsOn === false, true) + ' <button class="secondary small" data-edit="' + esc(i.id) + '">' + ic('edit', 'sm') + 'Edit</button> <button class="danger small" data-del="' + esc(i.id) + '">' + ic('trash', 'sm') + '</button>' : '') + '</td></tr>';
     }).join('') : '<tr><td colspan="8" class="empty">No environments configured</td></tr>';
+    wireAlerting($('cfgEnvs'), function () { loadConfig(); loadFleet(); });
     document.querySelectorAll('[data-edit]').forEach(function (b) { b.onclick = function () { openWizard(c.instances.filter(function (i) { return i.id === b.dataset.edit; })[0]); }; });
     document.querySelectorAll('[data-del]').forEach(function (b) {
       b.onclick = function () {

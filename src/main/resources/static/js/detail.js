@@ -1,7 +1,8 @@
 /* Drill-down for one environment. */
 import { $, RANGES, ago, api, chip, dur, envOpt, esc, gb, grip, ic, level, nm, num, pct, state, time } from './core.js';
 import { applyOrder, patch, swap } from './layout.js';
-import { statusChip } from './fleet.js';
+import { loadFleet, statusChip } from './fleet.js';
+import { alertingButton, alertsOffText, wireAlerting, wouldRaiseText } from './alerting.js';
 import { COL, changeBar, donut, hbars, stackbar } from './minicharts.js';
 import { renderEnvs } from './glance.js';
 import { diagBody, wireDiag } from './diagnostics.js';
@@ -33,8 +34,11 @@ export function renderDetail(id, scroll) {
   var ramUsedPct = p.machineRamMb && p.machineFreeRamMb !== null && p.machineFreeRamMb !== undefined ? 100 * (p.machineRamMb - p.machineFreeRamMb) / p.machineRamMb : null;
   var adv = s.advice || [];
   var head = '<div class="row" style="align-items:center"><div><h2 style="margin:0">' + ic('monitor') +
-    '<a href="' + esc(s.ebxUrl) + '" target="_blank" rel="noopener" style="color:inherit" translate="no">' + esc(nm(s.id)) + '</a> ' + chip(s.environment, 'envtag') + ' ' + chip(s.overall) + '</h2>' +
-    '<div class="hint">Checked ' + ago(s.collectedAt) + ' · took ' + esc(s.cycleMs) + ' ms' + (s.dataCollectedAt ? ' · data checked ' + ago(s.dataCollectedAt) : '') + '</div></div>' +
+    '<a href="' + esc(s.ebxUrl) + '" target="_blank" rel="noopener" style="color:inherit" translate="no">' + esc(nm(s.id)) + '</a> ' + chip(s.environment, 'envtag') + ' ' + chip(s.overall) +
+    (s.alertsOff ? ' <span class="chip mutechip">' + ic('mute', 'sm') + 'Alerts off</span>' : '') + '</h2>' +
+    '<div class="hint">Checked ' + ago(s.collectedAt) + ' · took ' + esc(s.cycleMs) + ' ms' + (s.dataCollectedAt ? ' · data checked ' + ago(s.dataCollectedAt) : '') +
+    (s.alertsOff ? ' · ' + esc(alertsOffText(s.alertsOff)) + ' · ' + esc(wouldRaiseText(s.alertsOff)) : '') + '</div></div>' +
+    '<div class="auto">' + alertingButton(s.id, nm(s.id), !!s.alertsOff) + '</div>' +
     '<div class="auto"><button class="secondary" id="aiOne">' + ic('spark', 'sm') + 'AI summary</button></div><div class="auto"><button class="secondary" id="closeDetail">Close</button></div></div>';
 
   var secs = [];
@@ -110,6 +114,7 @@ export function renderDetail(id, scroll) {
   });
   // handlers: plain assignments, so wiring again after a refresh never doubles them
   $('aiOne').onclick = function () { aiSummary(s.id, $('aiOneOut')); };
+  wireAlerting(box, function () { loadFleet(); });
   if (state.me.admin) wireDiag(s);
   $('closeDetail').onclick = function () { state.selected = null; renderEnvs(state.fleet.instances); renderDetail(null); };
   box.querySelectorAll('#ranges [data-range]').forEach(function (b) { b.onclick = function () { state.range = Number(b.dataset.range); renderDetail(s.id, false); }; });

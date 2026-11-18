@@ -681,3 +681,14 @@ body.is-resizing, body.is-resizing * { cursor: nwse-resize !important; user-sele
 /* a card whose check is stuck: its values are the last result, possibly old */
 .env .stuck { display: flex; gap: 6px; align-items: flex-start; margin: 6px 0 2px; padding: 6px 8px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); font-size: 12px; }
 .env.STALE .lines { opacity: .55; }
+
+/* alerts switched off for an environment: a muted bell, a grey dashed frame and a note; the status itself still shows */
+.chip.mutechip { display: inline-flex; align-items: center; gap: 4px; background: var(--off-bg); color: var(--off); margin-right: 6px; }
+.chip.mutechip .i { width: 12px; height: 12px; }
+.env.alerts-off { border-left: 2px dashed #B9B9C6; border-right: 2px dashed #B9B9C6; border-bottom: 2px dashed #B9B9C6; }
+#view-overview .env.alerts-off { background: var(--panel); }
+.env.alerts-off .head > .chip:not(.mutechip):not(.envtag) { opacity: .7; }
+.env .offnote { display: flex; gap: 6px; align-items: flex-start; margin: 6px 0 2px; padding: 6px 8px; border-radius: 8px; background: var(--off-bg); color: var(--muted); font-size: 12px; }
+dialog.alertdlg { border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; width: min(440px, calc(100vw - 32px)); box-shadow: 0 12px 40px rgba(7,7,60,.25); }
+dialog.alertdlg::backdrop { background: rgba(7,7,60,.35); }
+dialog.alertdlg h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }

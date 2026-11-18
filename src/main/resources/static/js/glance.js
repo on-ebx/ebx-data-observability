@@ -1,4 +1,5 @@
 /* Overview "at a glance" charts and the environment cards. */
+import { alertsOffText, wouldRaiseText } from './alerting.js';
 import { $, ago, chip, esc, gb, grip, ic, level, meter, nm, num, pct, state } from './core.js';
 import { patch } from './layout.js';
 import { statusChip, why } from './fleet.js';
@@ -84,13 +85,17 @@ export function renderEnvs(list) {
       var bad = s.checks.filter(function (c) { return c.status !== 'OK'; }).length;
       rows.push(['shield', 'Data', (bad ? chip(bad + ' to check', 'WARNING') : chip('OK')) + ' <span class="muted">' + s.checks.length + ' data sets</span>' + why(s, 'data')]);
     }
-    return '<div class="env ' + esc(s.overall) + (state.selected === s.id ? ' selected' : '') + '" data-id="' + esc(s.id) + '" data-key="' + esc(s.id) + '">' +
-      '<div class="head"><a class="name" href="' + esc(s.ebxUrl || s.baseUrl) + '" target="_blank" rel="noopener" title="Open EBX in a new tab"><span translate="no">' + esc(nm(s.id)) + '</span>' + ic('ext', 'sm') + '</a>' + chip(s.environment, 'envtag') + '<span style="flex:1"></span>' + chip(s.overall) + grip() + '</div>' +
+    var off = s.alertsOff;
+    return '<div class="env ' + esc(s.overall) + (off ? ' alerts-off' : '') + (state.selected === s.id ? ' selected' : '') + '" data-id="' + esc(s.id) + '" data-key="' + esc(s.id) + '">' +
+      '<div class="head"><a class="name" href="' + esc(s.ebxUrl || s.baseUrl) + '" target="_blank" rel="noopener" title="Open EBX in a new tab"><span translate="no">' + esc(nm(s.id)) + '</span>' + ic('ext', 'sm') + '</a>' + chip(s.environment, 'envtag') + '<span style="flex:1"></span>' +
+        (off ? '<span class="chip mutechip" title="' + esc(alertsOffText(off)) + '">' + ic('mute', 'sm') + 'Alerts off</span>' : '') + chip(s.overall) + grip() + '</div>' +
       '<div class="url">' + esc(s.baseUrl) + '</div>' +
       // the check of this environment is stuck: what is shown below is the last result, possibly old
       (s.stuck ? '<div class="stuck">' + ic('warn', 'sm') + '<span>' + esc(s.stuck) + '</span></div>' : '') +
+      // alerts switched off by an administrator: still checked, nothing raised or sent
+      (off ? '<div class="offnote">' + ic('mute', 'sm') + '<span>' + esc(alertsOffText(off)) + '</span></div>' : '') +
       '<div class="lines">' + rows.map(function (r) { return '<span class="ic">' + ic(r[0], 'sm') + '</span><span class="k">' + r[1] + '</span><span>' + r[2] + '</span>'; }).join('') + '</div>' +
-      '<div class="hint" style="margin-top:8px">' + esc(s.openCritical || 0) + ' critical · ' + esc(s.openWarning || 0) + ' warning · checked ' + ago(s.collectedAt) + '</div></div>';
+      '<div class="hint" style="margin-top:8px">' + (off ? 'No alerts: ' + esc(wouldRaiseText(off)) : esc(s.openCritical || 0) + ' critical · ' + esc(s.openWarning || 0) + ' warning') + ' · checked ' + ago(s.collectedAt) + '</div></div>';
   }).join(''), function (el) {
     el.addEventListener('click', function (e) {
       if (e.target.closest('a') || e.target.closest('[data-why]') || e.target.closest('.grip') || e.target.closest('.rsz')) return;

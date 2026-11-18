@@ -398,6 +398,14 @@ public class ConfigService {
             add(l, p + "database.password", db.getPassword());
             add(l, p + "database.table-prefix", db.getTablePrefix());
         }
+        ObsConfig.Alerting al = in.getAlerting();
+        if (al != null && !al.isEnabled()) {
+            add(l, p + "alerting.enabled", "false");
+            add(l, p + "alerting.off-until", al.getOffUntil());
+            add(l, p + "alerting.off-by", al.getOffBy());
+            add(l, p + "alerting.off-at", al.getOffAt());
+            add(l, p + "alerting.off-reason", al.getOffReason());
+        }
         ObsConfig.Standby sb = in.getStandby();
         if (sb != null && sb.configured()) {
             add(l, p + "standby.mode", sb.effectiveMode());

@@ -70,11 +70,13 @@ export function renderKpis(f) {
   // a DR environment waiting in standby is expected: neither up nor down, so it is left out of the count
   var sb = inst.filter(function (s) { return s.health && s.health.status === 'STANDBY'; }).length, act = inst.length - sb;
   var crit = 0, warn = 0;
+  // environments whose alerts an administrator switched off: their problems are not counted here
+  var muted = inst.filter(function (s) { return s.alertsOff; }).length;
   (f.openAlerts || []).forEach(function (a) { if (a.severity === 'CRITICAL') crit++; else warn++; });
   var tiles = [
     { icon: 'server', tone: up === act && inst.length ? 'ok' : (up === 0 ? 'crit' : 'warn'), v: up + ' / ' + act, l: 'EBX environments up',
       s: (act - up ? (act - up) + ' not answering' : 'all answering') + (sb ? ' · ' + sb + ' DR on standby' : ''), go: '#overview' },
-    { icon: 'siren', tone: crit ? 'crit' : 'ok', v: crit, l: 'Critical alerts', s: crit ? 'action needed now' : 'none open', go: '#alerts' },
+    { icon: 'siren', tone: crit ? 'crit' : 'ok', v: crit, l: 'Critical alerts', s: (crit ? 'action needed now' : 'none open') + (muted ? ' · alerts off for ' + muted : ''), go: '#alerts' },
     { icon: 'warn', tone: warn ? 'warn' : 'ok', v: warn, l: 'Warnings', s: warn ? 'worth a look' : 'none open', go: '#alerts' }
   ];
   if (f.edition === 'full') {

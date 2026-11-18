@@ -155,6 +155,16 @@ public class AlertEngine {
         Instant now = Instant.now();
         List<Candidate> all = new ArrayList<>(candidates(cfg, in, s));
         all.addAll(extra);
+        ObsConfig.Alerting al = in.getAlerting();
+        if (al != null && !al.active(now)) {
+            silenced(in, s, all, al, now);
+            return;
+        }
+        if (switchedOff.remove(in.getId()) && al != null && !al.isEnabled()) {
+            // switched back on by the clock (an administrator switching them on writes its own event)
+            store.event(in.getId(), "service", "alerting", "INFO", "Alerts of " + in.displayName() + " are on again: the time they were switched off for has passed.", null, now);
+        }
+        s.setAlertsOff(null);
         Map<String, Candidate> byKey = new LinkedHashMap<>();
         for (Candidate c : all) {
             byKey.putIfAbsent(c.ruleKey(), c);
@@ -245,6 +255,46 @@ public class AlertEngine {
         s.setOpenCritical(crit);
         s.setOpenWarning(warn);
         s.setOverall(crit > 0 ? "CRITICAL" : warn > 0 ? "WARNING" : "OK");
+    }
+
+    /** environments whose alerts are switched off now (to note when they come back on) */
+    private final Set<String> switchedOff = new HashSet<>();
+
+    /**
+     * Alerts switched off for this environment: nothing is opened or sent, alerts already open are closed (without
+     * a message), and the status still shows what the checks found, with what would have been raised.
+     */
+    private void silenced(ObsConfig.Instance in, Snapshot s, List<Candidate> all, ObsConfig.Alerting al, Instant now) {
+        switchedOff.add(in.getId());
+        silence(in.getId(), now);
+        Map<String, Alert.Severity> would = new LinkedHashMap<>();
+        for (Candidate c : all) {
+            IgnoreRuleService.Match m = ignore.match(in.getId(), in.getEnvironment(), "alert:" + c.ruleKey(), c.ruleKey(),
+                    c.title() + " " + (c.detail() == null ? "" : c.detail()));
+            if (m != null && (m.ignore() || m.countOnly())) {
+                continue;
+            }
+            would.putIfAbsent(c.ruleKey(), m != null && m.downgrade() ? Alert.Severity.WARNING : c.severity());
+        }
+        int crit = (int) would.values().stream().filter(v -> v == Alert.Severity.CRITICAL).count();
+        int warn = would.size() - crit;
+        s.setOpenCritical(0);
+        s.setOpenWarning(0);
+        s.setOverall(crit > 0 ? "CRITICAL" : warn > 0 ? "WARNING" : "OK");
+        s.setAlertsOff(new Snapshot.AlertsOff(al.getOffBy(), al.getOffAt(), al.getOffUntil(), al.getOffReason(), crit, warn));
+    }
+
+    /** Closes the open alerts of an environment whose alerts were switched off; nobody is notified. */
+    public synchronized void silence(String instanceId, Instant now) {
+        for (Alert a : new ArrayList<>(active.values())) {
+            if (a.getInstance().equals(instanceId)) {
+                a.setStatus(Alert.Status.SUPPRESSED);
+                a.setSuppressedBy("alerts-off");
+                a.setResolvedAt(now);
+                active.remove(a.key());
+                store.saveAlert(a);
+            }
+        }
     }
 
     /** Resolves alerts of environments that were removed from the configuration. */

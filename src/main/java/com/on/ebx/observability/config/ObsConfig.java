@@ -112,6 +112,11 @@ public class ObsConfig {
         public Standby getStandby() { return standby; }
         public void setStandby(Standby standby) { this.standby = standby == null ? new Standby() : standby; }
 
+        /** obs.instances[n].alerting.*: alerts of this environment on (default) or switched off by an administrator */
+        private Alerting alerting = new Alerting();
+        public Alerting getAlerting() { return alerting; }
+        public void setAlerting(Alerting alerting) { this.alerting = alerting == null ? new Alerting() : alerting; }
+
         /** The application server that runs EBX (obs.instances[n].server.*). */
         public AppServer getServer() { return server; }
         public void setServer(AppServer server) { this.server = server == null ? new AppServer() : server; }
@@ -239,6 +244,49 @@ public class ObsConfig {
      * ebx.repository.ownership.mode=failoverstandby at url. When the environment stays down it is sent
      * GET url/ebx/?activationKeyFromStandbyMode=activation-key. mode: none (default) or activate.
      */
+    /**
+     * Alerts of one environment (obs.instances[n].alerting.*). On by default. Switched off, the environment is still
+     * checked and its status shown, but no alert is opened or sent; switched off "until" a time, they come back by
+     * themselves at that time.
+     */
+    public static class Alerting {
+        private boolean enabled = true;
+        /** ISO-8601 instant; empty = until switched on again */
+        private String offUntil;
+        private String offBy;
+        private String offAt;
+        private String offReason;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public String getOffUntil() { return offUntil; }
+        public void setOffUntil(String offUntil) { this.offUntil = offUntil; }
+        public String getOffBy() { return offBy; }
+        public void setOffBy(String offBy) { this.offBy = offBy; }
+        public String getOffAt() { return offAt; }
+        public void setOffAt(String offAt) { this.offAt = offAt; }
+        public String getOffReason() { return offReason; }
+        public void setOffReason(String offReason) { this.offReason = offReason; }
+
+        /** The time they come back on by themselves, or null (until switched on). */
+        public java.time.Instant until() {
+            try {
+                return offUntil == null || offUntil.isBlank() ? null : java.time.Instant.parse(offUntil.trim());
+            } catch (Exception e) {
+                return null;
+            }
+        }
+
+        /** Alerts apply now: on, or switched off until a time that has passed. */
+        public boolean active(java.time.Instant now) {
+            if (enabled) {
+                return true;
+            }
+            java.time.Instant u = until();
+            return u != null && !now.isBefore(u);
+        }
+    }
+
     public static class Standby {
         public static final List<String> MODES = List.of("none", "activate");
         private String mode;

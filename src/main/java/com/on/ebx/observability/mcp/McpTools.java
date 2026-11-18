@@ -147,6 +147,9 @@ public class McpTools {
             }
             m.put("edition", s.getEdition());
             m.put("openCritical", s.getOpenCritical());
+            if (s.getAlertsOff() != null) {
+                m.put("alertsOff", s.getAlertsOff());   // switched off by an administrator: nothing is raised or sent
+            }
             m.put("openWarning", s.getOpenWarning());
             m.put("collectedAt", s.getCollectedAt());
             out.add(m);

@@ -225,6 +225,8 @@ public class ConfigController {
             m.put("serverType", in.getServer() == null ? "auto" : in.getServer().effectiveType());
             m.put("serverLogDir", in.getServer() == null ? null : in.getServer().getLogDir());
             m.put("jmxClientJar", in.getJmx() == null ? null : in.getJmx().getClientJar());
+            m.put("alertsOn", in.getAlerting().active(java.time.Instant.now()));
+            m.put("alerting", in.getAlerting());
             m.put("jmxEnabled", in.getJmx() != null && in.getJmx().isEnabled());
             m.put("jmxLocal", in.getJmx() != null && in.getJmx().isLocal());
             m.put("jmxLocalMatch", in.getJmx() == null ? null : in.getJmx().getLocalMatch());
@@ -702,6 +704,7 @@ public class ConfigController {
         protect(in);
         if (existing != null) {
             in.setStandby(existing.getStandby());   // set on the Failover tab, not in this wizard
+            in.setAlerting(existing.getAlerting());   // switched on and off on the environment, not in this wizard
             in.setTimeout(existing.getTimeout());
             in.setSlowThreshold(existing.getSlowThreshold());
             in.setTimezone(existing.getTimezone());

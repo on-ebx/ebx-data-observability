@@ -127,4 +127,30 @@ class AlertEngineTest {
         env.alerts.retire(java.util.Set.of("dev"));
         assertThat(env.alerts.open()).isEmpty();
     }
+
+    @Test
+    void alertsSwitchedOffRaiseNothingButTheStatusStillShows() {
+        env.alerts.evaluate(cfg(), prod(), snapshot("UNREACHABLE"), List.of());
+        assertThat(openKeys()).containsExactly("ebx-down");
+
+        ObsConfig.Instance in = prod();
+        in.getAlerting().setEnabled(false);
+        in.getAlerting().setOffBy("admin");
+        Snapshot s = snapshot("UNREACHABLE");
+        env.alerts.evaluate(cfg(), in, s, List.of());
+        assertThat(openKeys()).isEmpty();                       // the open one is closed, nothing new opens
+        assertThat(s.getOverall()).isEqualTo("CRITICAL");       // what the checks found still shows
+        assertThat(s.getOpenCritical()).isEqualTo(0);
+        assertThat(s.getAlertsOff().wouldCritical()).isEqualTo(1);
+        assertThat(s.getAlertsOff().by()).isEqualTo("admin");
+
+        // switched off until a time that has passed: on again by themselves
+        in.getAlerting().setOffUntil(java.time.Instant.now().minusSeconds(60).toString());
+        Snapshot back = snapshot("UNREACHABLE");
+        env.alerts.evaluate(cfg(), in, back, List.of());
+        assertThat(openKeys()).containsExactly("ebx-down");
+        assertThat(back.getAlertsOff()).isNull();
+        in.getAlerting().setEnabled(true);
+        in.getAlerting().setOffUntil(null);
+    }
 }

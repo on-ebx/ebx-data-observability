@@ -118,6 +118,11 @@ public class Snapshot {
     private String overall = "UNKNOWN";
     private int openCritical;
     private int openWarning;
+    /** set while an administrator has switched this environment's alerts off: who, since when, until when, why */
+    private AlertsOff alertsOff;
+    public record AlertsOff(String by, String at, String until, String reason, int wouldCritical, int wouldWarning) { }
+    public AlertsOff getAlertsOff() { return alertsOff; }
+    public void setAlertsOff(AlertsOff alertsOff) { this.alertsOff = alertsOff; }
 
     public Platform getPlatform() { return platform; }
     public void setPlatform(Platform platform) { this.platform = platform; }

@@ -35,14 +35,18 @@ import java.util.stream.Stream;
  * folder (for example the project root C:/on/ebx/FT) found in its name, working
  * folder, ebx.home, ebx.properties or the server's folder (catalina.base, jboss.server.base.dir,
  * Liberty's server folder; relative paths are resolved against the process's working folder),
- * and an HTTP port the server listens on.
+ * and an HTTP or HTTPS port the server listens on.
  */
 @Component
 public class LocalJvmLocator {
 
-    /** serverType: tomcat, jboss, liberty or null; serverBase: its folder; serverLogDir: its log folder (when found). */
+    /**
+     * serverType: tomcat, jboss, liberty or null; serverBase: its folder; serverLogDir: its log folder (when found);
+     * httpPorts: every port it serves web requests on (plain HTTP first, then HTTPS); httpsPorts: those that are HTTPS.
+     */
     public record LocalJvm(String pid, String displayName, boolean ebx, String ebxHome, String serverType, String serverBase,
-                           String serverLogDir, String workingDir, List<Integer> httpPorts, String javaVersion, String error) { }
+                           String serverLogDir, String workingDir, List<Integer> httpPorts, List<Integer> httpsPorts,
+                           String javaVersion, String error) { }
 
     private static final Logger log = LoggerFactory.getLogger(LocalJvmLocator.class);
     private static final String VM = "com.sun.tools.attach.VirtualMachine";
@@ -100,7 +104,7 @@ public class LocalJvmLocator {
         List<LocalJvm> out = new ArrayList<>();
         Attacher a = attacher();
         if (a == null) {
-            out.add(new LocalJvm(null, null, false, null, null, null, null, null, List.of(), null, NOT_AVAILABLE));
+            out.add(new LocalJvm(null, null, false, null, null, null, null, null, List.of(), List.of(), null, NOT_AVAILABLE));
             return out;
         }
         String self = String.valueOf(ProcessHandle.current().pid());
@@ -115,16 +119,16 @@ public class LocalJvmLocator {
                     Properties p = a.systemProperties(pid);
                     name = displayName(name, p);
                     AppServer server = AppServer.fromProperties(p);
-                    List<Integer> ports = server != null ? httpPorts(a.startLocalManagementAgent(pid)) : List.of();
+                    AppServer.Ports ports = server != null ? ports(a.startLocalManagementAgent(pid)) : new AppServer.Ports(List.of(), List.of());
                     out.add(new LocalJvm(pid, name, isEbx(p), absolute(p, "ebx.home"), server == null ? null : server.id(),
                             server == null ? null : server.baseDir(p), server == null ? null : server.logDir(p),
-                            p.getProperty("user.dir"), ports, p.getProperty("java.version"), null));
+                            p.getProperty("user.dir"), ports.all(), ports.https(), p.getProperty("java.version"), null));
                 } catch (Exception e) {
-                    out.add(new LocalJvm(pid, name, false, null, null, null, null, null, List.of(), null, "cannot attach: " + rootMessage(e)));
+                    out.add(new LocalJvm(pid, name, false, null, null, null, null, null, List.of(), List.of(), null, "cannot attach: " + rootMessage(e)));
                 }
             }
         } catch (Exception e) {
-            out.add(new LocalJvm(null, null, false, null, null, null, null, null, List.of(), null, "cannot list local JVMs: " + rootMessage(e)));
+            out.add(new LocalJvm(null, null, false, null, null, null, null, null, List.of(), List.of(), null, "cannot list local JVMs: " + rootMessage(e)));
         }
         return out;
     }
@@ -137,7 +141,7 @@ public class LocalJvmLocator {
     /**
      * Local JMX connector address of the JVM that matches every criterion given:
      * {@code match} = process id, or text / folder found in the process (blank = any JVM running EBX);
-     * {@code httpPort} = an HTTP port the application server listens on (null = any).
+     * {@code httpPort} = an HTTP or HTTPS port the application server listens on (null = any).
      */
     public String connectorAddress(String match, Integer httpPort) throws Exception {
         Attacher a = attacher();
@@ -192,7 +196,7 @@ public class LocalJvmLocator {
             why.append(" running EBX");
         }
         if (httpPort != null) {
-            why.append(" listening for HTTP on port ").append(httpPort);
+            why.append(" listening on HTTP or HTTPS port ").append(httpPort);
         }
         return fail(why.append(" was found (same OS user required)").toString());
     }
@@ -201,16 +205,20 @@ public class LocalJvmLocator {
         throw new IllegalStateException(message);
     }
 
-    /** HTTP ports of the application server behind a local connector address (Tomcat, JBoss or Liberty). */
+    /** HTTP and HTTPS ports of the application server behind a local connector address (Tomcat, JBoss or Liberty). */
     static List<Integer> httpPorts(String address) {
+        return ports(address).all();
+    }
+
+    static AppServer.Ports ports(String address) {
         if (address == null) {
-            return new ArrayList<>();
+            return new AppServer.Ports(List.of(), List.of());
         }
         try (JMXConnector c = JMXConnectorFactory.connect(new JMXServiceURL(address))) {
-            return AppServer.httpPorts(c.getMBeanServerConnection());
+            return AppServer.ports(c.getMBeanServerConnection());
         } catch (Exception ignored) {
             // not reachable: no ports
-            return new ArrayList<>();
+            return new AppServer.Ports(List.of(), List.of());
         }
     }
 

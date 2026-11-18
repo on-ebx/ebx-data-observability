@@ -663,6 +663,14 @@ body.is-resizing, body.is-resizing * { cursor: nwse-resize !important; user-sele
 .found-list .fcard.other .fi { background: var(--off-bg); color: var(--off); }
 .found-list .fcard b { overflow-wrap: anywhere; }
 .found-list .fcard .hint { overflow-wrap: anywhere; }
+.certbox { margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.certbox.warn { display: block; background: #FFF8F0; border-color: #F0C9A0; }
+.certbox.ok { background: #F3FAF4; border-color: #BFE3C6; }
+.certbox .certhead { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.certbox table.kv td:first-child { color: var(--muted); white-space: nowrap; padding-right: 12px; }
+.certbox > span { flex: 1; min-width: 0; }
+.found-list .fcard .addrpick { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.found-list .fcard .addrpick select { width: auto; max-width: 100%; font-weight: 600; }
 .found-list .more { font-size: 12px; }
 .filled-note { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 6px 12px; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; background: var(--info-bg); color: var(--info); font-size: 13px; }
 .field.found > input, .field.found > select, .segmented.found { border-color: var(--main) !important; background: var(--main-soft); box-shadow: 0 0 0 2px var(--main-soft); transition: background .6s, box-shadow .6s; }

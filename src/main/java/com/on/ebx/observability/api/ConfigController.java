@@ -57,13 +57,14 @@ public class ConfigController {
                                String databaseUrl, String databaseUser, String databasePassword,
                                @com.fasterxml.jackson.annotation.JsonAlias("tomcatLogDir") String serverLogDir,
                                Boolean jmxEnabled, Boolean jmxLocal, String jmxLocalMatch, Integer jmxLocalHttpPort, String jmxUrl, String jmxHost,
-                               Integer jmxPort, String jmxUser, String jmxPassword, String label, String serverType, String jmxClientJar) {
+                               Integer jmxPort, String jmxUser, String jmxPassword, String label, String serverType, String jmxClientJar,
+                               String tlsCertificate) {
 
         /** The same form with the id and name the service settled on. */
         public InstanceForm withIdAndLabel(String newId, String newLabel) {
             return new InstanceForm(newId, environment, baseUrl, user, password, logs, logDir, ebxProperties, enabled, databaseEnabled,
                     databaseSource, databaseUrl, databaseUser, databasePassword, serverLogDir, jmxEnabled, jmxLocal, jmxLocalMatch,
-                    jmxLocalHttpPort, jmxUrl, jmxHost, jmxPort, jmxUser, jmxPassword, newLabel, serverType, jmxClientJar);
+                    jmxLocalHttpPort, jmxUrl, jmxHost, jmxPort, jmxUser, jmxPassword, newLabel, serverType, jmxClientJar, tlsCertificate);
         }
 
         public ObsConfig.Instance toInstance() {
@@ -72,6 +73,12 @@ public class ConfigController {
             in.setLabel(trim(label));
             in.setEnvironment(trim(environment) == null ? "custom" : trim(environment).toLowerCase());
             in.setBaseUrl(trim(baseUrl));
+            String fp = trim(tlsCertificate) == null ? null : com.on.ebx.observability.ebx.EbxTls.normalise(tlsCertificate);
+            if (trim(tlsCertificate) != null && fp == null) {
+                throw new IllegalArgumentException("The trusted certificate must be a SHA-256 fingerprint (64 hexadecimal digits).");
+            }
+            // only an https:// address has a certificate
+            in.setTlsCertificate(in.getBaseUrl() != null && in.getBaseUrl().toLowerCase(java.util.Locale.ROOT).startsWith("https:") ? fp : null);
             in.setUser(trim(user));
             in.setPassword(trim(password));
             in.setLogs(trim(logDir) != null ? "shared-folder" : (trim(logs) == null ? "none" : trim(logs)));
@@ -215,6 +222,7 @@ public class ConfigController {
             m.put("standby", standbyView(c, in));
             m.put("environment", in.getEnvironment());
             m.put("baseUrl", in.getBaseUrl());
+            m.put("tlsCertificate", in.getTlsCertificate());
             m.put("user", in.getUser());
             m.put("password", SecretResolver.describe(in.getPassword()));
             m.put("logs", in.getLogs());
@@ -534,6 +542,7 @@ public class ConfigController {
         m.put("databaseMonitored", ObsConfig.databaseMonitored(in));
         m.put("activationKey", SecretResolver.describe(plan == null ? null : plan.activationKey()));
         m.put("curl", plan == null ? null : StandbyClient.curlCommands(plan.address()));
+        m.put("tlsCertificate", plan == null ? null : plan.tlsCertificate());
         m.put("state", failover.state(in.getId()));
         return m;
     }
@@ -570,6 +579,10 @@ public class ConfigController {
                         throw new IllegalArgumentException("Standby of " + in.displayName() + ": the activation URL must start with http:// or https://.");
                     }
                     sb.setUrl(url);
+                    // the certificate setting of the standby stays while its address keeps the same host and port
+                    if (before != null && !before.legacy() && before.tlsCertificate() != null && sameHostPort(before.address(), url)) {
+                        sb.setTlsCertificate(before.tlsCertificate());
+                    }
                     String key = sf.activationKey();
                     if (blank(key)) {
                         key = before != null ? before.activationKey() : null;   // empty box: keep the saved key
@@ -610,6 +623,46 @@ public class ConfigController {
         return Map.of("saved", true, "warnings", warnings());
     }
 
+    private static boolean sameHostPort(String a, String b) {
+        try {
+            java.net.URI x = java.net.URI.create(a), y = java.net.URI.create(b);
+            return x.getScheme().equalsIgnoreCase(y.getScheme()) && x.getHost().equalsIgnoreCase(y.getHost()) && x.getPort() == y.getPort();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * The HTTPS certificate setting of an environment's standby, saved at once: {"fingerprint": "AB:CD:..."} trusts the
+     * certificate it showed when tested, {"fingerprint": "any"} accepts any certificate (not checked), and an empty
+     * value goes back to Java's own checks.
+     */
+    @PutMapping("/config/failover/certificate")
+    public Map<String, Object> standbyCertificate(@RequestParam String id, @RequestBody Map<String, String> body) throws IOException {
+        ObsConfig.Instance in = config.get().findInstance(id);
+        if (in == null) {
+            throw new IllegalArgumentException("Unknown environment '" + id + "'.");
+        }
+        FailoverPlan plan = FailoverPlan.of(config.get(), id);
+        if (plan == null || plan.legacy()) {
+            throw new IllegalArgumentException(plan == null ? "This environment has no standby: choose Remote activation, then Save."
+                    : "The standby of " + in.displayName() + " uses the older obs.failover.* settings: click Save on this tab first.");
+        }
+        if (plan.address() == null || !plan.address().toLowerCase(java.util.Locale.ROOT).startsWith("https:")) {
+            throw new IllegalArgumentException("Only a standby on an https:// address has a certificate.");
+        }
+        String raw = body == null ? null : body.get("fingerprint");
+        String fp = blank(raw) ? null : com.on.ebx.observability.ebx.EbxTls.ANY.equalsIgnoreCase(raw.trim())
+                ? com.on.ebx.observability.ebx.EbxTls.ANY : com.on.ebx.observability.ebx.EbxTls.normalise(raw);
+        if (!blank(raw) && fp == null) {
+            throw new IllegalArgumentException("The certificate must be a SHA-256 fingerprint (64 hexadecimal digits) or any.");
+        }
+        List<ObsConfig.Instance> list = new ArrayList<>(config.get().getInstances());
+        list.get(list.indexOf(in)).getStandby().setTlsCertificate(fp);
+        config.saveInstances(list);
+        return Map.of("saved", true, "tlsCertificate", fp == null ? "" : fp);
+    }
+
     /** Reads the standby's repository state (?repositoryInformationRequest) and checks the key; changes nothing. */
     @PostMapping("/config/failover/test")
     public Map<String, Object> testFailover(@RequestParam String id) {
@@ -631,6 +684,19 @@ public class ConfigController {
     }
 
     // ---------------------------------------------------------------- environments
+    /**
+     * The HTTPS certificate an EBX address shows (subject, issuer, expiry, SHA-256 fingerprint, trusted by Java or not),
+     * so an administrator can choose to trust it for that environment. Only the TLS handshake is made.
+     */
+    @PostMapping("/admin/certificate")
+    public Map<String, Object> certificate(@RequestBody Map<String, String> body) {
+        String url = body == null ? null : body.get("url");
+        if (blank(url)) {
+            throw new IllegalArgumentException("Give the https:// address of EBX.");
+        }
+        return com.on.ebx.observability.ebx.EbxTls.peek(url, 8000);
+    }
+
     @PostMapping("/config/instances/test")
     public Map<String, Object> testInstance(@RequestBody InstanceForm form) {
         ObsConfig.Instance in = form.toInstance();

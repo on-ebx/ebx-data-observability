@@ -205,10 +205,10 @@ There are two ways to connect, as in VisualVM:
 
 - **This machine (local attach).** Use `jmx.enabled=true` and `jmx.local=true`. No port is needed. The service must run on the same machine as the application server, under the same OS user. On a JDK it uses the JDK's Attach API; on a JRE it falls back to Byte Buddy Agent (free, Apache 2.0, through JNA), so a JDK is not required. The log says which one is used at the first local lookup (`Local Java process discovery: ...`).
   - `jmx.local-match` chooses the process. It takes a project root or other folder (for example `C:/on/ebx/FT`), a process id, or text in the process name. Folders are compared, ignoring case and slash direction, with the process's working folder and with `ebx.home`, `ebx.properties` and the server's folder (`catalina.base`, `jboss.server.base.dir`, Liberty's server folder; relative values are resolved against the working folder).
-  - `jmx.local-http-port` (for example `8080`) also requires the process's server to listen on that HTTP port, which tells two local servers apart.
+  - `jmx.local-http-port` (for example `8080`, or an HTTPS port such as `8443`) also requires the process's server to listen on that port, which tells two local servers apart.
   - With `jmx.host` and `jmx.port` set as well, that JMX port is tried first and local attach is the fallback.
   - When `jmx.local-match` is blank, the service uses the first Java process with an `ebx.home` or `ebx.properties` system property. Tomcat started from Eclipse may not have one; use `jmx.local-match=Bootstrap` or the `catalina.base` folder instead.
-  - **Configuration → Add environment → Find local JVMs** lists the candidates, with the server type, folder and HTTP ports; **Use** also fills in the server type and log folder.
+  - **Configuration → Add environment → Find local JVMs** lists the candidates, with the server type, folder and HTTP and HTTPS ports; **Use** also fills in the server type and log folder.
   - Liberty with the `localConnector-1.0` feature writes its JMX address to `logs/state/com.ibm.ws.jmx.local.address`. Put the Liberty server folder in `jmx.local-match` (or set `server.log-dir`) and the service reads that file. This also works when Liberty runs on IBM Semeru (OpenJ9), which a HotSpot Java cannot attach to.
 - **Remote JMX port.** Use `jmx.enabled=true` with `jmx.host` and `jmx.port`, or with a full `jmx.url`. Add `jmx.user` and `jmx.password` when the port requires a login. A JMX user with `readonly` access is enough; deadlock detection is then skipped.
 
@@ -244,7 +244,10 @@ This stops the database ping and the heartbeat alerts for that environment. In F
 | `obs.instances[n].standby.url` | Address of the standby EBX, which already runs with `ebx.repository.ownership.mode=failoverstandby`. A full activation URL can be pasted: only the address is kept |
 | `obs.instances[n].standby.activation-key` | `ebx.repository.ownership.activationkey` of the main EBX: letters and digits, more than 8. Stored like a password (`ENC(...)`, `env:`, `file:` or `vault:`), never logged or shown |
 | `obs.instances[n].standby.trigger` | **Failover**: `manual` (default), the standby is activated only with **Activate now**; `automatic`, see below |
+| `obs.instances[n].standby.tls-certificate` | Only for an `https://` standby whose certificate Java does not trust: its SHA-256 fingerprint (that exact certificate is accepted), or `any` (no certificate check for this standby). Set from **Test** with **Trust this certificate** or **Accept any certificate** |
 | `obs.instances[n].database.table-prefix` | Table prefix of the EBX repository when the database is given by URL (default `EBX_`; read from `ebx.properties` when that is set) |
+
+**Standby on HTTPS.** When **Test** fails with `PKIX path building failed`, the certificate the standby shows is listed with two choices. **Trust this certificate** (recommended) keeps its fingerprint: only that certificate is accepted, for this standby only. **Accept any certificate** lets the failover go ahead without checking it. That is less safe, because the activation key is sent to whoever answers at that address, so it is always shown: a warning in the banner, a "Certificate not checked" note under **Test**, and a line in the activation event and message. **Check the certificate again** goes back to Java's checks. The setting is kept when the standby's address changes path only; another host or port starts over.
 
 The standby's state is read with EBX's repository status request, `GET <url>/ebx/?repositoryInformationRequest=state`: `S` = started in standby mode and waiting (ready to be activated), `O` = owns the repository (up), `N` = another EBX still holds the repository, `D` = stopped. `=heart_beat_count` gives its heartbeats, and `=info` its own registration details: they are shown by **Test** and added to the failover alerts and events as they are (EBX may change their format, so they are never interpreted).
 
@@ -294,6 +297,17 @@ Each environment has a **name** (`label`) and an **id**:
 
 - The name is what the report and alerts show. Any text works, spaces and dots included: `Production EU 6.3`.
 - The id is the internal key for history, alerts and addresses. On screen it is made from the name (`production-eu-6-3`, with `-2` added if taken) and never changes, so renaming an environment keeps its history. In the file, keep `id` as it is and change `label`.
+
+**Find EBX on this machine** shows each EBX with its address. When its server listens on both HTTP and HTTPS, the card has an **Address** choice (HTTP first); the JMX port is filled in from the address picked, and follows the EBX address when you change its port later.
+
+**EBX on HTTPS with a certificate Java does not trust.** A self-signed certificate, or one signed by a company CA missing from Java's trust store, fails with `PKIX path building failed`. The Test step then shows the certificate (issued to, issued by, valid until, SHA-256 fingerprint) and **Trust this certificate**. It is kept per environment as its fingerprint:
+
+```properties
+obs.instances[0].base-url=https://ebx-prod-01:8443
+obs.instances[0].tls-certificate=E1:4A:1F:...:5A
+```
+
+Only that exact certificate is accepted for that environment, and only while it is valid; the host name is not compared with it, as the certificate itself was approved. Everything else still goes through Java's own checks. When EBX gets a new certificate, trust it again (or **Stop trusting it**). For many servers signed by one company CA, add the CA to the trust store of the Java that runs the service instead (`keytool -importcert -cacerts -file company-ca.crt`).
 
 ### Business-critical data: several changes at once
 
@@ -415,7 +429,7 @@ No settings file yet? Double-click **Start EBX Observability.cmd**. The browser 
 1. **Welcome**: choose the admin password (and, if you like, a read-only one) and what to watch: EBX health, or EBX health and business data.
 2. **Your EBX**: the EBX servers running on this machine are found and filled in (address, log folders, ebx.properties, memory monitoring, whether the database can be checked). Type the EBX user and password, click **Test**, or add a server by hand.
 3. **Alerts** (optional): who gets email, and the mail server.
-4. **Finish**: optionally store the passwords encrypted (a key file is created for you), then **Save and start monitoring**.
+4. **Finish**: optionally store the passwords encrypted (a key file is created for you), then **Save and start monitoring** and **Start Observing**.
 
 Screens: [welcome](docs/setup-wizard/setup-1-welcome.jpg) · [EBX found](docs/setup-wizard/setup-2-found.jpg) · [tested](docs/setup-wizard/setup-2-tested.jpg) · [alerts](docs/setup-wizard/setup-3-alerts.jpg) · [finish](docs/setup-wizard/setup-4-finish.jpg).
 

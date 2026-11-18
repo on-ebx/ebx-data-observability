@@ -82,6 +82,12 @@ public class SetupController {
         return configController.testInstance(form);
     }
 
+    @PostMapping("/certificate")
+    public Map<String, Object> certificate(HttpServletRequest req, @RequestBody Map<String, String> body) {
+        require(req, true);
+        return configController.certificate(body);
+    }
+
     @PostMapping("/complete")
     public Map<String, Object> complete(HttpServletRequest req, @RequestBody SetupService.Form form) throws IOException {
         require(req, true);

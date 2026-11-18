@@ -412,6 +412,13 @@ public class ConfigValidator {
                 continue;
             }
             checkStandby(w, p, in.getId(), sb.getUrl(), sb.getActivationKey());
+            if (com.on.ebx.observability.ebx.EbxTls.ANY.equalsIgnoreCase(String.valueOf(sb.getTlsCertificate()))) {
+                w.add(new Warning(Level.WARNING, p + ".tls-certificate", "The standby of " + in.getId() + " is called over HTTPS without checking its certificate"
+                        + " (tls-certificate=any): the activation key could reach whoever answers at that address. Trust its certificate instead"
+                        + " (Failover > Test > Trust this certificate), or add it to Java's trust store."));
+            } else if (sb.getTlsCertificate() != null && com.on.ebx.observability.ebx.EbxTls.normalise(sb.getTlsCertificate()) == null) {
+                w.add(new Warning(Level.ERROR, p + ".tls-certificate", "Standby of " + in.getId() + ": tls-certificate must be a SHA-256 fingerprint or any."));
+            }
             String trig = sb.getTrigger() == null ? "" : sb.getTrigger().trim().toLowerCase(java.util.Locale.ROOT);
             if (!trig.isEmpty() && !trig.equals("auto") && !ObsConfig.Standby.TRIGGERS.contains(trig)) {
                 w.add(new Warning(Level.ERROR, p + ".trigger", "Unknown failover trigger '" + sb.getTrigger() + "' for " + in.getId() + ": use manual or automatic."));

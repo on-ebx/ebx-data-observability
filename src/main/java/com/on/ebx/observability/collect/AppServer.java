@@ -240,8 +240,23 @@ public enum AppServer {
 
     // ---------------------------------------------------------------- HTTP ports
 
-    /** The server's HTTP ports: plain HTTP first (the address used for the EBX checks), then HTTPS. */
+    /** The ports a server listens on for web requests, split by protocol. */
+    public record Ports(List<Integer> http, List<Integer> https) {
+        /** All of them: plain HTTP first, then HTTPS. */
+        public List<Integer> all() {
+            List<Integer> out = new ArrayList<>(http);
+            https.stream().filter(s -> !http.contains(s)).forEach(out::add);
+            return out;
+        }
+    }
+
+    /** The server's HTTP ports: plain HTTP first, then HTTPS. */
     public static List<Integer> httpPorts(MBeanServerConnection c) {
+        return ports(c).all();
+    }
+
+    /** The server's HTTP and HTTPS ports (Tomcat connectors, JBoss listeners, Liberty endpoints; AJP left out). */
+    public static Ports ports(MBeanServerConnection c) {
         Set<Integer> plain = new LinkedHashSet<>();
         Set<Integer> secure = new LinkedHashSet<>();
         for (ObjectName n : query(c, "Catalina:type=Connector,*")) {
@@ -279,9 +294,9 @@ public enum AppServer {
                 (name.toLowerCase(Locale.ROOT).contains("ssl") ? secure : plain).add(num.intValue());
             }
         }
-        List<Integer> out = new ArrayList<>(plain);
-        secure.stream().filter(s -> !plain.contains(s)).forEach(out::add);
-        return out;
+        List<Integer> https = new ArrayList<>(secure);
+        https.removeAll(plain);
+        return new Ports(new ArrayList<>(plain), https);
     }
 
     // ---------------------------------------------------------------- JMX helpers

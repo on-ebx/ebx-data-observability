@@ -349,6 +349,7 @@ public class ConfigService {
         add(l, p + "label", in.getLabel());
         add(l, p + "environment", in.getEnvironment());
         add(l, p + "base-url", in.getBaseUrl());
+        add(l, p + "tls-certificate", in.getTlsCertificate());
         add(l, p + "user", in.getUser());
         add(l, p + "password", in.getPassword());
         add(l, p + "logs", in.getLogs());
@@ -411,6 +412,7 @@ public class ConfigService {
             add(l, p + "standby.mode", sb.effectiveMode());
             add(l, p + "standby.url", sb.getUrl());
             add(l, p + "standby.activation-key", sb.getActivationKey());
+            add(l, p + "standby.tls-certificate", sb.getTlsCertificate());
             if (sb.automatic()) {
                 add(l, p + "standby.trigger", "automatic");
             }

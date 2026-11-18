@@ -40,7 +40,12 @@ public final class EbxPropertiesReader {
                 expand(props, "ebx.persistence.url"),
                 expand(props, "ebx.persistence.user"),
                 expand(props, "ebx.persistence.password"),
-                expand(props, "ebx.persistence.table.prefix"));
+                // "ebx.persistence.table.prefix=" with no value, as in EBX's own sample file, means EBX's default, EBX_
+                blankToNull(expand(props, "ebx.persistence.table.prefix")));
+    }
+
+    private static String blankToNull(String v) {
+        return v == null || v.isBlank() ? null : v;
     }
 
     private static String expand(Properties props, String key) {

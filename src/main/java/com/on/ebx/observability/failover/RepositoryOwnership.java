@@ -72,9 +72,38 @@ public class RepositoryOwnership {
         Probes.loadDriver(t.url());
         int timeout = (int) Math.max(1, in.getTimeout().getSeconds());
         DriverManager.setLoginTimeout(timeout);
-        String sql = "SELECT id, host_name, host_address, heart_beat_count, heart_beat_interval, heart_beat_time FROM " + table + " WHERE state = 'O'";
-        try (Connection c = DriverManager.getConnection(t.url(), p); PreparedStatement s = c.prepareStatement(sql)) {
+        try (Connection c = DriverManager.getConnection(t.url(), p)) {
             c.setReadOnly(true);
+            String name = found.getOrDefault(key(in, t.url(), table), table);
+            try {
+                return new Reading(true, name, holders(c, name, timeout), null);
+            } catch (java.sql.SQLException first) {
+                // not under that name (another prefix, case or schema): look the table up in the database's catalogue
+                String other = locate(c, prefix);
+                if (other == null || other.equals(name)) {
+                    return Reading.failed(table, "cannot read " + table + ": " + first.getClass().getSimpleName() + ": " + first.getMessage()
+                            + " (no EBX repository table ending in RRO was found with this database account; check the table prefix,"
+                            + " ebx.persistence.table.prefix in ebx.properties or database.table-prefix)");
+                }
+                List<Holder> out = holders(c, other, timeout);
+                found.put(key(in, t.url(), table), other);
+                return new Reading(true, other, out, null);
+            }
+        } catch (Exception e) {
+            return Reading.failed(table, "cannot read " + table + ": " + e.getClass().getSimpleName() + ": " + e.getMessage());
+        }
+    }
+
+    /** Where the RRO table was found when it is not at its expected name (per environment, database and expected name). */
+    private final java.util.Map<String, String> found = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static String key(ObsConfig.Instance in, String url, String table) {
+        return in.getId() + "|" + url + "|" + table;
+    }
+
+    private static List<Holder> holders(Connection c, String table, int timeout) throws java.sql.SQLException {
+        String sql = "SELECT id, host_name, host_address, heart_beat_count, heart_beat_interval, heart_beat_time FROM " + table + " WHERE state = 'O'";
+        try (PreparedStatement s = c.prepareStatement(sql)) {
             s.setQueryTimeout(timeout);
             List<Holder> out = new ArrayList<>();
             try (ResultSet rs = s.executeQuery()) {
@@ -82,9 +111,50 @@ public class RepositoryOwnership {
                     out.add(new Holder(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getLong(4), rs.getLong(5), rs.getTimestamp(6)));
                 }
             }
-            return new Reading(true, table, out, null);
-        } catch (Exception e) {
-            return Reading.failed(table, "cannot read " + table + ": " + e.getClass().getSimpleName() + ": " + e.getMessage());
+            return out;
         }
+    }
+
+    /**
+     * The EBX registration table in the database's catalogue: &lt;prefix&gt;RRO in any letter case first, else the only
+     * table ending in RRO that has EBX's heart_beat_count column. Returned as a quoted, schema-qualified name; null when
+     * none (or several) is found.
+     */
+    static String locate(Connection c, String prefix) throws java.sql.SQLException {
+        java.sql.DatabaseMetaData md = c.getMetaData();
+        String q = md.getIdentifierQuoteString() == null || md.getIdentifierQuoteString().isBlank() ? "" : md.getIdentifierQuoteString().trim();
+        List<String[]> hits = new ArrayList<>();
+        for (String pattern : new String[] {"%RRO", "%rro"}) {
+            try (ResultSet rs = md.getTables(null, null, pattern, new String[] {"TABLE"})) {
+                while (rs.next()) {
+                    String schema = rs.getString("TABLE_SCHEM"), name = rs.getString("TABLE_NAME");
+                    if (name != null && name.toUpperCase(java.util.Locale.ROOT).endsWith("RRO")
+                            && hits.stream().noneMatch(h -> h[1].equals(name) && java.util.Objects.equals(h[0], schema))) {
+                        hits.add(new String[] {schema, name, rs.getString("TABLE_CAT")});
+                    }
+                }
+            }
+        }
+        String want = (prefix == null ? "" : prefix) + "RRO";
+        List<String[]> exact = hits.stream().filter(h -> h[1].equalsIgnoreCase(want)).toList();
+        List<String[]> pick = !exact.isEmpty() ? exact : hits.stream().filter(h -> hasHeartBeat(md, h)).toList();
+        if (pick.size() != 1) {
+            return null;
+        }
+        String[] h = pick.get(0);
+        return (h[0] == null || h[0].isBlank() ? "" : q + h[0] + q + ".") + q + h[1] + q;
+    }
+
+    private static boolean hasHeartBeat(java.sql.DatabaseMetaData md, String[] h) {
+        try (ResultSet rs = md.getColumns(h[2], h[0], h[1], null)) {
+            while (rs.next()) {
+                if ("heart_beat_count".equalsIgnoreCase(rs.getString("COLUMN_NAME"))) {
+                    return true;
+                }
+            }
+        } catch (java.sql.SQLException e) {
+            return false;
+        }
+        return false;
     }
 }

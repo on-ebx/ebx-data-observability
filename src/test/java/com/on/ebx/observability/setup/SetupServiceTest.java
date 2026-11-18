@@ -24,13 +24,22 @@ class SetupServiceTest {
 
     private static ConfigController.InstanceForm env(String id, String url) {
         return new ConfigController.InstanceForm(id, "dev", url, "admin", "ebx-pass", null, null, null, null, true, null,
-                null, null, null, null, false, false, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, false, false, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private SetupService service(ConfigService cfg) {
         SecretResolver secrets = new SecretResolver(new ObjectMapper());
         secrets.attach(cfg);
         return new SetupService(cfg, secrets, new LocalJvmLocator());
+    }
+
+    @Test
+    void anEbxOnHttpAndHttpsOffersBothAddresses() {
+        assertThat(SetupService.addresses(java.util.List.of(8080, 8443), java.util.List.of(8443)))
+                .containsExactly("http://localhost:8080", "https://localhost:8443");
+        // HTTPS only: the address found is an https:// one
+        assertThat(SetupService.addresses(java.util.List.of(8443), java.util.List.of(8443))).containsExactly("https://localhost:8443");
+        assertThat(SetupService.addresses(null, null)).isEmpty();
     }
 
     @Test

@@ -15,6 +15,7 @@ export function openWizard(i) {
   $('wId').value = i.id || '';
   $('wEnv').value = i.environment || 'prod';
   $('wUrl').value = i.baseUrl || '';
+  tlsPin = i.tlsCertificate || null;
   $('wUser').value = i.user || '';
   $('wPwd').value = '';
   $('wPwd').placeholder = i.password && i.password !== '(not set)' ? 'keep ' + i.password : 'not set';
@@ -54,7 +55,7 @@ function instanceForm() {
   return { id: state.editingId || null, label: val('wLabel'), environment: val('wEnv'), baseUrl: val('wUrl'), user: val('wUser'), password: val('wPwd'),
     logDir: val('wLogDir'), ebxProperties: val('wProps'), databaseEnabled: $('wDbOn').checked,
     databaseSource: val('wDbUrl') ? 'url' : 'auto', serverLogDir: val('wServerLogs'), serverType: val('wServerType') || 'auto',
-    jmxClientJar: val('wJmxClientJar'),
+    jmxClientJar: val('wJmxClientJar'), tlsCertificate: tlsPin,
     jmxEnabled: jmxMode() !== 'off', jmxLocal: jmxMode() === 'local', jmxLocalMatch: val('wJmxMatch'),
     jmxLocalHttpPort: val('wJmxHttpPort') ? Number(val('wJmxHttpPort')) : null,
     jmxHost: val('wJmxHost'), jmxPort: val('wJmxPort') ? Number(val('wJmxPort')) : null, jmxUrl: val('wJmxUrl'),
@@ -72,8 +73,59 @@ function showGaps() {
   $('wGaps').innerHTML = g.length ? ic('info', 'sm') + ' <b>Not all features can be observed</b> with these settings. You can save now and add them later (Configuration → Environments → Edit).<ul><li>' + g.join('</li><li>') + '</li></ul>' : '';
   $('wGaps').classList.toggle('hidden', !g.length);
 }
+// ---- HTTPS: a certificate that the Java of the monitor does not trust (self-signed, or a company CA it does not know)
+var tlsPin = null;   // SHA-256 fingerprint of the certificate trusted for this environment
+function hostPort(u) { var m = /^https?:\/\/([^\/]+)/i.exec(String(u || '').trim()); return m ? m[1].toLowerCase() : ''; }
+function untrusted(h) { return h && h.error && /PKIX|certification path|SSLHandshake|CertificateException|not trusted/i.test(h.error); }
+function shortFp(fp) { return String(fp || '').split(':').slice(0, 6).join(':') + '…'; }
+function dn(x) { var m = /CN=([^,]+)/.exec(x || ''); return m ? m[1] : (x || '?'); }
+function day(iso) { var d = new Date(iso); return isNaN(d) ? iso : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); }
+// onAny (standby only): accept any certificate from that address, without checking it
+export function certificateBox(box, url, pinned, onTrust, onForget, path, onAny) {
+  // what is trusted now; or, after a refused handshake, the certificate shown, for an administrator to trust
+  if (pinned && !onTrust) {
+    box.innerHTML = ic('check', 'sm') + '<span>HTTPS certificate trusted for this environment: <code translate="no" title="' + esc(pinned) + '">SHA-256 ' + esc(shortFp(pinned)) + '</code>. ' +
+      'Only this exact certificate is accepted; when EBX gets a new one, trust it again.</span><button class="link small" type="button" data-certforget>Stop trusting it</button>';
+    box.className = 'certbox ok'; box.querySelector('[data-certforget]').onclick = onForget;
+    return;
+  }
+  box.className = 'certbox warn';
+  box.innerHTML = '<span class="muted">Reading the certificate...</span>';
+  api('POST', path || 'api/v1/admin/certificate', { url: url }).then(function (c) {
+    var problems = [];
+    if (!c.valid) problems.push('it has expired or is not valid yet');
+    if (c.names && c.names.length && c.names.map(function (n) { return n.toLowerCase(); }).indexOf(String(c.host).toLowerCase()) < 0) problems.push('it is for ' + c.names.join(', ') + ', not ' + c.host);
+    box.innerHTML = '<div class="certhead">' + ic('lock', 'sm') + '<b>The HTTPS certificate of this EBX is not trusted by the Java that runs the monitor</b></div>' +
+      '<table class="kv"><tbody>' +
+      '<tr><td>Issued to</td><td translate="no">' + esc(dn(c.subject)) + (c.names && c.names.length ? ' <span class="muted">(' + esc(c.names.join(', ')) + ')</span>' : '') + '</td></tr>' +
+      '<tr><td>Issued by</td><td translate="no">' + esc(c.selfSigned ? 'itself (self-signed)' : dn(c.issuer)) + '</td></tr>' +
+      '<tr><td>Valid until</td><td>' + esc(day(c.validUntil)) + (c.valid ? '' : ' ' + chip('expired', 'CRITICAL')) + '</td></tr>' +
+      '<tr><td>SHA-256</td><td><code translate="no" style="overflow-wrap:anywhere">' + esc(c.fingerprint) + '</code></td></tr></tbody></table>' +
+      '<div class="hint">Compare the fingerprint with the one of the EBX server (ask its administrator, or open the EBX address in a browser and view the certificate). ' +
+      'Trusting it lets the monitor connect to this environment only while EBX shows exactly this certificate. The alternative: add it, or the company CA that signed it, to the Java trust store of the monitor.' +
+      (problems.length ? ' <b>Be careful: ' + esc(problems.join('; ')) + '.</b>' : '') + '</div>' +
+      (onAny ? '<div class="hint">Or accept any certificate from this address: the failover then goes ahead without checking it, and every test, event and failover message says so. ' +
+        'Less safe: the activation key is sent to whoever answers there.</div>' : '') +
+      '<div class="row" style="justify-content:flex-end;margin-top:8px">' +
+      (onAny ? '<div class="auto"><button type="button" class="secondary" data-certany>' + ic('warn', 'sm') + 'Accept any certificate</button></div>' : '') +
+      '<div class="auto"><button type="button" data-certtrust' + (c.valid ? '' : ' disabled') + '>' + ic('check', 'sm') + 'Trust this certificate</button></div></div>';
+    var b = box.querySelector('[data-certtrust]'); if (b) b.onclick = function () { onTrust(c.fingerprint); };
+    var y = box.querySelector('[data-certany]'); if (y) y.onclick = onAny;
+  }).catch(function (e) { box.innerHTML = '<span>' + esc(e.message) + '</span>'; });
+}
+function showCert(h) {
+  var box = $('wCert'), url = val('wUrl');
+  var https = /^https:/i.test(url);
+  if (!https) { box.className = 'certbox hidden'; return; }
+  if (untrusted(h)) {
+    certificateBox(box, url, null, function (fp) { tlsPin = fp; toast('Certificate trusted for this environment: save to keep it'); runTest(); });
+  } else if (tlsPin) {
+    certificateBox(box, url, tlsPin, null, function () { tlsPin = null; runTest(); });
+  } else box.className = 'certbox hidden';
+}
 function runTest() {
   showGaps();
+  $('wCert').className = 'certbox hidden';
   $('wTest').innerHTML = '<span class="muted">Testing ' + esc(val('wUrl')) + '...</span>';
   api('POST', 'api/v1/config/instances/test', instanceForm()).then(function (r) {
     function line(name, v, extra) { return '<tr><td>' + esc(name) + '</td><td>' + (v ? chip(v.status) : chip('skipped')) + '</td><td>' + esc(extra || (v && v.error) || '') + '</td></tr>'; }
@@ -85,6 +137,7 @@ function runTest() {
       line('Repository database', r.database, r.database && r.database.status === 'UP' ? r.database.product + ', ' + r.database.latencyMs + ' ms' : null) +
       line('JVM over JMX', r.jmx, r.jmx && r.jmx.status === 'OK' ? 'heap ' + pct(r.jmx.heapPercent) + ' of ' + gb(r.jmx.heapMaxMb) + ', ' + r.jmx.threads + ' threads' : null) +
       '<tr><td>EBX log folder</td><td colspan="2">' + esc(r.logs) + '</td></tr><tr><td>' + esc((r.serverName || 'Application server') + ' log folder') + '</td><td colspan="2">' + esc(r.serverLogs) + '</td></tr></tbody></table>';
+    showCert(r.health);
   }).catch(function (e) { $('wTest').textContent = e.message; });
 }
 var SERVER_NAMES = { tomcat: 'Tomcat', jboss: 'JBoss', liberty: 'Liberty' };
@@ -96,7 +149,7 @@ function setJmxMode(m) {
 }
 // ---- find EBX on this machine and fill the form from it
 var FIELD_NAMES = { wLabel: 'name', wUrl: 'EBX URL', wLogDir: 'EBX log folder', wProps: 'ebx.properties', wServerType: 'server',
-  wServerLogs: 'server log folder', wJmxMatch: 'Java process', wJmxHttpPort: 'HTTP port', wDbOn: 'database monitoring', wJmx: 'JMX',
+  wServerLogs: 'server log folder', wJmxMatch: 'Java process', wJmxHttpPort: 'HTTP or HTTPS port', wDbOn: 'database monitoring', wJmx: 'JMX',
   wDbUrl: 'database JDBC URL', wDbUser: 'database user', wDbPwd: 'database password' };
 var finder = { ebx: [], jvms: null };
 function fieldOf(id) { var e = $(id); return e && e.closest('.field'); }
@@ -208,6 +261,23 @@ function applyJvm(j, card) {
     ' (JVM only: it is not an EBX, so the EBX URL and folders are yours to give).</span>';
   $('wFilled').classList.remove('hidden');
 }
+// "HTTP 8080 · HTTPS 8443": the web ports of a Java process
+function portsText(j) {
+  var all = j.httpPorts || [], sec = j.httpsPorts || [];
+  var plain = all.filter(function (p) { return sec.indexOf(p) < 0; });
+  return [plain.length ? 'HTTP ' + plain.join(', ') : null, sec.length ? 'HTTPS ' + sec.join(', ') : null].filter(Boolean).join(' · ');
+}
+// the port of an address: "https://localhost:8443/ebx" -> 8443 (the default port of the scheme when none is written)
+function portOf(u) {
+  var m = /^(https?):\/\/[^\/:]+(?::(\d+))?/i.exec(String(u || '').trim());
+  return !m ? null : m[2] ? Number(m[2]) : (m[1].toLowerCase() === 'https' ? 443 : 80);
+}
+// the EBX found, with the address picked on its card (HTTP or HTTPS) when it serves on more than one
+function withAddress(f, card) {
+  var sel = card && card.querySelector('select[data-addr]');
+  if (!sel || !sel.value || sel.value === f.baseUrl) return f;
+  var g = Object.assign({}, f); g.baseUrl = sel.value; g.httpPort = portOf(sel.value); return g;
+}
 function shortProcess(t) {
   t = String(t || '');
   return t.length > 140 ? t.slice(0, 137) + '...' : t;
@@ -225,7 +295,8 @@ function samePath(a, b) {
 function configuredAs(f) {
   var known = (state.cfg && state.cfg.instances) || [];
   return known.filter(function (i) {
-    return i.id !== state.editingId && (sameUrl(f.baseUrl, i.baseUrl) || (i.jmxLocal && samePath(f.jmxLocalMatch, i.jmxLocalMatch)));
+    return i.id !== state.editingId && ((f.addresses && f.addresses.length ? f.addresses : [f.baseUrl]).some(function (a) { return sameUrl(a, i.baseUrl); }) ||
+      (i.jmxLocal && samePath(f.jmxLocalMatch, i.jmxLocalMatch)));
   })[0];
 }
 function renderFound() {
@@ -236,7 +307,12 @@ function renderFound() {
   var html = fresh.map(function (f, n) {
     var meta = [f.folder || f.ebxHome, f.serverType ? (SERVER_NAMES[f.serverType] || f.serverType) : null, f.javaVersion ? 'Java ' + f.javaVersion : null,
       f.pid ? 'PID ' + f.pid : null, f.database ? 'database ' + f.database + (f.databaseUrl ? ' (JNDI)' : '') : (f.databaseFrom ? null : 'database: not found')].filter(Boolean);
-    return '<div class="fcard" data-found="' + n + '"><div class="fi">' + ic('server') + '</div><div><b translate="no">' + esc(f.baseUrl || 'EBX (HTTP port not found)') + '</b>' +
+    var addrs = f.addresses || [];
+    // more than one web port (HTTP and HTTPS): the address to watch is chosen here, HTTP first
+    var addr = addrs.length > 1 ? '<label class="plain addrpick">Address <select data-addr="' + n + '" translate="no">' +
+      addrs.map(function (a) { return '<option value="' + esc(a) + '">' + esc(a) + (/^https:/i.test(a) ? ' (HTTPS)' : ' (HTTP)') + '</option>'; }).join('') + '</select></label>' :
+      '<b translate="no">' + esc(f.baseUrl || 'EBX (HTTP or HTTPS port not found)') + '</b>';
+    return '<div class="fcard" data-found="' + n + '"><div class="fi">' + ic('server') + '</div><div>' + addr +
       '<div class="hint" translate="no">' + esc(meta.join(' · ')) + '</div></div>' +
       '<div class="auto"><button type="button" data-use="' + n + '">' + ic('check', 'sm') + 'Use this EBX</button></div></div>';
   }).join('');
@@ -245,7 +321,7 @@ function renderFound() {
     html += others.map(function (j, n) {
       return '<div class="fcard other" data-jvm="' + n + '"><div class="fi">' + ic('cpu') + '</div><div><b>PID ' + esc(j.pid) + '</b> ' + chip('not EBX', 'off') +
         (j.serverType ? ' ' + chip(SERVER_NAMES[j.serverType] || j.serverType, 'envtag') : '') +
-        '<div class="hint" translate="no">' + esc(shortProcess(j.displayName)) + (j.httpPorts && j.httpPorts.length ? ' · HTTP ' + esc(j.httpPorts.join(', ')) : '') + '</div></div>' +
+        '<div class="hint" translate="no">' + esc(shortProcess(j.displayName)) + (portsText(j) ? ' · ' + esc(portsText(j)) : '') + '</div></div>' +
         '<div class="auto"><button class="secondary small" type="button" data-usejvm="' + n + '">Use for JMX only</button></div></div>';
     }).join('') || '<div class="hint">No other Java process.</div>';
     finder.others = others;
@@ -258,7 +334,7 @@ function renderFound() {
   html += skippedNote;
   $('wFound').innerHTML = html;
   $('wFound').querySelectorAll('[data-use]').forEach(function (b) {
-    b.onclick = function () { applyFound(finder.fresh[Number(b.dataset.use)], b.closest('.fcard')); };
+    b.onclick = function () { var card = b.closest('.fcard'); applyFound(withAddress(finder.fresh[Number(b.dataset.use)], card), card); };
   });
   $('wFound').querySelectorAll('[data-usejvm]').forEach(function (b) {
     b.onclick = function () { applyJvm(finder.others[Number(b.dataset.usejvm)], b.closest('.fcard')); };
@@ -282,7 +358,7 @@ function renderJmxList(list) {
   var hidden = list.length - shown.length;
   $('wJmxList').innerHTML = (shown.length ? '<table><thead><tr><th>PID</th><th>Process</th><th>EBX</th><th></th></tr></thead><tbody>' + shown.map(function (j) {
       return '<tr><td>' + esc(j.pid || '-') + '</td><td>' + esc(shortProcess(j.displayName)) + '<div class="hint">' + esc(j.error || j.ebxHome || j.serverBase || j.workingDir || '') +
-        (j.httpPorts && j.httpPorts.length ? ' · HTTP ' + j.httpPorts.join(', ') : '') + '</div></td><td>' + (j.ebx ? chip('EBX', 'OK') : '') + (j.serverType ? ' ' + chip(SERVER_NAMES[j.serverType] || j.serverType, 'envtag') : '') + '</td>' +
+        (portsText(j) ? ' · ' + esc(portsText(j)) : '') + '</div></td><td>' + (j.ebx ? chip('EBX', 'OK') : '') + (j.serverType ? ' ' + chip(SERVER_NAMES[j.serverType] || j.serverType, 'envtag') : '') + '</td>' +
         '<td>' + (j.pid && !j.error ? '<button class="secondary small" data-pick="' + esc(j.ebxHome || j.serverBase || j.pid) + '" data-port="' + esc((j.httpPorts || [])[0] || '') +
           '" data-type="' + esc(j.serverType || '') + '" data-logs="' + esc(j.serverLogDir || '') + '">Use</button>' : '') + '</td></tr>';
     }).join('') + '</tbody></table>' : '<span class="muted">' + (list.length ? 'No EBX among the Java processes on this machine.' : 'No other Java process found.') + '</span>') +
@@ -306,6 +382,17 @@ export function init() {
   ['wLabel', 'wUrl', 'wUser', 'wPwd', 'wLogDir', 'wProps', 'wServerType', 'wServerLogs', 'wJmxMatch', 'wJmxHttpPort', 'wDbOn', 'wDbUrl', 'wDbUser', 'wDbPwd'].forEach(function (id) {
     var e = $(id); if (!e) return;
     ['input', 'change'].forEach(function (ev) { e.addEventListener(ev, function (x) { if (x.isTrusted) unmark(fieldOf(id)); }); });
+  });
+  // the EBX address moved to another port (HTTP to HTTPS, say): the JMX port that followed the old address follows the new one
+  var urlPort = null;
+  $('wUrl').addEventListener('focus', function () { urlPort = portOf(val('wUrl')); });
+  var urlHost = null;
+  $('wUrl').addEventListener('focus', function () { urlHost = hostPort(val('wUrl')); });
+  $('wUrl').addEventListener('change', function () {
+    if (tlsPin && urlHost !== null && hostPort(val('wUrl')) !== urlHost) tlsPin = null;   // that certificate was for the former address
+    var p = portOf(val('wUrl'));
+    if (p && urlPort && p !== urlPort && Number(val('wJmxHttpPort')) === urlPort) $('wJmxHttpPort').value = p;
+    urlPort = p;
   });
   $('wFindBtn').onclick = findEbx;
   $('wFindAll').onchange = function () {

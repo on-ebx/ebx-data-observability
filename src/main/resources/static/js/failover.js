@@ -2,6 +2,7 @@
 import { $, api, chip, esc, ic, state, toast } from './core.js';
 import { loadConfig, val } from './config.js';
 import { renderWarnings } from './fleet.js';
+import { certificateBox } from './wizard.js';
 
 // failover: one optional hot standby per environment, each in its own collapsible section
 var SB_MODES = [['none', 'None'], ['activate', 'Remote activation']];
@@ -104,8 +105,38 @@ function testStandby(card) {
       (r.details ? '<div class="sbdetails"><b>Details</b> <span translate="no">' + esc(r.details) + '</span></div>' : '') +
       sbLine(!!r.keyOk, 'Activation key', r.key || '-') +
       (r.ownership ? sbLine(!!r.ownershipOk, 'Repository', r.ownership) : '') +
-      (r.ready ? '<div class="hint">Ready: the standby waits (S) and the key is set.</div>' : '');
+      (r.ready ? '<div class="hint">Ready: the standby waits (S) and the key is set.</div>' : '') +
+      '<div class="certbox hidden"></div>';
+    standbyCertificate(card, r, out.querySelector('.certbox'));
   }).catch(function (e) { out.innerHTML = sbLine(false, 'Test', e.message); });
+}
+// HTTPS standby: a certificate Java does not trust can be trusted (its fingerprint) or, at the administrator's choice, not checked at all
+function standbyCertificate(card, r, box) {
+  var url = r.standbyAddress || '';
+  if (!/^https:/i.test(url)) return;
+  var id = card.dataset.id;
+  var set = function (fp, msg) {
+    api('PUT', 'api/v1/config/failover/certificate?id=' + encodeURIComponent(id), { fingerprint: fp || '' })
+      .then(function () {
+        toast(msg); testStandby(card);
+        api('GET', 'api/v1/config/warnings').then(function (w) { renderWarnings(w || []); }).catch(function () { /* banner refreshes later */ });
+      }).catch(function (e) { toast(e.message, true); });
+  };
+  var forget = function () { set(null, 'The standby certificate is checked by Java again'); };
+  if (r.certificateNotChecked) {
+    box.className = 'certbox warn';
+    box.innerHTML = '<div class="certhead">' + ic('warn', 'sm') + '<b>Certificate not checked</b></div><div class="hint">The standby is called over HTTPS without checking its certificate (any certificate accepted). ' +
+      'The failover goes ahead, and its messages say so. Safer: trust its exact certificate.</div>' +
+      '<div class="row" style="justify-content:flex-end;margin-top:8px"><div class="auto"><button class="secondary small" type="button" data-certcheck>' + ic('lock', 'sm') + 'Check the certificate again</button></div></div>';
+    box.querySelector('[data-certcheck]').onclick = forget;
+    return;
+  }
+  if (!r.answered && /PKIX|certification path|SSLHandshake|CertificateException|not trusted/i.test(r.standby || '')) {
+    certificateBox(box, url, null, function (fp) { set(fp, 'Standby certificate trusted'); }, null, null,
+      function () { if (confirm('Accept any HTTPS certificate from ' + url + '? The activation key is then sent to whoever answers at that address, without checking it.')) set('any', 'Any certificate is accepted from this standby'); });
+  } else if (r.tlsCertificate) {
+    certificateBox(box, url, r.tlsCertificate, null, forget);
+  }
 }
 
 /** Wiring done once at start (event handlers, timers); main.js calls it. */

@@ -277,6 +277,8 @@ public class FailoverService {
             return out;
         }
         out.put("standbyAddress", plan.address());
+        out.put("tlsCertificate", plan.tlsCertificate());
+        out.put("certificateNotChecked", plan.anyCertificate());
         StandbyClient.Info info = standby.info(plan);
         out.put("answered", info.answered());
         out.put("state", info.state());
@@ -327,7 +329,8 @@ public class FailoverService {
     private StandbyClient.Activation sendActivation(ObsConfig cfg, FailoverPlan plan, Tracker t, String why) {
         StandbyClient.Info before = standby.info(plan);   // state, heartbeats and details just before the hand-over
         String beforeText = "\nStandby before activation: " + before.describeWithDetails()
-                + (before.heartBeats() == null ? "" : " (" + before.heartBeats() + " heartbeats)");
+                + (before.heartBeats() == null ? "" : " (" + before.heartBeats() + " heartbeats)")
+                + (plan.anyCertificate() ? "\nNote: the standby's HTTPS certificate was not checked (tls-certificate=any)." : "");
         StandbyClient.Activation a = standby.activate(plan);
         if (a.accepted()) {
             enter(t, Phase.ACTIVATING);

@@ -95,6 +95,10 @@ public class ObsConfig {
         private String label;
         private String environment = "custom";
         private String baseUrl;
+        /** SHA-256 fingerprint of the HTTPS certificate of this EBX that an administrator chose to trust (one Java does not trust). */
+        private String tlsCertificate;
+        public String getTlsCertificate() { return tlsCertificate; }
+        public void setTlsCertificate(String tlsCertificate) { this.tlsCertificate = tlsCertificate == null || tlsCertificate.isBlank() ? null : tlsCertificate.trim(); }
         private String user;
         private String password;
         private String logs = "none";
@@ -327,6 +331,13 @@ public class ObsConfig {
         public void setUrl(String url) { this.url = url; }
         public String getActivationKey() { return activationKey; }
         public void setActivationKey(String activationKey) { this.activationKey = activationKey; }
+        /**
+         * HTTPS certificate of the standby that Java does not trust: its SHA-256 fingerprint (trusted for this standby
+         * only), or "any" (no certificate check at all for this standby, chosen by an administrator, always shown as a warning).
+         */
+        private String tlsCertificate;
+        public String getTlsCertificate() { return tlsCertificate; }
+        public void setTlsCertificate(String tlsCertificate) { this.tlsCertificate = tlsCertificate == null || tlsCertificate.isBlank() ? null : tlsCertificate.trim(); }
     }
 
     public static class Jmx {

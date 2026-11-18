@@ -83,16 +83,25 @@
   }
   function renderFound() {
     $('found').innerHTML = st.found.map(function (f, i) {
-      var used = st.envs.some(function (e) { return e.baseUrl === f.baseUrl; });
-      return '<div class="fcard' + (used ? ' used' : '') + '"><div class="fi">' + ic('server') + '</div><div><b>' + esc(f.baseUrl || 'EBX (port unknown)') + '</b><div class="hint">' + esc(f.folder || '') +
+      var addrs = f.addresses && f.addresses.length ? f.addresses : [f.baseUrl];
+      var used = st.envs.some(function (e) { return addrs.indexOf(e.baseUrl) >= 0; });
+      // HTTP and HTTPS: the address to watch is chosen on the card, HTTP first
+      var head = addrs.length > 1 && !used ? '<label class="plain addrpick">Address <select data-addr="' + i + '">' + addrs.map(function (a) {
+          return '<option value="' + esc(a) + '">' + esc(a) + (/^https:/i.test(a) ? ' (HTTPS)' : ' (HTTP)') + '</option>'; }).join('') + '</select></label>' :
+        '<b>' + esc(f.baseUrl || 'EBX (port unknown)') + '</b>';
+      return '<div class="fcard' + (used ? ' used' : '') + '"><div class="fi">' + ic('server') + '</div><div>' + head + '<div class="hint">' + esc(f.folder || '') +
         (f.serverType ? ' · ' + esc(SERVERS[f.serverType] || f.serverType) : '') + (f.javaVersion ? ' · Java ' + esc(f.javaVersion) : '') + '</div></div>' +
         '<div class="auto">' + (used ? '<span class="chip OK">added</span>' : '<button class="small" data-use="' + i + '">' + ic('plus') + 'Watch this</button>') + '</div></div>';
     }).join('');
     document.querySelectorAll('[data-use]').forEach(function (b) {
       b.onclick = function () {
         var f = st.found[Number(b.dataset.use)];
-        addEnv({ id: f.id, label: f.id, environment: f.environment, baseUrl: f.baseUrl, user: 'admin', logDir: f.logDir, ebxProperties: f.ebxProperties,
-          serverLogDir: f.serverLogDir, serverType: f.serverType, jmxEnabled: true, jmxLocal: true, jmxLocalMatch: f.jmxLocalMatch, jmxLocalHttpPort: f.httpPort,
+        var sel = document.querySelector('select[data-addr="' + b.dataset.use + '"]');
+        var url = sel && sel.value ? sel.value : f.baseUrl;
+        var m = /:(\d+)(?:\/|$)/.exec(url || '');
+        var port = url === f.baseUrl ? f.httpPort : (m ? Number(m[1]) : f.httpPort);
+        addEnv({ id: f.id, label: f.id, environment: f.environment, baseUrl: url, user: 'admin', logDir: f.logDir, ebxProperties: f.ebxProperties,
+          serverLogDir: f.serverLogDir, serverType: f.serverType, jmxEnabled: true, jmxLocal: true, jmxLocalMatch: f.jmxLocalMatch, jmxLocalHttpPort: port,
           databaseEnabled: !f.databaseEmbedded, embedded: f.databaseEmbedded });
         renderFound();
       };
@@ -137,7 +146,7 @@
         f('serverLogDir', (SERVERS[e.serverType] || 'Application server') + ' log folder', e.serverLogDir, ' placeholder="Tomcat logs, JBoss standalone/log or Liberty logs"') +
         '<div class="field"><label class="plain"><input type="checkbox" data-f="jmxEnabled"' + (e.jmxEnabled ? ' checked' : '') + '> Memory and threads (JMX, this machine)</label></div>' +
         f('jmxLocalMatch', 'Its project folder', e.jmxLocalMatch, '') +
-        f('jmxLocalHttpPort', 'Its HTTP port', e.jmxLocalHttpPort, ' inputmode="numeric"') +
+        f('jmxLocalHttpPort', 'Its HTTP or HTTPS port', e.jmxLocalHttpPort, ' inputmode="numeric"') +
         '</div></details><div class="tres" id="t-' + e.key + '"></div></div>';
     }).join('') + '<datalist id="envTypes"><option>dev</option><option>test</option><option>stage</option><option>uat</option><option>prod</option><option>dr</option></datalist>';
     if (window.OBSF) OBSF.enhance($('envList'));
@@ -153,7 +162,23 @@
     return { id: e.id || null, label: e.label, environment: e.environment, baseUrl: e.baseUrl, user: e.user, password: e.password, logDir: e.logDir || null,
       ebxProperties: e.ebxProperties || null, serverLogDir: e.serverLogDir || null, serverType: e.serverType || 'auto', databaseEnabled: e.databaseEnabled !== false,
       jmxEnabled: !!e.jmxEnabled, jmxLocal: !!e.jmxEnabled, jmxLocalMatch: e.jmxLocalMatch || null,
-      jmxLocalHttpPort: e.jmxLocalHttpPort ? Number(e.jmxLocalHttpPort) : null };
+      jmxLocalHttpPort: e.jmxLocalHttpPort ? Number(e.jmxLocalHttpPort) : null, tlsCertificate: e.tlsCertificate || null };
+  }
+  // HTTPS with a certificate the Java of the monitor does not trust: show it, and let it be trusted for this EBX only
+  function certBox(e, box) {
+    var div = document.createElement('div'); div.className = 'certbox warn'; div.innerHTML = '<span class="muted">Reading the certificate...</span>'; box.appendChild(div);
+    api('POST', 'api/v1/setup/certificate', { url: e.baseUrl }).then(function (c) {
+      var cn = function (x) { var m = /CN=([^,]+)/.exec(x || ''); return m ? m[1] : (x || '?'); };
+      div.innerHTML = '<div class="certhead">' + ic('lock') + '<b>The HTTPS certificate of this EBX is not trusted by the Java that runs the monitor</b></div>' +
+        '<table class="kv"><tbody><tr><td>Issued to</td><td>' + esc(cn(c.subject)) + (c.names && c.names.length ? ' <span class="muted">(' + esc(c.names.join(', ')) + ')</span>' : '') + '</td></tr>' +
+        '<tr><td>Issued by</td><td>' + esc(c.selfSigned ? 'itself (self-signed)' : cn(c.issuer)) + '</td></tr>' +
+        '<tr><td>Valid until</td><td>' + esc(new Date(c.validUntil).toLocaleDateString()) + (c.valid ? '' : ' (expired)') + '</td></tr>' +
+        '<tr><td>SHA-256</td><td><code style="overflow-wrap:anywhere">' + esc(c.fingerprint) + '</code></td></tr></tbody></table>' +
+        '<div class="hint">Compare the fingerprint with the one of the EBX server. Trusting it lets the monitor connect to this EBX only while it shows exactly this certificate.</div>' +
+        (c.valid ? '<div style="text-align:right;margin-top:8px"><button class="small" type="button">' + ic('check') + 'Trust this certificate</button></div>' : '');
+      var b = div.querySelector('button');
+      if (b) b.onclick = function () { readEnvs(); e.tlsCertificate = c.fingerprint; test(e); };
+    }).catch(function (err) { div.innerHTML = '<span>' + esc(err.message) + '</span>'; });
   }
   function test(e) {
     var box = $('t-' + e.key);
@@ -170,6 +195,8 @@
         row('Database', r.database, function (v) { return v.status === 'UP' || v.status === 'OFF'; }, r.database && r.database.status === 'UP' ? r.database.product : null) +
         row('Memory (JMX)', r.jmx, function (v) { return v.status === 'OK'; }, r.jmx && r.jmx.status === 'OK' ? Math.round(r.jmx.heapPercent) + ' % heap used' : null) +
         '<div class="trow skip">' + ic('chev') + '<span>Log folders</span><span class="muted">' + esc(r.logs) + ' · ' + esc(r.serverName || 'Server') + ': ' + esc(r.serverLogs) + '</span></div>';
+      if (/^https:/i.test(e.baseUrl || '') && r.health && /PKIX|certification path|SSLHandshake|CertificateException|not trusted/i.test(r.health.error || '')) certBox(e, box);
+      else if (e.tlsCertificate && up) box.insertAdjacentHTML('beforeend', '<div class="trow ok">' + ic('check') + '<span>HTTPS certificate</span><span class="muted">trusted for this EBX (SHA-256 ' + esc(e.tlsCertificate.slice(0, 17)) + '…)</span></div>');
       return up;
     }).catch(function (err) { box.innerHTML = '<span class="pathbad">' + esc(err.message) + '</span>'; return false; });
   }

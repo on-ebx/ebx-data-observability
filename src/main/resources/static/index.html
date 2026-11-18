@@ -242,7 +242,7 @@
                 <div id="wJmxLocal" class="hidden">
                   <div class="fgrid">
                     <div class="field wide"><label>Which Java process</label><input id="wJmxMatch" placeholder="C:/on/ebx/FT  (blank = the first process running EBX)"></div>
-                    <div class="field"><label>HTTP port</label><input id="wJmxHttpPort" placeholder="8080"></div>
+                    <div class="field"><label>HTTP or HTTPS port</label><input id="wJmxHttpPort" inputmode="numeric" placeholder="8080 or 8443"></div>
                     <div class="hint wide">Project root or other folder, process id, or text in the process name. Needs this service on the same machine, under the same OS user as the application server (a JDK or a JRE). Liberty with localConnector-1.0: its server folder.</div>
                     <div class="fbtn"><button class="secondary" id="wJmxFind"><svg class="i sm"><use href="#i-search"/></svg>Find local JVMs</button></div>
                   </div>
@@ -265,6 +265,7 @@
           </div>
           <div data-pane="2" class="hidden">
             <div id="wTest" class="muted">Testing...</div>
+            <div id="wCert" class="certbox hidden"></div>
             <div id="wGaps" class="gaps hidden"></div>
             <div class="row" style="margin-top:12px"><div></div><div class="auto"><button class="secondary" id="wBack2">Back</button></div><div class="auto"><button class="secondary" id="wRetest">Test again</button></div><div class="auto"><button id="wNext2">Save</button></div></div>
           </div>

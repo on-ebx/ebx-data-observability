@@ -98,7 +98,7 @@ public class StandbyClient {
         if (plan == null || plan.address() == null) {
             return new Info(null, null, 0, "no standby address", null);
         }
-        ObsConfig.Instance t = target(plan.address());
+        ObsConfig.Instance t = target(plan);
         EbxClient.Result r = ebx.get(t, INFO_QUERY + "state", false);
         Info info = parse(r.status(), r.body(), r.error());
         if (!info.answered()) {
@@ -135,7 +135,7 @@ public class StandbyClient {
         if (plan == null || plan.address() == null) {
             return false;
         }
-        ObsConfig.Instance t = target(plan.address());
+        ObsConfig.Instance t = target(plan);
         EbxClient.Result r = ebx.get(t, EbxClient.HEALTH, false);
         if (r.ok()) {
             return true;
@@ -181,7 +181,7 @@ public class StandbyClient {
         }
         // EBX may hold the activation request open while it takes over the repository: wait a while for an
         // answer, and when none comes in time, the request did reach it: the state check that follows tells the outcome
-        ObsConfig.Instance t = target(plan.address());
+        ObsConfig.Instance t = target(plan);
         t.setTimeout(ACTIVATION_REQUEST_TIMEOUT);
         EbxClient.Result r = ebx.get(t, ACTIVATE_QUERY + EbxClient.enc(key), false);
         String detail = mask(r.error() != null ? r.error() : snippet(r.body()), key);
@@ -217,9 +217,11 @@ public class StandbyClient {
         return null;
     }
 
-    private static ObsConfig.Instance target(String base) {
+    /** The standby as an address to call, with its HTTPS certificate setting, if any. */
+    private static ObsConfig.Instance target(FailoverPlan plan) {
         ObsConfig.Instance t = new ObsConfig.Instance();
-        t.setBaseUrl(base);
+        t.setBaseUrl(plan.address());
+        t.setTlsCertificate(plan.tlsCertificate());
         return t;
     }
 

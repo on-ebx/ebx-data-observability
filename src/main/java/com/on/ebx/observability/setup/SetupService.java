@@ -61,9 +61,12 @@ public class SetupService {
         return p != null && !p.isBlank();
     }
 
-    /** An EBX found running on this machine, with everything the setup can fill in for it. */
+    /**
+     * An EBX found running on this machine, with everything the setup can fill in for it. baseUrl is the first of
+     * addresses (plain HTTP first, then HTTPS) and httpPort its port; addresses lists one per port the server serves on.
+     */
     public record Found(String id, String environment, String baseUrl, String folder, String logDir, String ebxProperties,
-                        String serverType, String serverLogDir, String jmxLocalMatch, Integer httpPort, boolean databaseEmbedded, String javaVersion,
+                        String serverType, String serverLogDir, String jmxLocalMatch, Integer httpPort, List<String> addresses, boolean databaseEmbedded, String javaVersion,
                         String pid, String process, String ebxHome, String serverBase, String database,
                         String databaseFrom, String databaseUrl, String databaseUser, String databasePassword) { }
 
@@ -74,6 +77,7 @@ public class SetupService {
             if (!j.ebx() || j.error() != null) {
                 continue;
             }
+            List<String> addresses = addresses(j.httpPorts(), j.httpsPorts());
             Integer port = j.httpPorts() == null || j.httpPorts().isEmpty() ? null : j.httpPorts().get(0);
             String base = j.serverBase() != null ? j.serverBase() : j.workingDir();
             String folder = projectFolder(j.ebxHome(), j.serverBase());
@@ -94,10 +98,23 @@ public class SetupService {
                     dbName = databaseNameOfUrl(jndi.url(), false);
                 }
             }
-            out.add(new Found(id, "dev", port == null ? null : "http://localhost:" + port, folder, logDir, ebxProps, j.serverType(), serverLogs,
-                    folder != null ? folder : base, port, embeddedDatabase(ebxProps), j.javaVersion(),
+            out.add(new Found(id, "dev", addresses.isEmpty() ? null : addresses.get(0), folder, logDir, ebxProps, j.serverType(), serverLogs,
+                    folder != null ? folder : base, port, addresses, embeddedDatabase(ebxProps), j.javaVersion(),
                     j.pid(), j.displayName(), slash(j.ebxHome()), slash(j.serverBase()), dbName,
                     dbFrom, jndi == null ? null : jndi.url(), jndi == null ? null : jndi.user(), jndi == null ? null : jndi.password()));
+        }
+        return out;
+    }
+
+    /** http://localhost:<port> for each plain port, https://localhost:<port> for each HTTPS one, in that order. */
+    static List<String> addresses(List<Integer> all, List<Integer> https) {
+        List<String> out = new ArrayList<>();
+        if (all == null) {
+            return out;
+        }
+        for (Integer p : all) {
+            boolean secure = https != null && https.contains(p);
+            out.add((secure ? "https" : "http") + "://localhost:" + p);
         }
         return out;
     }

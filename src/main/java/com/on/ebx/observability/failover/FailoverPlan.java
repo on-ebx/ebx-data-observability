@@ -13,7 +13,17 @@ import java.util.List;
  * settings (obs.failover.instance with standby or standby-url, and activation-key) still work for the
  * environment they name until the Failover tab is saved once, which moves them to that environment.
  */
-public record FailoverPlan(String mainId, String address, String activationKey, boolean automatic, boolean legacy) {
+public record FailoverPlan(String mainId, String address, String activationKey, boolean automatic, boolean legacy, String tlsCertificate) {
+
+    /** A standby without a certificate setting of its own (Java's trust store decides). */
+    public FailoverPlan(String mainId, String address, String activationKey, boolean automatic, boolean legacy) {
+        this(mainId, address, activationKey, automatic, legacy, null);
+    }
+
+    /** True when an administrator chose to accept any HTTPS certificate from this standby (not checked). */
+    public boolean anyCertificate() {
+        return com.on.ebx.observability.ebx.EbxTls.ANY.equalsIgnoreCase(tlsCertificate);
+    }
 
     public static List<FailoverPlan> all(ObsConfig cfg) {
         List<FailoverPlan> out = new ArrayList<>();
@@ -34,7 +44,9 @@ public record FailoverPlan(String mainId, String address, String activationKey, 
         }
         ObsConfig.Standby s = in.getStandby();
         if (s != null && s.configured()) {
-            return new FailoverPlan(in.getId(), toAddress(s.getUrl()), s.getActivationKey(), s.automatic(), false);
+            String addr = toAddress(s.getUrl());
+            boolean https = addr != null && addr.toLowerCase(java.util.Locale.ROOT).startsWith("https:");
+            return new FailoverPlan(in.getId(), addr, s.getActivationKey(), s.automatic(), false, https ? s.getTlsCertificate() : null);
         }
         ObsConfig.Failover f = cfg.getFailover();
         if (f.getInstance() != null && f.getInstance().equalsIgnoreCase(in.getId())) {

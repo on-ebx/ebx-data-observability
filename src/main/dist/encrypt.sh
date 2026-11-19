@@ -10,4 +10,4 @@ find_java || exit 1
 find_jar || exit 1
 read_settings
 export OBS_CONFIG
-cd "$APP_HOME" && exec "$JAVA" -jar "$JAR" "$@"
+cd "$BASE" && exec "$JAVA" -jar "$JAR" "$@"

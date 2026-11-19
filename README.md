@@ -453,7 +453,7 @@ The texts are in message files under `src/main/resources/static/i18n/`:
 
 ## Standalone package (another Windows, macOS or Linux machine)
 
-`mvn clean package` writes one application jar (`target/ebx-data-observability.jar`) and the release zip `target/ebx-data-observability-<version>.zip` (the `deployables/` scripts plus that jar). Unzip it on any machine with Java 21 (or copy a Java runtime into its `jre/` folder) and run `start.bat` or `./start.sh`; `stop`, `restart`, `status` and `encrypt` scripts sit next to it, and `service/` holds Windows (WinSW), Linux (systemd) and macOS (launchd) service files. On a server without a browser, the first start prints a one-time setup address to open from another machine. See `deployables/README.md`.
+`mvn clean package` writes one application jar (`target/ebx-data-observability.jar`) and the release zip `target/ebx-data-observability-<version>.zip` (the scripts of `src/main/dist/` plus that jar). Unzip it on any machine with Java 21 (or copy a Java runtime into its `jre/` folder) and run `start.bat` or `./start.sh`; `stop`, `restart`, `status` and `encrypt` scripts sit next to it, and `service/` holds Windows (WinSW), Linux (systemd) and macOS (launchd) service files. On a server without a browser, the first start prints a one-time setup address to open from another machine. See `src/main/dist/README.md`, the read-me of the package.
 
 ## Start, stop, restart
 
@@ -465,7 +465,7 @@ Double-click in the project folder:
 | **Stop EBX Observability.cmd** | Asks the service to stop: it saves what it still holds and exits (forced after 30 s if needed). |
 | **Restart EBX Observability.cmd** | Stop, then start and open the report. Use it after changing ports or other settings marked (restart). |
 
-The windows close by themselves after a few seconds; when something goes wrong they stay open with the reason. The same from a command prompt: `scripts\start.cmd` (add `--no-browser` to skip the browser, `--logs` to show the log live), `scripts\stop.cmd`, `scripts\restart.cmd`; on Linux and macOS `scripts/start.sh` (also `--logs`), `stop.sh`, `restart.sh`. With `--logs` the log is shown from its first line while the service starts, then followed live; Ctrl+C stops showing it and the service keeps running. If the service stops while starting, the start script says so at once and shows the last log lines.
+The windows close by themselves after a few seconds; when something goes wrong they stay open with the reason. The same from a command prompt: `scripts\start.cmd` (add `--no-browser` to skip the browser, `--logs` to show the log live), `scripts\stop.cmd`, `scripts\restart.cmd`, `scripts\status.cmd`; on Linux and macOS `scripts/start.sh` (also `--logs`), `stop.sh`, `restart.sh`, `status.sh`. They build the jar when it is missing, then run the scripts of the release package (`src/main/dist/`) on the project folder, so both behave the same. With `--logs` the log is shown from its first line while the service starts, then followed live; Ctrl+C stops showing it and the service keeps running. If the service stops while starting, the start script says so at once and shows the last log lines.
 
 **Port and data folder: `start-options.properties`.** The project folder has a small file read by every start, stop, status and restart script and by the double-click files:
 
@@ -658,6 +658,15 @@ src/main/resources/static   live report and configuration screens
   js/       the page script: one ES module per screen area (see js/README.md);
             joined into one /app.js at start (web/AppScript.java), or loaded
             one by one with obs.ui.modules=true while developing
+src/main/dist               the release package: start / stop / restart / status / encrypt scripts
+                            (.bat and .sh, shared code in bin/), start-options.properties,
+                            service files (Windows WinSW, Linux systemd, macOS launchd) and its README
+src/assembly                how the release zip is put together
+src/test                    tests
+scripts                     developer scripts: build the jar if needed, then run src/main/dist on
+                            the project folder; cleanup.* empties the logs or the history
 tools/js-check              optional Node check of the page modules (missing imports, name clashes)
-scripts/, service/          start / stop / restart and service definitions
+docs                        user guide, design, infographic, overview video
 ```
+
+Created when you build or run, not in Git: `target/`, `observability-data/`, `ebx-data-observability.properties`.

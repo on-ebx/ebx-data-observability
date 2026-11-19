@@ -70,7 +70,7 @@ fi
 
 export OBS_CONFIG
 write_runfile
-cd "$APP_HOME" || exit 1
+cd "$BASE" || exit 1
 set -- $JAVA_OPTS
 [ -n "$START_OPTIONS" ] && set -- "$@" "-Dobs.start-options=$START_OPTIONS"
 [ -n "$ARG_PORT$OPT_PORT" ] && set -- "$@" "-Dobs.server.port=$PORT"

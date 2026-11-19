@@ -1,5 +1,5 @@
 # systemd unit (Linux). Install:
-#   sudo cp -r deployables /opt/ebx-data-observability          (or unzip the release package there)
+#   sudo unzip ebx-data-observability-<version>.zip -d /opt         (the release package: target/*.zip)
 #   sudo useradd --system --home /opt/ebx-data-observability ebxobs
 #   sudo chown -R ebxobs: /opt/ebx-data-observability
 #   sudo cp /opt/ebx-data-observability/service/ebx-data-observability.service /etc/systemd/system/

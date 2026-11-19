@@ -158,9 +158,11 @@
                 </executions>
             </plugin>
 
-            <!-- Standalone package: target/ebx-data-observability-<version>.zip, made from deployables/ (scripts,
-                 service files, README) plus the one application jar from target/. The jar is not copied anywhere
-                 else: in a source checkout the deployables scripts run ../target/ebx-data-observability.jar. -->
+            <!-- Standalone package: target/ebx-data-observability-<version>.zip, made from src/main/dist/ (scripts,
+                 service files, README), the user guide "EBX Observability - User Guide.pdf" from the project folder
+                 and the one application jar from target/ (contents: src/assembly/standalone.xml). The jar is not copied anywhere
+                 else: in a source checkout the developer scripts (scripts/) run those same scripts on the project
+                 folder, with target/ebx-data-observability.jar. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-assembly-plugin</artifactId>

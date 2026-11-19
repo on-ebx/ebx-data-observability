@@ -7,7 +7,7 @@ monitoring server. Nothing is installed inside EBX.
 
 | File | Purpose |
 |---|---|
-| `ebx-data-observability.jar` | The application. It is in the release zip; in the project, the scripts here use `../target/ebx-data-observability.jar` instead, so the jar is never stored twice |
+| `ebx-data-observability.jar` | The application. It is in the release zip; in the project, `scripts/` runs these scripts with `target/ebx-data-observability.jar` and the project folder (`OBS_BASE`), so the jar is never stored twice |
 | `start.bat` / `start.sh` | Start in the background, wait until the report answers, open the browser |
 | `stop.bat` / `stop.sh` | Stop politely (it saves what it holds), force after 30 seconds |
 | `restart.bat` / `restart.sh` | Stop, then start |
@@ -17,6 +17,7 @@ monitoring server. Nothing is installed inside EBX.
 | `bin/` | Shared script code (not run directly) |
 | `service/` | Run as a service: Windows (WinSW), Linux (systemd), macOS (launchd) |
 | `ebx-data-observability.properties.example` | In the release zip: every setting, documented, for servers set up by editing a file |
+| `EBX Observability - User Guide.pdf` | In the release zip: the user guide (reading the report, configuration, common situations) |
 
 Created at the first start, in this folder: `ebx-data-observability.properties` (your settings) and
 `observability-data/` (history, logs, secrets). To move or back up an installation, copy the whole folder.

@@ -10,23 +10,25 @@ observability-data/
 *.iml
 .vscode/
 .DS_Store
-/bin/
 
 # local secret files referenced as file: in the properties
 secrets/
 
-# Eclipse workspace files
-#.classpath
-#.project
-#.settings/
+# IDE files (Eclipse rebuilds them from pom.xml on import)
+.classpath
+.project
+.settings/
 
 # local copies of the settings file
 *-old.properties
 *.properties.bak
 
-# standalone package: built or created at run time
-deployables/*.jar
-deployables/jre/
-deployables/observability-data/
-deployables/ebx-data-observability.properties
+# release package (src/main/dist) and project folder: created at run time
+src/main/dist/*.jar
+src/main/dist/jre/
+src/main/dist/observability-data/
+src/main/dist/ebx-data-observability.properties
+src/main/dist/ebx-data-observability.run*
 /ebx-data-observability.properties
+/ebx-data-observability.run*
+thread_dump_*.txt

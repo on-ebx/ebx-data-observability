@@ -1,6 +1,12 @@
 @echo off
 rem Shared by start.bat, stop.bat, restart.bat, status.bat and encrypt.bat.
 rem Usage from those scripts: call "%~dp0bin\common.cmd" :label
+rem APP_HOME: the folder of the scripts (and of jre\ and the jar in the release package).
+rem BASE:     the folder of the installation: settings file, start-options.properties, data folder.
+rem           The same folder in the release package. OBS_BASE sets another one: the project's
+rem           developer scripts (scripts\) use the project folder, with the jar built in target\.
+if defined OBS_BASE (set "BASE=%OBS_BASE%") else set "BASE=%APP_HOME%"
+set "RUNFILE=%BASE%\ebx-data-observability.run.cmd"
 goto %1
 
 rem ---- Java 21+: .\jre, then JAVA_HOME, then the PATH ------------------------
@@ -27,10 +33,11 @@ if %JAVA_MAJOR% lss 21 (
 if not defined OBS_JAVA_OPTS set "OBS_JAVA_OPTS=-Xms256m -Xmx1g"
 exit /b 0
 
-rem ---- the application: next to the scripts, or a build in ..\target ------------
+rem ---- the application: next to the scripts (package), or a build in target\ (source checkout)
 :find_jar
 set "JAR=%APP_HOME%\ebx-data-observability.jar"
-if not exist "%JAR%" set "JAR=%APP_HOME%\..\target\ebx-data-observability.jar"
+if not exist "%JAR%" set "JAR=%BASE%\target\ebx-data-observability.jar"
+if not exist "%JAR%" set "JAR=%APP_HOME%\..\..\..\target\ebx-data-observability.jar"
 if not exist "%JAR%" (
   echo ebx-data-observability.jar is missing from "%APP_HOME%".
   echo Use the release zip ^(target\ebx-data-observability-^<version^>.zip^), or build the project with "mvn package".
@@ -41,11 +48,10 @@ exit /b 0
 rem ---- settings the scripts need: data folder and the report address ----------
 :read_settings
 rem port and data folder: --port / --home (or OBS_PORT / OBS_HOME) for one run (ARG_*), else
-rem start-options.properties next to the scripts (OPT_*), else the settings file
-set "RUNFILE=%APP_HOME%\ebx-data-observability.run.cmd"
+rem start-options.properties of the installation (OPT_*), else the settings file
 set "OPT_PORT="
 set "OPT_HOME="
-set "START_OPTIONS=%APP_HOME%\start-options.properties"
+set "START_OPTIONS=%BASE%\start-options.properties"
 if not exist "%START_OPTIONS%" set "START_OPTIONS="
 if defined START_OPTIONS (
   for /f "usebackq tokens=1,* delims==" %%a in (`findstr /r /b /c:"port *=" "%START_OPTIONS%"`) do set "OPT_PORT=%%b"
@@ -53,7 +59,7 @@ if defined START_OPTIONS (
 )
 if defined OPT_PORT set "OPT_PORT=%OPT_PORT: =%"
 if defined OPT_HOME for /f "tokens=* delims= " %%x in ("%OPT_HOME%") do set "OPT_HOME=%%x"
-if not defined OBS_CONFIG set "OBS_CONFIG=%APP_HOME%\ebx-data-observability.properties"
+if not defined OBS_CONFIG set "OBS_CONFIG=%BASE%\ebx-data-observability.properties"
 set "OBS_HOME=observability-data"
 set "OBS_PORT=48090"
 set "OBS_HTTPS_PORT=8443"
@@ -74,7 +80,7 @@ for /f "tokens=* delims= " %%x in ("%OBS_HOME%") do set "OBS_HOME=%%x"
 set "OBS_HOME=%OBS_HOME:/=\%"
 if "%OBS_HOME:~1,1%"==":" goto abs
 if "%OBS_HOME:~0,2%"=="\\" goto abs
-set "OBS_HOME=%APP_HOME%\%OBS_HOME%"
+set "OBS_HOME=%BASE%\%OBS_HOME%"
 :abs
 if "%OBS_HOME:~-1%"=="\" set "OBS_HOME=%OBS_HOME:~0,-1%"
 set "PIDFILE=%OBS_HOME%\ebx-data-observability.pid"
@@ -158,7 +164,7 @@ rem The PID goes through a file, not through "for /f": Java would inherit that p
 rem so start.bat would wait until Java stops.
 set "OBS_PIDTMP=%OBS_HOME%\launch.pid.tmp"
 del "%OBS_PIDTMP%" >nul 2>&1
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Remove-Item Env:OBS_HOME,Env:OBS_PORT -ErrorAction SilentlyContinue; $p = Start-Process -FilePath $env:JAVA -ArgumentList $env:OBS_ARGS -WorkingDirectory $env:APP_HOME -RedirectStandardOutput $env:OBS_LOG -RedirectStandardError $env:OBS_ERR -WindowStyle Hidden -PassThru; [IO.File]::WriteAllText($env:OBS_PIDTMP, [string]$p.Id)" <nul >nul 2>&1
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Remove-Item Env:OBS_HOME,Env:OBS_PORT -ErrorAction SilentlyContinue; $p = Start-Process -FilePath $env:JAVA -ArgumentList $env:OBS_ARGS -WorkingDirectory $env:BASE -RedirectStandardOutput $env:OBS_LOG -RedirectStandardError $env:OBS_ERR -WindowStyle Hidden -PassThru; [IO.File]::WriteAllText($env:OBS_PIDTMP, [string]$p.Id)" <nul >nul 2>&1
 if exist "%OBS_PIDTMP%" set /p PID=<"%OBS_PIDTMP%"
 del "%OBS_PIDTMP%" >nul 2>&1
 if not defined PID (

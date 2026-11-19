@@ -1,4 +1,10 @@
-# Shared by start.sh, stop.sh, restart.sh and status.sh. Not meant to be run on its own.
+# Shared by start.sh, stop.sh, restart.sh, status.sh and encrypt.sh. Not meant to be run on its own.
+#
+# APP_HOME: the folder of the scripts (and of jre/ and the jar in the release package).
+# BASE:     the folder of the installation: settings file, start-options.properties, data folder.
+#           The same folder in the release package. OBS_BASE sets another one: the project's
+#           developer scripts (scripts/) use the project folder, with the jar built in target/.
+BASE="${OBS_BASE:-$APP_HOME}"
 
 # ---- Java 21+: ./jre, then JAVA_HOME, then the PATH
 find_java() {
@@ -24,10 +30,11 @@ find_java() {
   JAVA_OPTS="${OBS_JAVA_OPTS:--Xms256m -Xmx1g} -XX:+ExitOnOutOfMemoryError"
 }
 
-# ---- the application: next to the scripts (package), or a build in ../target (source checkout)
+# ---- the application: next to the scripts (package), or a build in target/ (source checkout)
 find_jar() {
   JAR="$APP_HOME/ebx-data-observability.jar"
-  [ -f "$JAR" ] || JAR="$APP_HOME/../target/ebx-data-observability.jar"
+  [ -f "$JAR" ] || JAR="$BASE/target/ebx-data-observability.jar"
+  [ -f "$JAR" ] || JAR="$APP_HOME/../../../target/ebx-data-observability.jar"
   if [ ! -f "$JAR" ]; then
     echo "ebx-data-observability.jar is missing from $APP_HOME."
     echo "Use the release zip (target/ebx-data-observability-<version>.zip), or build the project with 'mvn package'."
@@ -38,18 +45,18 @@ find_jar() {
 # ---- settings that the scripts need: data folder and the report address
 prop() { [ -f "$OBS_CONFIG" ] && grep -E "^[[:space:]]*$1[[:space:]]*=" "$OBS_CONFIG" | tail -1 | cut -d= -f2- | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'; }
 # port and data folder: --port / --home (or OBS_PORT / OBS_HOME) for one run (ARG_*), else
-# start-options.properties next to the scripts (OPT_*), else the settings file
-START_OPTIONS="$APP_HOME/start-options.properties"
+# start-options.properties of the installation (OPT_*), else the settings file
+START_OPTIONS="$BASE/start-options.properties"
 [ -f "$START_OPTIONS" ] || START_OPTIONS=""
 opt() { [ -n "$START_OPTIONS" ] && grep -E "^[[:space:]]*$1[[:space:]]*=" "$START_OPTIONS" | tail -1 | cut -d= -f2- | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'; }
-RUNFILE="$APP_HOME/ebx-data-observability.run"
+RUNFILE="$BASE/ebx-data-observability.run"
 ARG_HOME="${OBS_HOME:-}"
 ARG_PORT="${OBS_PORT:-}"
 read_settings() {
-  OBS_CONFIG="${OBS_CONFIG:-$APP_HOME/ebx-data-observability.properties}"
+  OBS_CONFIG="${OBS_CONFIG:-$BASE/ebx-data-observability.properties}"
   OPT_HOME="$(opt home)"; OPT_PORT="$(opt port)"
   OBS_HOME="${ARG_HOME:-${OPT_HOME:-$(prop obs.home)}}"; OBS_HOME="${OBS_HOME:-observability-data}"
-  case "$OBS_HOME" in /*) ;; *) OBS_HOME="$APP_HOME/$OBS_HOME" ;; esac
+  case "$OBS_HOME" in /*) ;; *) OBS_HOME="$BASE/$OBS_HOME" ;; esac
   case "$OBS_HOME" in */) OBS_HOME="${OBS_HOME%/}" ;; esac
   PIDFILE="$OBS_HOME/ebx-data-observability.pid"
   PORT="${ARG_PORT:-${OPT_PORT:-$(prop obs.server.port)}}"; PORT="${PORT:-48090}"

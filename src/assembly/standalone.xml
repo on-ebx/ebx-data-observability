@@ -10,7 +10,7 @@
     <fileSets>
         <!-- shell scripts: executable on Linux and macOS -->
         <fileSet>
-            <directory>deployables</directory>
+            <directory>src/main/dist</directory>
             <outputDirectory>.</outputDirectory>
             <includes>
                 <include>*.sh</include>
@@ -21,7 +21,7 @@
         </fileSet>
         <!-- Windows scripts keep CRLF line ends -->
         <fileSet>
-            <directory>deployables</directory>
+            <directory>src/main/dist</directory>
             <outputDirectory>.</outputDirectory>
             <includes>
                 <include>*.bat</include>
@@ -31,12 +31,20 @@
             <lineEnding>dos</lineEnding>
         </fileSet>
         <fileSet>
-            <directory>deployables</directory>
+            <directory>src/main/dist</directory>
             <outputDirectory>.</outputDirectory>
             <includes>
                 <include>README.md</include>
                 <include>start-options.properties</include>
                 <include>service/**</include>
+            </includes>
+        </fileSet>
+        <!-- the user guide, from the project folder (left out, without failing the build, when it is not there) -->
+        <fileSet>
+            <directory>${project.basedir}</directory>
+            <outputDirectory>.</outputDirectory>
+            <includes>
+                <include>EBX Observability - User Guide.pdf</include>
             </includes>
         </fileSet>
     </fileSets>

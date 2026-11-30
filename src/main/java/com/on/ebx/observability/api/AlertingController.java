@@ -87,6 +87,7 @@ public class AlertingController {
             alerts.silence(in.getId(), now);
         }
         store.event(in.getId(), "service", "alerting", body.enabled() ? "INFO" : "WARN", text, null, now);
+        org.slf4j.LoggerFactory.getLogger(AlertingController.class).info("ALERTS {} {} {}", body.enabled() ? "ON" : "OFF", in.logTag(), text);
         collector.runCycle(false);   // the cards follow at once
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("id", in.getId());

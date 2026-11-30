@@ -423,6 +423,9 @@ public class CollectorService {
         alerts.evaluate(cfg, in, s, extra);
         s.setAdvice(Advisor.advise(cfg, in, s));
         latest.put(in.getId(), s);
+        if (LOG.isDebugEnabled()) {
+            LOG.debug(checkLine(in, s));
+        }
         metrics.publish(s);
         // acts only when this environment has a standby; follows an activation even when automatic failover is off
         failover.evaluate(cfg, in.getId(), latest());
@@ -549,5 +552,29 @@ public class CollectorService {
         int nl = s.indexOf('\n');
         String l = nl >= 0 ? s.substring(0, nl) : s;
         return l.length() > 300 ? l.substring(0, 300) + "..." : l;
+    }
+
+    /** The debug line of one check: [env=ft "FT"] overall, EBX, database and memory, and how long it took. */
+    static String checkLine(ObsConfig.Instance in, Snapshot s) {
+        StringBuilder b = new StringBuilder("CHECK ").append(in.logTag()).append(" overall=").append(s.getOverall());
+        if (s.getHealth() != null) {
+            b.append(" ebx=").append(s.getHealth().status());
+            if (s.getHealth().latencyMs() > 0) {
+                b.append(' ').append(s.getHealth().latencyMs()).append(" ms");
+            }
+            if (s.getHealth().error() != null) {
+                b.append(" (").append(s.getHealth().error()).append(')');
+            }
+        }
+        if (s.getDatabase() != null) {
+            b.append(" database=").append(s.getDatabase().status());
+            if (s.getDatabase().error() != null) {
+                b.append(" (").append(s.getDatabase().error()).append(')');
+            }
+        }
+        if (s.getJvm() != null && s.getJvm().status() != null) {
+            b.append(" jvm=").append(s.getJvm().status());
+        }
+        return b.append(" | took ").append(s.getCycleMs()).append(" ms").toString();
     }
 }

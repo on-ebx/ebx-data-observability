@@ -95,6 +95,8 @@ public class NotificationService {
         ObsConfig.Channels ch = cfg.policyFor(in.getEnvironment()).getAlerts();
         String channels = (a.getSeverity() == Alert.Severity.CRITICAL ? ch.getCritical() : ch.getWarning());
         if (channels == null || channels.isBlank() || channels.trim().equalsIgnoreCase("none")) {
+            LOG.info(alertLine(in, a, kind, "not sent: no channel for " + a.getSeverity().name().toLowerCase(Locale.ROOT)
+                    + " alerts of environment type " + in.getEnvironment() + (cfg.isFullEdition() ? " (Full edition tools, if set, still get it)" : "")));
             return;
         }
         boolean email = channels.toLowerCase(Locale.ROOT).contains("email");
@@ -112,6 +114,13 @@ public class NotificationService {
                 }
             }
             email = false;
+            LOG.info(alertLine(in, a, kind, "warning digest to " + to + (webhook ? ", webhook" : "")));
+        } else {
+            boolean mailReady = to != null && !to.isBlank() && cfg.getMail().getHost() != null && !cfg.getMail().getHost().isBlank();
+            String mail = !email ? "" : mailReady ? "email to " + to
+                    : "email not sent: " + (to == null || to.isBlank() ? "no recipient" : "no mail server") + " (Configuration > Alerts and email)";
+            String route = mail + (email && webhook ? ", " : "") + (webhook ? "webhook" : "");
+            LOG.info(alertLine(in, a, kind, route.isEmpty() ? "not sent: channel '" + channels.trim() + "' is not email or webhook" : route));
         }
         boolean sendEmail = email;
         sender.submit(() -> {
@@ -177,6 +186,7 @@ public class NotificationService {
         }
         lastDigest = Instant.now();
         batches.forEach((to, lines) -> {
+            LOG.info("DIGEST of {} warning update(s) emailed to {}", lines.size(), to);
             String body = "Warnings since the last digest:\n\n" + String.join("\n", lines) + "\n\nOpen the live report for details.";
             sender.submit(() -> deliverEmail(cfg, to, "[" + cfg.appName() + "] " + lines.size() + " warning updates", body, "service"));
         });
@@ -230,9 +240,10 @@ public class NotificationService {
             msg.setText(body);
             s.send(msg);
             store.event(instance, "notify", "email", "INFO", "Email sent to " + to + ": " + subject, null, Instant.now());
+            LOG.debug("[env={}] email sent to {}: {}", instance, to, subject);
             return "sent";
         } catch (Exception e) {
-            LOG.warn("Email to {} failed: {}", to, e.getMessage());
+            LOG.warn("[env={}] email to {} failed: {}", instance, to, e.getMessage());
             store.event(instance, "notify", "email", "ERROR", "Email to " + to + " failed: " + e.getMessage(), null, Instant.now());
             return "failed: " + e.getMessage();
         }
@@ -264,15 +275,41 @@ public class NotificationService {
             boolean ok = rsp.statusCode() >= 200 && rsp.statusCode() < 300;
             store.event(instance, "notify", "webhook", ok ? "INFO" : "ERROR",
                     "Webhook " + (ok ? "delivered" : "failed with HTTP " + rsp.statusCode()) + ": " + subject, null, Instant.now());
+            if (ok) {
+                LOG.debug("[env={}] webhook delivered: {}", instance, subject);
+            } else {
+                LOG.warn("[env={}] webhook failed with HTTP {}: {}", instance, rsp.statusCode(), subject);
+            }
             return ok ? "sent" : "failed: HTTP " + rsp.statusCode();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return "interrupted";
         } catch (Exception e) {
-            LOG.warn("Webhook failed: {}", e.getMessage());
+            LOG.warn("[env={}] webhook failed: {}", instance, e.getMessage());
             store.event(instance, "notify", "webhook", "ERROR", "Webhook failed: " + e.getMessage(), null, Instant.now());
             return "failed: " + e.getMessage();
         }
+    }
+
+    /**
+     * The service-log line of an alert message: what happened (kind, severity, rule, title), why (the detail the
+     * alert carries), and where it went. One line, so the log stays searchable by environment.
+     */
+    static String alertLine(ObsConfig.Instance in, Alert a, AlertEngine.Kind kind, String route) {
+        String what = switch (kind) {
+            case OPENED -> "ALERT";
+            case ESCALATED -> "ALERT ESCALATED";
+            case REPEAT -> "ALERT STILL OPEN";
+            case RESOLVED -> "ALERT RESOLVED";
+        };
+        String why = a.getDetail() == null || a.getDetail().isBlank() ? "" : " | why: " + oneLine(a.getDetail());
+        return what + " " + a.getSeverity() + " " + in.logTag() + " " + a.getRuleKey() + ": " + oneLine(a.getTitle()) + why
+                + (a.getOccurrences() > 1 ? " | seen " + a.getOccurrences() + " times since " + TIME.format(a.getFirstSeen()) : "")
+                + " | " + route;
+    }
+
+    private static String oneLine(String s) {
+        return s == null ? "" : s.replaceAll("\\s*[\\r\\n]+\\s*", " / ").trim();
     }
 
     static String subject(ObsConfig.Instance in, Alert a, AlertEngine.Kind kind) {

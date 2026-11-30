@@ -407,6 +407,26 @@ Clean-up happens on its own: history older than `obs.store.retention` (30 days) 
 - while the service runs: Configuration → **Server and storage** → **Delete old log files** or **Clear history** (open alerts, settings and known issues are kept);
 - with the service stopped: `scripts\cleanup.cmd logs`, `scripts\cleanup.cmd history` or `scripts\cleanup.cmd all`. Deleting the whole `obs.home` folder also works and resets everything except the settings (keep `secrets/` if passwords are encrypted with a key file there).
 
+### Service log
+
+One file, `logs/ebx-data-observability.log`, started again at 100 MB (`obs.logging.max-file-size`); older files are kept as `.log.gz` per the clean-up rules above. How much it holds is `obs.logging.level`, also on Configuration → **Server and storage** → **Service log**, applied at once:
+
+| Level | Written |
+|---|---|
+| `off` (default) | Errors only |
+| `info` | Start-up (version, edition, ports, settings file, data folder, environments), every alert message sent (opened, escalated, still open, resolved) with its reason and where it went, alerts switched off or on, warning digests, shut-down (how long it ran, why it stopped); warnings |
+| `debug` | Also one line per check of each environment (overall status, EBX, database, JVM, time taken), and each email or webhook delivered |
+
+Spring and the libraries write warnings and errors only. Every line about an environment carries `[env=<id> "<name>"]`, so one environment is found with `findstr "env=ft" ebx-data-observability.log` (Windows) or `grep 'env=ft'` (Linux, macOS), or by its name:
+
+```
+INFO  ... Lifecycle           : STARTED EBX Observability 1.2.0 (Lite edition) on http port 48090 | settings ... | 2 environment(s): ft, dev1 | Java 21, PID 7212
+INFO  ... NotificationService : ALERT CRITICAL [env=ft "FT Phil"] ebx-down: EBX FT Phil is down | why: Connection refused (http://localhost:8080) | email to platform-admin@company.com, webhook
+INFO  ... AlertingController  : ALERTS OFF [env=dev1] Alerts of dev1 switched off by admin for 4 h: planned upgrade.
+DEBUG ... CollectorService    : CHECK [env=ft "FT Phil"] overall=CRITICAL ebx=UNREACHABLE 2 ms (Connection refused) database=OFF jvm=OFF | took 3 ms
+INFO  ... Lifecycle           : STOPPING after 3 h 12 min: stop requested with the stop script (ebx-data-observability.stop)
+```
+
 To read the history with other tools, stop the service and open `data/observability.duckdb` with the DuckDB command line (tables `samples`, `samples_1m`, `events`, `alerts`).
 
 ## Running under load

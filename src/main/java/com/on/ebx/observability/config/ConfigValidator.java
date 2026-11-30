@@ -59,6 +59,10 @@ public class ConfigValidator {
         if (loadError != null) {
             w.add(new Warning(Level.ERROR, "file", loadError));
         }
+        if (!com.on.ebx.observability.logging.ServiceLog.known(c.getLogging().getLevel())) {
+            w.add(new Warning(Level.WARNING, "obs.logging.level", "Unknown service log level '" + c.getLogging().getLevel()
+                    + "': use off (errors only), info or debug. Errors only until it is fixed."));
+        }
         if (!"lite".equalsIgnoreCase(c.getEdition()) && !"full".equalsIgnoreCase(c.getEdition())) {
             w.add(new Warning(Level.WARNING, "obs.edition", "Unknown edition '" + c.getEdition() + "'; use lite or full."));
         }

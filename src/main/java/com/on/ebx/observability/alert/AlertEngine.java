@@ -163,6 +163,7 @@ public class AlertEngine {
         if (switchedOff.remove(in.getId()) && al != null && !al.isEnabled()) {
             // switched back on by the clock (an administrator switching them on writes its own event)
             store.event(in.getId(), "service", "alerting", "INFO", "Alerts of " + in.displayName() + " are on again: the time they were switched off for has passed.", null, now);
+            LOG.info("ALERTS ON {} the time they were switched off for has passed", in.logTag());
         }
         s.setAlertsOff(null);
         Map<String, Candidate> byKey = new LinkedHashMap<>();

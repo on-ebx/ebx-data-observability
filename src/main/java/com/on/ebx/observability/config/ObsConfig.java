@@ -141,6 +141,15 @@ public class ObsConfig {
         public void setLabel(String label) { this.label = label; }
         /** The label, or the id when there is no label. */
         public String displayName() { return label != null && !label.isBlank() ? label.trim() : id; }
+
+        /**
+         * How this environment is named in the service log: {@code [env=ft "FT Phil 6.3"]}. Search the log for
+         * {@code env=ft} (the id) or for the name to see only this environment.
+         */
+        public String logTag() {
+            String name = displayName();
+            return "[env=" + id + (name == null || name.equals(id) ? "" : " \"" + name.replace('"', '\'') + "\"") + "]";
+        }
         /**
          * A disaster-recovery environment (environment type dr): an EBX that normally waits in failover standby mode.
          * Standby (repository state S) is its expected state: shown as STANDBY, the environment stays OK and raises no alert.
@@ -985,10 +994,15 @@ public class ObsConfig {
         public void setRedirectHttp(boolean redirectHttp) { this.redirectHttp = redirectHttp; }
     }
 
+    /**
+     * The service log, one file (obs.home/logs/ebx-data-observability.log) that rolls over at max-file-size.
+     * level: off (default: errors only), info (start-up, every alert sent and why, shut-down; warnings) or debug
+     * (also each check of each environment).
+     */
     public static class Logging {
-        private String level = "INFO";
+        private String level = "off";
         private int keepDays = 14;
-        private String maxFileSize = "20MB";
+        private String maxFileSize = "100MB";
         private String maxTotalSize = "1GB";
 
         public String getLevel() { return level; }

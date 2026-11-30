@@ -7,7 +7,6 @@ import org.springframework.stereotype.Component;
 import javax.management.remote.JMXConnector;
 import javax.management.remote.JMXConnectorFactory;
 import javax.management.remote.JMXServiceURL;
-import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -412,7 +411,8 @@ public class LocalJvmLocator {
             if (command == null || command.isBlank()) {
                 return false;
             }
-            String n = new File(command).getName().toLowerCase(Locale.ROOT);
+            // Both separators: a Windows path is still read correctly when this runs (or is tested) on macOS or Linux.
+            String n = command.substring(Math.max(command.lastIndexOf('/'), command.lastIndexOf('\\')) + 1).toLowerCase(Locale.ROOT);
             if (n.endsWith(".exe")) {
                 n = n.substring(0, n.length() - 4);
             }

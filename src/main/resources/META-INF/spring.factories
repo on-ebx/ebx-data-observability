@@ -1,1 +1,2 @@
-org.springframework.boot.env.EnvironmentPostProcessor=com.on.ebx.observability.security.SsoEnvironment
+org.springframework.boot.env.EnvironmentPostProcessor=com.on.ebx.observability.security.SsoEnvironment,\
+com.on.ebx.observability.logging.ServiceLog$Environment

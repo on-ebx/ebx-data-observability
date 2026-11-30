@@ -446,10 +446,10 @@
             <div class="field"><label>Store memory limit</label><input id="stoMem" placeholder="512MB"></div>
             <div class="field"><label>Keep log files for (days)</label><input id="logKeep" placeholder="14"></div>
             <div class="field"><label>Log files, total size at most</label><input id="logMax" placeholder="1GB"></div>
-            <div class="field"><label>Log detail</label><select id="logLevel"><option>INFO</option><option>DEBUG</option><option>WARN</option><option>ERROR</option></select></div>
+            <div class="field"><label>Service log</label><select id="logLevel"><option value="off">Off (errors only)</option><option value="info">Info: start, alerts sent, stop</option><option value="debug">Debug: also every check</option></select></div>
           </div>
           <div class="row">
-            <div class="hint">Old history and log files are removed automatically. Log settings apply after restart.</div>
+            <div class="hint">Old history and log files are removed automatically. The service log is one file, <code>logs/ebx-data-observability.log</code>, started again at 100 MB; lines about an environment carry <code>[env=&lt;id&gt; "&lt;name&gt;"]</code> to filter on. Log detail applies at once, file sizes after a restart.</div>
             <div class="auto"><button class="secondary" id="stoLogs"><svg class="i sm"><use href="#i-file"/></svg>Delete old log files</button></div>
             <div class="auto"><button class="danger" id="stoClear"><svg class="i sm"><use href="#i-trash"/></svg>Clear history</button></div>
             <div class="auto"><button id="stoSave"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div>

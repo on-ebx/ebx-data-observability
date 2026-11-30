@@ -34,7 +34,7 @@ export function loadServer() {
       line('key', 'secrets', r.secretsDir, 'master key, certificates') + '</div>' +
       line('gear', 'Settings', r.configFile, 'kept outside the service folder');
     $('stoKeep').value = d.retention || ''; $('stoRaw').value = d.rawRetention || ''; $('stoMem').value = d.memoryLimit || '';
-    $('logKeep').value = l.keepDays; $('logMax').value = l.maxTotalSize || ''; $('logLevel').value = (l.level || 'INFO').toUpperCase();
+    $('logKeep').value = l.keepDays; $('logMax').value = l.maxTotalSize || ''; var lv = String(l.level || 'off').toLowerCase(); $('logLevel').value = lv === 'info' || lv === 'debug' ? lv : 'off';
   }).catch(function (e) { toast(e.message, true); });
 }
 

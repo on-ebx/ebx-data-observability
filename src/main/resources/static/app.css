@@ -88,6 +88,9 @@ label.plain { text-transform: none; font-weight: 400; color: var(--text); font-s
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
 .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+.grid3.aisetup { margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--line, #e5e7eb); }
+.aisetup #aiPresetHint { grid-column: span 2; align-self: end; margin: 0; display: grid; gap: 4px; }
+.aisetup #aiPresetHint code { user-select: all; }
 
 /* KPI tiles */
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 16px; }
@@ -292,6 +295,7 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select:
 /* responsive */
 @media (max-width: 1150px) { .span-4 { grid-column: span 6; } }
 @media (max-width: 760px) {
+  .aisetup #aiPresetHint { grid-column: auto; }
   .span-4, .span-6 { grid-column: span 12; }
   .grid, .grid3, .charts { grid-template-columns: minmax(0, 1fr); }
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -632,25 +636,37 @@ body.is-resizing, body.is-resizing * { cursor: nwse-resize !important; user-sele
 #view-overview .env .name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #view-overview .env .name svg { flex: none; }
 /* diagnostics on the EBX JVM (administrators) */
-.diag .drow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
-.diag .drow > div { flex: 1 1 260px; min-width: 0; }
-.diag .drow button, .diag .dact button { width: auto; flex: 0 0 auto; }
-.diag .dact { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.diag .dact select { width: auto; padding: 4px 8px; }
-/* full width: the actions in two columns (one on narrow screens); messages, archives and notes across both */
-.diag { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); column-gap: 32px; row-gap: 12px; align-items: start; }
-.diag > .hint, .diag > .diagmsg, .diag > #lgJobs, .diag > .dsep { grid-column: 1 / -1; }
-.diag .dsep { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-.diag .dsep::after { content: ""; flex: 1; height: 1px; background: var(--line); }
-.svcmem { margin-top: 8px; }
+/* two framed groups (the EBX environment, this service), each a grid of tool cards: text on top, controls at the bottom */
+.diag { display: flex; flex-direction: column; gap: 14px; }
+.diag .dgroup { border: 1px solid var(--line); border-left: 3px solid var(--main); border-radius: 10px; padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 12px; }
+.diag .dgroup.dg-svc { border-left-color: var(--blue); }
+.diag .dghead { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+.diag .dghead > svg.i { align-self: center; color: var(--main); }
+.diag .dg-svc .dghead > svg.i { color: var(--blue); }
+.diag .dghead > b { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.diag .dghead .dgname { font-size: 12px; font-weight: 700; color: var(--main); background: var(--main-soft); border-radius: 10px; padding: 1px 8px; }
+.diag .dghead .hint { margin: 0; flex: 1 1 260px; }
+.diag .dtools { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 12px; align-items: stretch; }
+.diag .dtool { background: var(--workspace); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.diag .dtool.wide { grid-column: span 2; }
+@media (max-width: 760px) { .diag .dtool.wide { grid-column: auto; } }
+.diag .dtool .dtext b { display: block; margin-bottom: 2px; }
+.diag .dtool .dtext .hint { margin: 0; }
+.diag .dtool > .dact { margin-top: auto; }
+.diag .dact button { width: auto; flex: 0 0 auto; }
+.diag .dact { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.diag .dact select, .diag .dact input[type=date] { width: auto; height: 28px; padding: 2px 8px; font-size: 13px; }
+.diag .dact button.small { height: 28px; }
+.diag .dact select, .diag .dact input { background: var(--panel); }
+.diag .svcinfo { margin-top: 4px; font-weight: 600; color: var(--text); }
+.diag .svcinfo:empty { display: none; }
+.svcmem { margin-top: 2px; }
 .svcmem .svcfacts { margin-top: 6px; }
 .diag .diagrec { display: inline-flex; align-items: center; gap: 6px; color: var(--main); font-weight: 600; font-size: 13px; }
 .diag .diagmsg { font-size: 13px; }
 .btn.small { padding: 3px 9px; font-size: 12px; text-decoration: none; }
-.diag .logarch { border-bottom: none; padding-bottom: 0; }
-.diag .logarch input[type=date] { width: auto; padding: 4px 8px; font-size: 13px; }
 .diag .logarch label.plain { font-size: 13px; margin: 0; }
-#lgJobs { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+#lgJobs { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
 #lgJobs:empty { display: none; }
 .diag .logjob { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; }
 .diag .logjob .lw { display: inline-flex; align-items: center; gap: 6px; }

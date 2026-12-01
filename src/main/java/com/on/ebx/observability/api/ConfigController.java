@@ -286,6 +286,7 @@ public class ConfigController {
         ai.put("proxy", llm.getProxy());
         ai.put("timeout", ConfigServiceDurations.text(llm.getTimeout()));
         ai.put("maxTokens", llm.getMaxTokens());
+        ai.put("reasoningEffort", llm.getReasoningEffort());
         ai.put("headers", llm.getHeaders().keySet());
         ai.put("allowLogText", llm.isAllowLogText());
         ai.put("summaryEnabled", c.getAi().getSummary().isEnabled());

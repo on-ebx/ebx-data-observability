@@ -125,12 +125,42 @@ export function renderDetail(id, scroll) {
   loadCharts(s.id, fresh || scroll);
   if (scroll) box.scrollIntoView({ behavior: 'smooth' });
 }
+// why a built-in summary was shown instead of the AI's (fallbackReason from the server)
+var AI_FALLBACK = {
+  off: 'Built-in summary: AI summaries are switched off.',
+  'not-configured': 'Built-in summary: no AI provider is set up (Configuration > AI).',
+  budget: "Built-in summary: today's AI token budget is used up.",
+  error: 'Built-in summary: the AI service did not answer.'
+};
+/** Shows an AI answer (summary or alert explanation) and, under it, where it came from or why the AI was not used. */
+export function showAiAnswer(out, r) {
+  out.textContent = r.summary || r.error || '';
+  var foot = document.createElement('div');
+  if (r.source !== 'built-in') {
+    foot.className = 'hint';
+    foot.textContent = '— ' + (r.source || '');
+    foot.setAttribute('translate', 'no');
+  } else {
+    var s = document.createElement('div');
+    s.className = r.fallbackReason === 'error' || r.fallbackReason === 'budget' ? 'pathwarn' : 'hint';
+    s.textContent = AI_FALLBACK[r.fallbackReason] || 'Built-in summary.';
+    foot.appendChild(s);
+    if (r.aiError) {
+      var d = document.createElement('div');
+      d.className = 'hint';
+      d.setAttribute('translate', 'no');
+      d.textContent = r.aiError;
+      foot.appendChild(d);
+    }
+  }
+  foot.style.marginTop = '8px';
+  out.appendChild(foot);
+}
 export function aiSummary(instance, out) {
   out.classList.remove('hidden');
   out.textContent = 'Preparing summary...';
-  api('GET', 'api/v1/ai/summary' + (instance ? '?instance=' + encodeURIComponent(instance) : '')).then(function (r) {
-    out.textContent = r.summary + '\n\n— ' + (r.source === 'built-in' ? 'built-in summary (no AI provider configured or budget reached)' : r.source);
-  }).catch(function (e) { out.textContent = 'Summary failed: ' + e.message; });
+  api('GET', 'api/v1/ai/summary' + (instance ? '?instance=' + encodeURIComponent(instance) : '')).then(function (r) { showAiAnswer(out, r); })
+    .catch(function (e) { out.textContent = 'Summary failed: ' + e.message; });
 }
 export function fillInstanceSelects(list) {
   ['alertInstance', 'evInstance'].forEach(function (sid) {

@@ -132,4 +132,18 @@ class ConfigValidatorTest {
         assertThat(has(ws, ConfigValidator.Level.WARNING, "obs.ai.mcp.tokens")).isFalse();
         assertThat(new ObsConfig().getAi().getMcp().isEnabled()).isTrue();
     }
+
+    @Test
+    void theFreeGeminiPresetIsValidAndAnUnknownReasoningEffortIsNot() throws Exception {
+        String gemini = BASE + String.join("\n",
+                "obs.ai.llm.provider=openai-compatible",
+                "obs.ai.llm.endpoint=https://generativelanguage.googleapis.com/v1beta/openai",
+                "obs.ai.llm.model=gemini-3.8-flash",
+                "obs.ai.llm.api-key=plain-test-key",
+                "obs.ai.llm.reasoning-effort=low", "");
+        List<ConfigValidator.Warning> ok = validate(gemini);
+        assertThat(ok).noneMatch(w -> w.key().startsWith("obs.ai.llm") && w.level() != ConfigValidator.Level.INFO);
+        assertThat(ConfigService.bind(gemini).getAi().getLlm().getReasoningEffort()).isEqualTo("low");
+        assertThat(has(validate(gemini.replace("effort=low", "effort=fast")), ConfigValidator.Level.ERROR, "obs.ai.llm.reasoning-effort")).isTrue();
+    }
 }

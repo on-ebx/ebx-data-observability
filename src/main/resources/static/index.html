@@ -393,8 +393,12 @@
         <div class="panel">
           <h2><svg class="i"><use href="#i-spark"/></svg>Enterprise AI</h2>
           <p class="hint" style="margin-top:-8px">Used for plain-language incident summaries. Point it at your company's approved AI provider or AI gateway; only alert and event text is sent, with emails and secrets masked.</p>
+          <div class="grid3 aisetup">
+            <div class="field"><label>Quick setup</label><select id="aiPreset"><option value="">Company gateway or other provider</option><option value="gemini">Google Gemini (free tier)</option><option value="groq">Groq (free tier)</option><option value="ollama">Ollama (on your own server)</option></select></div>
+            <div class="field hint" id="aiPresetHint"></div>
+          </div>
           <div class="grid3">
-            <div class="field"><label>Provider</label><select id="aiProv"><option value="none">None (built-in summaries)</option><option value="openai-compatible">Enterprise gateway (OpenAI-compatible)</option><option value="azure-openai">Azure OpenAI</option><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option><option value="ollama">Ollama (on premises)</option></select></div>
+            <div class="field"><label>Provider</label><select id="aiProv"><option value="none">None (built-in summaries)</option><option value="openai-compatible">OpenAI-compatible (company gateway, Gemini, Groq)</option><option value="azure-openai">Azure OpenAI</option><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option><option value="ollama">Ollama (on premises)</option></select></div>
             <div class="field"><label>Model / deployment</label><input id="aiModel"></div>
             <div class="field"><label>Endpoint</label><input id="aiEndpoint" placeholder="https://ai-gateway.company.com/v1"></div>
             <div class="field"><label>API key</label><input id="aiKey" type="password" autocomplete="new-password"></div>
@@ -402,6 +406,7 @@
             <div class="field"><label>Azure api-version</label><input id="aiVer" placeholder="2024-10-21"></div>
             <div class="field"><label>Timeout</label><input id="aiTimeout" placeholder="60s"></div>
             <div class="field"><label>Daily token budget</label><input id="aiBudget" placeholder="200000"></div>
+            <div class="field"><label>Reasoning effort</label><select id="aiEffort"><option value="">Model default</option><option value="none">None</option><option value="minimal">Minimal</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></div>
             <div class="field"><label class="plain"><input type="checkbox" id="aiLogs"> Allow log and alert text to be sent</label></div>
           </div>
           <div class="field"><label>Extra headers (one per line: Name=reference)</label><textarea id="aiHeaders" rows="3" placeholder="X-Tenant=env:AI_TENANT&#10;Ocp-Apim-Subscription-Key=vault:secret/ai/apim"></textarea><div class="hint">For gateways that authenticate with headers. Values may be plain text, ENC(...) or env:/vault:/file: references.</div></div>

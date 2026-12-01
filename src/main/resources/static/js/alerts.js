@@ -1,6 +1,6 @@
 /* Alerts view. */
 import { $, ago, api, chip, esc, ic, nm, time, toast } from './core.js';
-import { aiSummary } from './detail.js';
+import { aiSummary, showAiAnswer } from './detail.js';
 
 // ------------------------------------------------------------------ alerts
 export function loadAlerts() {
@@ -18,7 +18,7 @@ export function loadAlerts() {
         var out = $('ex-' + b.dataset.explain);
         out.classList.remove('hidden');
         out.textContent = 'Explaining...';
-        api('GET', 'api/v1/ai/explain/' + encodeURIComponent(b.dataset.explain)).then(function (r) { out.textContent = r.summary || r.error; }).catch(function (e) { out.textContent = e.message; });
+        api('GET', 'api/v1/ai/explain/' + encodeURIComponent(b.dataset.explain)).then(function (r) { showAiAnswer(out, r); }).catch(function (e) { out.textContent = e.message; });
       };
     });
   }).catch(function (e) { toast(e.message, true); });

@@ -11,6 +11,7 @@ The report and configuration screens are written as native ES modules, one file 
 | `fleet.js` | Fleet polling, advice, warnings, KPI tiles |
 | `glance.js` | Overview "at a glance" charts and environment cards |
 | `minicharts.js` | Small inline SVG charts (donut, bars, legend) |
+| `aisetup.js` | Configuration → AI → Quick setup: fills in Google Gemini, Groq or Ollama, with the key link and the privacy note |
 | `tips.js` | What each figure means: the hover, focus and tap explanations (`data-tip`), translated when shown |
 | `charts.js` | History charts: lazy loading, time axis, batched painting, chart modal |
 | `detail.js` | Drill-down for one environment (memory pools, application server) |

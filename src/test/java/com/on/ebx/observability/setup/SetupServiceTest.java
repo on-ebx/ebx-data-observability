@@ -1,6 +1,6 @@
 package com.on.ebx.observability.setup;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.on.ebx.observability.api.ConfigController;
 import com.on.ebx.observability.collect.LocalJvmLocator;
 import com.on.ebx.observability.config.ConfigService;

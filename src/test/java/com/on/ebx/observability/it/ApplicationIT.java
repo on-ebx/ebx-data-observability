@@ -1,13 +1,14 @@
 package com.on.ebx.observability.it;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.on.ebx.observability.harness.FakeEbx;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -29,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * security roles, the report API, configuration changes, Prometheus and MCP.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@AutoConfigureTestRestTemplate
 class ApplicationIT {
 
     static final String ADMIN_PWD = "admin-secret";
@@ -106,10 +108,10 @@ class ApplicationIT {
         assertThat(admin().postForEntity("/api/v1/collect", null, String.class).getStatusCode()).isEqualTo(HttpStatus.OK);
         JsonNode fleet = mapper.readTree(viewer().getForObject("/api/v1/fleet", String.class));
         JsonNode it = fleet.path("instances").get(0);
-        assertThat(it.path("id").asText()).isEqualTo("it");
-        assertThat(it.path("health").path("status").asText()).isEqualTo("UP");
+        assertThat(it.path("id").asString()).isEqualTo("it");
+        assertThat(it.path("health").path("status").asString()).isEqualTo("UP");
         assertThat(it.path("checks").get(0).path("rows").asLong()).isEqualTo(1250L);
-        assertThat(it.path("overall").asText()).isEqualTo("OK");
+        assertThat(it.path("overall").asString()).isEqualTo("OK");
         String prometheus = rest.getForObject("/actuator/prometheus", String.class);
         assertThat(prometheus).contains("ebx_obs_up").contains("instance=\"it\"");
     }
@@ -120,9 +122,9 @@ class ApplicationIT {
                 "reason", "add-on not licensed in tests", "expires", LocalDate.now().plusDays(30).toString());
         ResponseEntity<String> added = admin().postForEntity("/api/v1/ignore-rules", rule, String.class);
         assertThat(added.getStatusCode()).isEqualTo(HttpStatus.OK);
-        String id = mapper.readTree(added.getBody()).path("id").asText();
+        String id = mapper.readTree(added.getBody()).path("id").asString();
         JsonNode list = mapper.readTree(viewer().getForObject("/api/v1/ignore-rules?q=benchmark", String.class));
-        assertThat(list.path("rules").get(0).path("id").asText()).isEqualTo(id);
+        assertThat(list.path("rules").get(0).path("id").asString()).isEqualTo(id);
 
         ResponseEntity<String> bad = admin().postForEntity("/api/v1/ignore-rules",
                 Map.of("text", ".*", "type", "regex", "owner", "it", "reason", "x", "expires", LocalDate.now().plusDays(1).toString()), String.class);
@@ -142,11 +144,11 @@ class ApplicationIT {
                 new HttpEntity<>("{\"edition\":\"lite\"}", h), String.class);
         assertThat(r.getStatusCode()).isEqualTo(HttpStatus.OK);
         JsonNode cfg = mapper.readTree(admin().getForObject("/api/v1/config", String.class));
-        assertThat(cfg.path("edition").asText()).isEqualTo("lite");
+        assertThat(cfg.path("edition").asString()).isEqualTo("lite");
         assertThat(cfg.path("full").path("active").asBoolean()).isFalse();
 
         admin().exchange("/api/v1/config/edition", HttpMethod.PUT, new HttpEntity<>("{\"edition\":\"full\"}", h), String.class);
-        assertThat(mapper.readTree(admin().getForObject("/api/v1/config", String.class)).path("edition").asText()).isEqualTo("full");
+        assertThat(mapper.readTree(admin().getForObject("/api/v1/config", String.class)).path("edition").asString()).isEqualTo("full");
 
         ResponseEntity<String> bad = admin().exchange("/api/v1/config/edition", HttpMethod.PUT,
                 new HttpEntity<>("{\"edition\":\"gold\"}", h), String.class);
@@ -169,17 +171,17 @@ class ApplicationIT {
 
         JsonNode init = mapper.readTree(mcp(MCP_TOKEN,
                 "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\"}}").getBody());
-        assertThat(init.path("result").path("serverInfo").path("name").asText()).isEqualTo("ebx-data-observability");
+        assertThat(init.path("result").path("serverInfo").path("name").asString()).isEqualTo("ebx-data-observability");
         assertThat(mcp(MCP_TOKEN, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}").getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
 
         JsonNode tools = mapper.readTree(mcp(MCP_TOKEN, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}").getBody());
-        assertThat(tools.path("result").path("tools").findValuesAsText("name"))
+        assertThat(tools.path("result").path("tools").findValuesAsString("name"))
                 .contains("list_instances", "get_fleet_status", "list_alerts", "explain_alert", "propose_ignore_rule");
 
         JsonNode call = mapper.readTree(mcp(MCP_TOKEN,
                 "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"list_instances\",\"arguments\":{}}}").getBody());
         assertThat(call.path("result").path("isError").asBoolean()).isFalse();
-        assertThat(call.path("result").path("content").get(0).path("text").asText()).contains("\"id\" : \"it\"");
+        assertThat(call.path("result").path("content").get(0).path("text").asString()).contains("\"id\" : \"it\"");
 
         JsonNode unknown = mapper.readTree(mcp(MCP_TOKEN, "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"nope\"}").getBody());
         assertThat(unknown.path("error").path("code").asInt()).isEqualTo(-32601);

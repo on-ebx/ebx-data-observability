@@ -736,6 +736,8 @@ public class ObsConfig {
         private Account viewer = new Account("viewer");
         /** Single sign-on with OIDC or SAML 2.0 (obs.security.sso.*). Applied at start. */
         private Sso sso = new Sso();
+        /** Sites allowed to show the report in a frame (obs.security.embed.*). */
+        private Embed embed = new Embed();
 
         public Account getAdmin() { return admin; }
         public void setAdmin(Account admin) { this.admin = admin; }
@@ -743,6 +745,55 @@ public class ObsConfig {
         public void setViewer(Account viewer) { this.viewer = viewer; }
         public Sso getSso() { return sso; }
         public void setSso(Sso sso) { this.sso = sso; }
+        public Embed getEmbed() { return embed; }
+        public void setEmbed(Embed embed) { this.embed = embed; }
+    }
+
+    /**
+     * Other web applications (an EBX perspective or UI service, a portal) allowed to show the report in an iframe.
+     * Blank (default): no other site may frame it. The list applies at once; cross-site applies at the next start.
+     */
+    public static class Embed {
+        /** one site: optional http(s)://, optional *. for its sub-domains, a host name, an optional :port or :* */
+        private static final java.util.regex.Pattern SITE = java.util.regex.Pattern.compile(
+                "(?i)(https?://)?(\\*\\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:([0-9]{1,5}|\\*))?");
+
+        /** sites allowed to frame the report, comma or space separated, for example https://ebx.mycompany.com:8443 */
+        private String allowedSites;
+        /**
+         * true when one of those sites is on another domain than this service (not just another port or sub-domain):
+         * the sign-in cookie is then also sent inside their frame (SameSite=None and Secure, so this service needs HTTPS).
+         */
+        private boolean crossSite;
+
+        public String getAllowedSites() { return allowedSites; }
+        public void setAllowedSites(String allowedSites) { this.allowedSites = allowedSites; }
+        public boolean isCrossSite() { return crossSite; }
+        public void setCrossSite(boolean crossSite) { this.crossSite = crossSite; }
+
+        /** The allowed sites that are well formed, without a trailing slash; the others are left out. */
+        public List<String> sites() {
+            return entries().stream().filter(e -> SITE.matcher(e).matches()).toList();
+        }
+
+        /** The entries that are not a site (left out, and reported by the configuration check). */
+        public List<String> invalidSites() {
+            return entries().stream().filter(e -> !SITE.matcher(e).matches()).toList();
+        }
+
+        private List<String> entries() {
+            if (allowedSites == null || allowedSites.isBlank()) {
+                return List.of();
+            }
+            List<String> out = new ArrayList<>();
+            for (String e : allowedSites.trim().split("[,;\\s]+")) {
+                String t = e.endsWith("/") ? e.substring(0, e.length() - 1) : e;
+                if (!t.isEmpty()) {
+                    out.add(t);
+                }
+            }
+            return out;
+        }
     }
 
     /**

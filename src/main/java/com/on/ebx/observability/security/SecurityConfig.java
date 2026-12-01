@@ -16,8 +16,6 @@ import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
-import org.springframework.security.web.header.writers.ContentSecurityPolicyHeaderWriter;
-import org.springframework.security.web.header.writers.DelegatingRequestMatcherHeaderWriter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.store.ObsStore;
@@ -95,6 +93,8 @@ public class SecurityConfig {
                     a.requestMatchers("/actuator/**").hasRole("ADMIN");
                     a.anyRequest().hasRole("VIEWER");
                 })
+                // the screens' changing calls (POST, PUT, DELETE) only from this site's own pages: no cross-site request forgery
+                .addFilterBefore(new SameOriginFilter(), BasicAuthenticationFilter.class)
                 .addFilterBefore(throttle.filter(), BasicAuthenticationFilter.class)
                 .addFilterBefore(new DirectAccessFilter(live), BasicAuthenticationFilter.class)
                 // direct sign-in: HTTP basic for scripts and tools, and the form of the sign-in page for people
@@ -102,11 +102,9 @@ public class SecurityConfig {
                 .formLogin(f -> f.loginPage("/signin.html").loginProcessingUrl("/login/direct").failureUrl("/signin.html?error=direct").permitAll())
                 .logout(l -> l.logoutUrl("/logout").logoutSuccessUrl("/signed-out.html").invalidateHttpSession(true).deleteCookies("JSESSIONID"))
                 .headers(h -> h
-                        .frameOptions(f -> f.sameOrigin())
-                        // not on the SAML hand-over pages: Spring's POST-binding page submits itself with a small inline script
-                        .addHeaderWriter(new DelegatingRequestMatcherHeaderWriter(req -> !req.getServletPath().startsWith("/saml2/"),
-                                new ContentSecurityPolicyHeaderWriter("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
-                                        + "script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'")))
+                        // who may show the report in a frame (obs.security.embed.allowed-sites), and the content security policy
+                        .frameOptions(f -> f.disable())
+                        .addHeaderWriter(new FrameHeaders(() -> config.get().getSecurity().getEmbed()))
                         .referrerPolicy(r -> r.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.SAME_ORIGIN)));
         if (sso.configured()) {
             singleSignOn(http, sso, live, ssoState, store);
@@ -142,6 +140,11 @@ public class SecurityConfig {
                 } else {
                     status.commence(req, res, ex);
                 }
+            } else if ("iframe".equals(req.getHeader("Sec-Fetch-Dest"))) {
+                // inside a frame (EBX): identity providers refuse to show their page there, so the sign-in page offers it in a
+                // new window, then comes back to the framed address
+                String back = req.getRequestURI().substring(req.getContextPath().length()) + (req.getQueryString() == null ? "" : "?" + req.getQueryString());
+                res.sendRedirect(req.getContextPath() + "/signin.html?then=" + java.net.URLEncoder.encode(back, java.nio.charset.StandardCharsets.UTF_8));
             } else if (DirectAccessFilter.allowed(sso, req)) {
                 signinPage.commence(req, res, ex);
             } else {
@@ -172,12 +175,12 @@ public class SecurityConfig {
         });
         if ("oidc".equals(type)) {
             if (!ClassUtils.isPresent("org.springframework.security.oauth2.client.registration.ClientRegistrationRepository", getClass().getClassLoader())) {
-                throw new IllegalStateException("obs.security.sso.type=oidc needs the OIDC libraries (spring-boot-starter-oauth2-client) in this build.");
+                throw new IllegalStateException("obs.security.sso.type=oidc needs the OIDC libraries (spring-boot-starter-security-oauth2-client) in this build.");
             }
             http.oauth2Login(o -> o.loginPage("/signin.html").successHandler(roles).failureHandler(roles));
         } else {
             if (!ClassUtils.isPresent("org.springframework.security.saml2.provider.service.registration.RelyingPartyRegistrationRepository", getClass().getClassLoader())) {
-                throw new IllegalStateException("obs.security.sso.type=saml2 needs the SAML libraries (spring-security-saml2-service-provider, built "
+                throw new IllegalStateException("obs.security.sso.type=saml2 needs the SAML libraries (spring-boot-starter-security-saml2, built "
                         + "without -DskipSaml) in this build.");
             }
             http.saml2Login(s -> s.loginPage("/signin.html").successHandler(roles).failureHandler(roles));

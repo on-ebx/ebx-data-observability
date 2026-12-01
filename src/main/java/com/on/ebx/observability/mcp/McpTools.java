@@ -1,7 +1,7 @@
 package com.on.ebx.observability.mcp;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.on.ebx.observability.ai.SummaryService;
 import com.on.ebx.observability.alert.Alert;
 import com.on.ebx.observability.alert.AlertEngine;
@@ -267,7 +267,7 @@ public class McpTools {
     }
 
     private static String req(JsonNode a, String field) {
-        String v = a == null ? null : a.path(field).asText(null);
+        String v = a == null ? null : a.path(field).asString(null);
         if (v == null || v.isBlank()) {
             throw new IllegalArgumentException("Missing argument: " + field);
         }
@@ -278,7 +278,7 @@ public class McpTools {
         if (a == null || !a.hasNonNull(field)) {
             return def;
         }
-        String v = a.get(field).asText();
+        String v = a.get(field).asString();
         return v.isBlank() ? def : v;
     }
 }

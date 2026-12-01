@@ -1,7 +1,7 @@
 package com.on.ebx.observability.config;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -291,13 +291,13 @@ public class SecretResolver {
         JsonNode data = mapper.readTree(rsp.body()).path("data").path("data");
         String value = null;
         if (field != null) {
-            value = data.path(field).asText(null);
+            value = data.path(field).asString(null);
         } else if (data.has("value")) {
-            value = data.path("value").asText(null);
+            value = data.path("value").asString(null);
         } else {
-            Iterator<JsonNode> it = data.elements();
+            Iterator<JsonNode> it = data.iterator();
             if (it.hasNext()) {
-                value = it.next().asText(null);
+                value = it.next().asString(null);
             }
         }
         vaultCache.put(ref, new Cached(value, System.currentTimeMillis()));

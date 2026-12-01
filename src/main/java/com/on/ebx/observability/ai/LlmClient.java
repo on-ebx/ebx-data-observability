@@ -1,7 +1,7 @@
 package com.on.ebx.observability.ai;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
 import org.springframework.stereotype.Component;
@@ -105,11 +105,11 @@ public class LlmClient {
         }
         JsonNode n = mapper.readTree(rsp.body());
         return switch (p) {
-            case "anthropic" -> new Reply(n.path("content").path(0).path("text").asText(""),
+            case "anthropic" -> new Reply(n.path("content").path(0).path("text").asString(""),
                     n.path("usage").path("input_tokens").asLong() + n.path("usage").path("output_tokens").asLong());
-            case "ollama" -> new Reply(n.path("message").path("content").asText(""),
+            case "ollama" -> new Reply(n.path("message").path("content").asString(""),
                     n.path("prompt_eval_count").asLong() + n.path("eval_count").asLong());
-            default -> new Reply(n.path("choices").path(0).path("message").path("content").asText(""),
+            default -> new Reply(n.path("choices").path(0).path("message").path("content").asString(""),
                     n.path("usage").path("total_tokens").asLong());
         };
     }

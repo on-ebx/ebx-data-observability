@@ -19,8 +19,16 @@ import { init as init_secrets } from './secrets.js';
 import { init as init_wizard } from './wizard.js';
 import { init as init_rawfile } from './rawfile.js';
 import './minicharts.js';
-import './detail.js';
+import { renderDetail } from './detail.js';
 import './diagnostics.js';
+
+// shown in a frame of another application (EBX): ?embed=1 hides the top bar, &tabs=0 the tabs too, &env=<id> opens one environment
+var page = new URLSearchParams(location.search);
+var embedded = page.get('embed') === '1';
+if (embedded) {
+  document.body.classList.add('embed');
+  if (page.get('tabs') === '0') document.body.classList.add('embed-bare');
+}
 
 // the wiring of each area, once, in this order (the order of the screen areas)
 init_layout();
@@ -56,5 +64,13 @@ api('GET', 'api/v1/me').then(function (me) {
   $('checkNow').classList.toggle('hidden', !me.admin);
   document.querySelectorAll('.admin-only').forEach(function (el) { el.classList.toggle('hidden', !me.admin); });
 }).catch(function () { }).then(function () {
-  loadFleet().then(function () { show(location.hash.replace('#', '') || 'overview'); });
+  loadFleet().then(function () {
+    show(location.hash.replace('#', '') || 'overview');
+    var env = embedded && page.get('env');
+    if (env && state.fleet && (state.fleet.instances || []).some(function (x) { return x.id === env; })) {
+      state.selected = env;
+      renderEnvs(state.fleet.instances || []);
+      renderDetail(env, true);
+    }
+  });
 });

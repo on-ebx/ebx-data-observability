@@ -7,7 +7,14 @@
     'direct-off': 'Sign-in with the built-in accounts is not allowed from here: use single sign-on.',
     sso: 'Single sign-on did not work. Try again, or ask an administrator of EBX Observability.'
   };
-  var err = new URLSearchParams(location.search).get('error');
+  var framed = false;
+  try { framed = window.self !== window.top; } catch (e) { framed = true; }
+  var q = new URLSearchParams(location.search);
+  // back to the framed address after signing in: a path of this service only (not //other.site or javascript:)
+  var then = q.get('then');
+  if (!then || !/^\/(?![\/\\])[^\\\s\x00-\x1f]*$/.test(then)) then = './';
+  $('ssoReload').onclick = function () { location.href = then; };
+  var err = q.get('error');
   if (err && errors[err]) { $('signinError').textContent = errors[err]; $('signinError').classList.remove('hidden'); }
   fetch('api/v1/signin-info', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
     .then(function (r) { return r.json(); })
@@ -16,6 +23,13 @@
       if (i.sso) {
         $('ssoGo').textContent = i.label || 'Single sign-on';
         $('ssoGo').href = i.start;
+        if (framed) {
+          // inside a frame (EBX): identity providers refuse to show their page there, so sign in in a new window, then reload
+          $('ssoGo').target = '_blank';
+          $('ssoGo').rel = 'noopener';
+          $('ssoHint').textContent = 'Opens in a new window. After signing in there, reload this page.';
+          $('ssoReload').classList.remove('hidden');
+        }
         $('ssoBox').classList.remove('hidden');
       }
       if (i.direct) {

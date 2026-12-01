@@ -229,6 +229,10 @@ td input, td select { padding: 4px 6px; font-size: 13px; }
 .hidden { display: none !important; }
 .panel code { word-break: break-all; }
 
+/* shown in a frame of another application (?embed=1): no top bar; &tabs=0: no tabs either */
+body.embed > .top { display: none; }
+body.embed-bare > nav.sub { display: none; }
+
 @media (max-width: 900px) {
   .picker { grid-template-columns: 1fr; }
   .pane { height: 260px; }

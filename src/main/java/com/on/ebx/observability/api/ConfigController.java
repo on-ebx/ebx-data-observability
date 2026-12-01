@@ -1,6 +1,6 @@
 package com.on.ebx.observability.api;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.on.ebx.observability.alert.IgnoreRuleService;
 import com.on.ebx.observability.collect.AppServer;
 import com.on.ebx.observability.collect.JmxProbe;
@@ -365,7 +365,7 @@ public class ConfigController {
     /** Keys the configuration screens may change directly. */
     private static final List<String> EDITABLE = List.of("obs.interval", "obs.data-interval", "obs.thresholds.", "obs.environments.",
             "obs.alerts.", "obs.mail.", "obs.ai.", "obs.failover.", "obs.full.", "obs.metrics.", "obs.store.", "obs.edition", "obs.secrets.", "obs.workers",
-            "obs.server.", "obs.logging.", "obs.security.sso.");
+            "obs.server.", "obs.logging.", "obs.security.sso.", "obs.security.embed.");
     private static final List<String> SECRET_SUFFIXES = List.of("password", "api-key", "token", "routing-key", "-key", "-secret");
 
     /** Changes several settings at once (Configuration screens); validated before the file is written. */
@@ -1020,6 +1020,10 @@ public class ConfigController {
         out.put("runningHttps", running.https());
         out.put("runningProblem", running.problem());
         out.put("overrides", config.overrides());
+        // other sites allowed to show the report in a frame (EBX): the list applies at once, cross-site at the next start
+        ObsConfig.Embed embed = config.get().getSecurity().getEmbed();
+        out.put("embedSites", embed.getAllowedSites());
+        out.put("embedCrossSite", embed.isCrossSite());
         // the start scripts read the port and the data folder from this file, over the settings file
         out.put("startOptions", System.getProperty("obs.start-options"));
         return out;

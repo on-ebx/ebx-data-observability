@@ -1,7 +1,6 @@
 package com.on.ebx.observability.harness;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
 import com.on.ebx.observability.alert.AlertEngine;
 import com.on.ebx.observability.alert.IgnoreRuleService;
 import com.on.ebx.observability.config.ConfigService;
@@ -25,7 +24,7 @@ public final class TestEnv implements AutoCloseable {
 
     public final Path dir;
     public final Path file;
-    public final ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
+    public final ObjectMapper mapper = new ObjectMapper();
     public final SecretResolver secrets = new SecretResolver(mapper);
     public final ConfigService config;
     public final ObsStore store;

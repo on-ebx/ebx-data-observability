@@ -388,6 +388,25 @@ Section 2 of the properties file, or Configuration → **Server and storage**. P
 
 A test certificate: `keytool -genkeypair -alias obs -keyalg RSA -keysize 2048 -validity 825 -storetype PKCS12 -dname "CN=localhost" -keystore C:/on/ebx/observability/secrets/obs-https.p12`. If the key store cannot be opened, the service still starts: HTTPS stays off, the report stays on HTTP, and the screen shows why.
 
+### Showing the report inside EBX (iframe)
+
+By default no other site may show the report in a frame (`X-Frame-Options: SAMEORIGIN`, CSP `frame-ancestors 'self'`). To show it in EBX (a perspective item or a UI service with an `<iframe>`), list the EBX address in Configuration → **Server and storage** → *Show the report inside EBX*, or in the properties file:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `obs.security.embed.allowed-sites` | | Sites allowed to frame the report, comma separated: `https://ebx.mycompany.com:8443`, `https://*.mycompany.com`. Applies at once. Entries that are not a site are left out, with a warning |
+| `obs.security.embed.cross-site` | `false` | `true` when EBX is on another domain (not just another port or sub-domain): the sign-in cookie becomes `SameSite=None; Secure`, so the report needs HTTPS. Applies at start |
+
+Frame addresses:
+
+| Address | Shows |
+|---|---|
+| `/?embed=1` | The screens without the top bar |
+| `/?embed=1&tabs=0#alerts` | One view only: `overview`, `alerts`, `events`, `known` or `config` |
+| `/?embed=1&env=<id>` | The overview with one environment open |
+
+Signing in inside the frame: the built-in accounts work in the frame. With single sign-on, identity providers refuse to show their page in a frame, so the frame shows the sign-in page, whose single sign-on button opens a new window; after signing in there, **Reload** comes back to the framed address. Keeping EBX and the report on the same domain is the simplest: some browsers (Safari, Firefox strict mode) do not send cookies to a frame from another domain at all.
+
 ### Where the data is kept, and cleaning up
 
 Everything the service writes is under one folder, `obs.home` (here `C:/on/ebx/observability`):
@@ -427,7 +446,7 @@ DEBUG ... CollectorService    : CHECK [env=ft "FT Phil"] overall=CRITICAL ebx=UN
 INFO  ... Lifecycle           : STOPPING after 3 h 12 min: stop requested with the stop script (ebx-data-observability.stop)
 ```
 
-To read the history with other tools, stop the service and open `data/observability.duckdb` with the DuckDB command line (tables `samples`, `samples_1m`, `events`, `alerts`).
+To read the history with other tools, stop the service and open `data/observability.duckdb` with the DuckDB command line, version 2.0 or later (tables `samples`, `samples_1m`, `events`, `alerts`); older DuckDB versions cannot read the file.
 
 ## Running under load
 

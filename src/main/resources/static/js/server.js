@@ -21,6 +21,7 @@ export function loadServer() {
     $('srvHttpOn').checked = r.httpEnabled; $('srvPort').value = r.port; $('srvAddr').value = r.address || '';
     $('srvHttpsOn').checked = r.httpsEnabled; $('srvHttpsPort').value = r.httpsPort; $('srvRedirect').checked = r.redirectHttp;
     $('srvKs').value = r.keyStore || ''; $('srvKsType').value = r.keyStoreType || 'PKCS12'; $('srvAlias').value = r.keyAlias || '';
+    $('embSites').value = r.embedSites || ''; $('embCross').checked = !!r.embedCrossSite;
     $('srvKsPwd').value = ''; $('srvKsPwd').placeholder = r.keyStorePassword !== '(not set)' ? 'keep ' + r.keyStorePassword : 'not set';
     var p = r.runningProblem || r.keyStoreProblem;
     $('srvMsg').innerHTML = p ? '<div class="pathbad" style="margin:6px 0">' + ic('warn', 'sm') + esc(p) + '</div>' : (r.httpsEnabled ? '<div class="pathok" style="margin:6px 0">' + ic('check', 'sm') + 'Certificate opens with this password.</div>' : '');
@@ -48,6 +49,10 @@ export function init() {
     if ($('srvKsPwd').value) v['obs.server.https.key-store-password'] = $('srvKsPwd').value;
     api('PUT', 'api/v1/config/values', v).then(function (r) { toast('Saved. Restart the service (scripts\\restart.cmd) to use the new ports.'); renderWarnings(r.warnings || []); loadServer(); })
       .catch(function (e) { toast(e.message, true); });
+  };
+  $('embSave').onclick = function () {
+    saveValues({ 'obs.security.embed.allowed-sites': val('embSites'), 'obs.security.embed.cross-site': String($('embCross').checked) },
+      'Saved. The sites apply at once; "On another domain" applies after a restart.');
   };
   $('stoSave').onclick = function () {
     saveValues({ 'obs.store.retention': val('stoKeep'), 'obs.store.raw-retention': val('stoRaw'), 'obs.store.memory-limit': val('stoMem'),

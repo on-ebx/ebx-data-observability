@@ -1,7 +1,8 @@
-/* Diagnostics on the EBX JVM (administrators): thread dump, flight recording, histogram, GC, log zip. */
-import { $, api, dur, esc, ic, meter, nm, safeUrl, state } from './core.js';
+/* Diagnostics (administrators): on the EBX JVM (thread dump, flight recording, histogram, GC, log zip), and on this service (memory, logs). */
+import { $, api, dur, esc, gb, ic, level, meter, nm, pct, safeUrl, state, toast } from './core.js';
 import { renderDetail, srvName } from './detail.js';
 import { size } from './server.js';
+import { tipAttr } from './tips.js';
 
 // ------------------------------------------------------------------ diagnostics on the EBX JVM (administrators)
 // Thread dump, flight recording (JFR), class histogram and garbage collection, over the JMX connection.
@@ -11,7 +12,8 @@ export function diagBody(s) {
   var j = s.jvm || {};
   if (!j.status || j.status === 'OFF') {
     return '<div class="diag">' + logsRow(s) +
-      '<div class="hint">Turn on memory and threads monitoring (JMX) for this environment to use the other diagnostics (thread dump, flight recording, class histogram).</div></div>';
+      '<div class="hint">Turn on memory and threads monitoring (JMX) for this environment to use the other diagnostics (thread dump, flight recording, class histogram).</div>' +
+      serviceRows() + '</div>';
   }
   var d = diagState(s.id), rec = d.rec || { state: 'none' }, busy = d.busy;
   var dis = busy ? ' disabled' : '';
@@ -39,6 +41,7 @@ export function diagBody(s) {
       '<button class="danger small" type="button" data-diag="gc"' + dis + '>' + ic('refresh', 'sm') + 'Run now</button></div>' +
     logsRow(s) +
     (busy ? '<div class="hint diagmsg">' + esc(busy) + '...</div>' : d.msg ? '<div class="diagmsg ' + (d.err ? 'pathbad' : 'pathok') + '">' + esc(d.msg) + '</div>' : '') +
+    serviceRows() +
     '<div class="hint">Administrators only. Each action is recorded in Events.</div></div>';
 }
 // ---- log files: a zip of the EBX and application-server logs for a period, made in the background
@@ -157,6 +160,7 @@ function diagPoll(id) {
 }
 export function wireDiag(s) {
   wireLogs(s);
+  wireService();
   var id = s.id, d = diagState(id);
   if (!d.polled) { d.polled = true; diagPoll(id); }   // a recording started earlier, maybe by someone else
   function run(label, p) {
@@ -192,4 +196,78 @@ export function wireDiag(s) {
       }
     };
   });
+}
+
+// ------------------------------------------------------------------ this service: its memory and its own log files
+// The markup stays the same at every refresh (so the panel is not rebuilt); the figures are filled in place, from a
+// status asked for at most every SVC_EVERY ms whatever the number of refreshes.
+var SVC_EVERY = 10000;
+var svc = { status: null, at: 0, loading: false, days: 1, info: null };
+var SVC_DAYS = [[1, 'Last 24 hours'], [7, 'Last 7 days'], [30, 'Last 30 days'], [0, 'All']];
+function svcUrl(path) { return 'api/v1/admin/service/' + path; }
+function serviceRows() {
+  return '<div class="dsep">' + ic('cpu', 'sm') + '<span>EBX Observability (this service)</span></div>' +
+    '<div class="drow svc"><div><b>Memory</b>' +
+      '<div class="hint">Memory used by this monitoring service. Its history database is kept outside the Java heap.</div>' +
+      '<div id="svcMem" class="svcmem"></div></div></div>' +
+    '<div class="drow"><div><b>Service logs</b><div class="hint">The log files of this monitoring service as one zip, for a support request.</div>' +
+      '<div class="hint" id="svcLogInfo"></div></div>' +
+      '<span class="dact"><select id="svcDays">' + SVC_DAYS.map(function (o) {
+        return '<option value="' + o[0] + '"' + (o[0] === svc.days ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+      '<button class="secondary small" type="button" id="svcLogs">' + ic('box', 'sm') + 'Download (.zip)</button></span></div>';
+}
+function svcBar(label, tip, used, max) {
+  var p = max ? 100 * used / max : null;
+  return '<div class="mrow"><span class="mname"' + tipAttr(tip) + '>' + esc(label) + '</span>' +
+    (p !== null ? '<span class="meter ' + level(p) + '"><i style="width:' + Math.min(100, Math.max(1, p)) + '%"></i></span><span class="mpct">' + pct(p) + '</span>'
+      : '<span class="nolimit">no limit</span><span class="mpct"></span>') +
+    '<span class="mval">' + gb(used) + (max ? '<small>of ' + gb(max) + '</small>' : '') + '</span></div>';
+}
+function svcShowStatus() {
+  var box = $('svcMem'), st = svc.status;
+  if (!box) return;
+  if (!st) { box.innerHTML = '<div class="hint">Reading the memory of this service...</div>'; return; }
+  box.innerHTML = svcBar('Java heap', 'Service heap', st.heapUsedMb, st.heapMaxMb) +
+    (st.storeUsedMb !== null && st.storeUsedMb !== undefined ? svcBar('History database', 'Service history database', st.storeUsedMb, st.storeLimitMb) : '') +
+    svcBar('Other Java memory', 'Service other memory', st.nonHeapUsedMb, null) +
+    '<div class="hint svcfacts" translate="no">' + [st.version ? 'v' + esc(st.version) : null, 'PID ' + esc(st.pid), esc(st.threads) + ' threads',
+      'up ' + dur(st.uptimeSeconds)].filter(Boolean).join(' · ') + '</div>';
+}
+function svcLoad() {
+  if (svc.loading || Date.now() - svc.at < SVC_EVERY) { svcShowStatus(); return; }
+  svc.loading = true;
+  api('GET', svcUrl('status')).then(function (st) { svc.status = st; svc.at = Date.now(); })
+    .catch(function () { svc.at = Date.now(); })   // not available (not an administrator, service restarting): try again later
+    .then(function () { svc.loading = false; svcShowStatus(); });
+}
+function svcShowInfo() {
+  var box = $('svcLogInfo');
+  if (!box) return;
+  var i = svc.info;
+  box.textContent = !i ? '' : i.files ? i.files + ' files · ' + size(i.bytes) : 'No log file in this period.';
+}
+function svcLoadInfo() {
+  var days = svc.days;
+  return api('GET', svcUrl('logs/info?days=' + days)).then(function (i) {
+    if (days === svc.days) { svc.info = i; svcShowInfo(); }
+    return i;
+  });
+}
+function wireService() {
+  var sel = $('svcDays'), btn = $('svcLogs');
+  if (!sel || !btn) return;
+  svcLoad();
+  if (svc.info) svcShowInfo(); else svcLoadInfo().catch(function () { });
+  sel.onchange = function () { svc.days = Number(sel.value); svc.info = null; svcShowInfo(); svcLoadInfo().catch(function () { }); };
+  btn.onclick = function () {
+    btn.disabled = true;
+    svcLoadInfo().then(function (i) {
+      if (!i.files) { toast('No log file in this period.', true); return; }
+      // a plain link: the browser streams the zip to disk, nothing is held in this page
+      var a = document.createElement('a');
+      a.href = svcUrl('logs?days=' + svc.days);
+      a.download = '';
+      document.body.appendChild(a); a.click(); a.remove();
+    }).catch(function (e) { toast(e.message, true); }).then(function () { btn.disabled = false; });
+  };
 }

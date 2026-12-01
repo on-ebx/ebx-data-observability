@@ -18,6 +18,7 @@ import { init as init_server } from './server.js';
 import { init as init_secrets } from './secrets.js';
 import { init as init_wizard } from './wizard.js';
 import { init as init_rawfile } from './rawfile.js';
+import { init as init_tips } from './tips.js';
 import './minicharts.js';
 import { renderDetail } from './detail.js';
 import './diagnostics.js';
@@ -32,6 +33,7 @@ if (embedded) {
 
 // the wiring of each area, once, in this order (the order of the screen areas)
 init_layout();
+init_tips();
 init_shell();
 init_fleet();
 init_charts();

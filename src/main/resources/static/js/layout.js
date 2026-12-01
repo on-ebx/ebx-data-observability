@@ -158,6 +158,52 @@ export function patch(c, html, wire) {
   return changed;
 }
 export function moving() { return !!drag || !!rsz; }
+
+// ------------------------------------------------------------------ masonry: tiles of a grid packed without gaps
+// Each tile spans as many thin grid rows as its height needs (plus the gap), so a short tile no longer leaves an empty
+// band under it when its row neighbour is tall. Heights are followed with a ResizeObserver: nothing is measured on
+// refresh, and a tile is touched only when its height changes. Order and drag and drop are unchanged.
+var MASONRY_ROW = 4;
+var masonryGrids = [];
+function masonryFit(el, height, gap) {
+  if (el.classList.contains('dragging')) return;
+  var span = 'span ' + Math.max(1, Math.ceil((height + gap) / MASONRY_ROW));
+  if (el.style.gridRowEnd !== span) el.style.gridRowEnd = span;
+}
+/** Packs the tiles of a grid (the environment details); safe to call again on the same grid. */
+export function masonry(grid) {
+  if (!grid || grid._masonry || !window.ResizeObserver || !window.MutationObserver) return;
+  // grids that left the page (another environment opened): stop following their tiles
+  masonryGrids = masonryGrids.filter(function (g) {
+    if (g.isConnected) return true;
+    g._masonry.ro.disconnect(); g._masonry.mo.disconnect(); g._masonry = null;
+    return false;
+  });
+  var gap = parseFloat(getComputedStyle(grid).columnGap) || 14;
+  var ro = new ResizeObserver(function (entries) {
+    entries.forEach(function (e) {
+      var box = e.borderBoxSize && e.borderBoxSize[0];
+      masonryFit(e.target, box ? box.blockSize : e.target.offsetHeight, gap);
+    });
+  });
+  var watch = function (el) { if (el.nodeType === 1) ro.observe(el); };
+  var mo = new MutationObserver(function (list) {
+    list.forEach(function (m) {
+      m.addedNodes.forEach(watch);
+      m.removedNodes.forEach(function (el) { if (el.nodeType === 1) ro.unobserve(el); });
+    });
+  });
+  Array.prototype.forEach.call(grid.children, watch);
+  mo.observe(grid, { childList: true });
+  grid._masonry = { ro: ro, mo: mo, gap: gap };
+  grid.classList.add('masonry');
+  masonryGrids.push(grid);
+}
+/** Spans set again from the tiles' heights (after a drag, whose end clears a tile's inline style). */
+function masonryRefit(grid) {
+  if (!grid || !grid._masonry) return;
+  Array.prototype.forEach.call(grid.children, function (el) { masonryFit(el, el.offsetHeight, grid._masonry.gap); });
+}
 // card sizes: width in grid columns (1-3, never more than the row has), height in px (empty = natural)
 function sizeKey(c, el) { return c.dataset.sort + ':' + el.dataset.key; }
 function columns(c) {
@@ -212,6 +258,7 @@ function endDrag(cancel) {
   d.el.removeAttribute('style');
   document.body.classList.remove('is-dragging');
   if (!cancel) { saveOrder(d.c); d.el.classList.add('dropped'); setTimeout(function () { d.el.classList.remove('dropped'); }, 400); }
+  masonryRefit(d.c);
   if (d.c.dataset.sort === 'charts' || d.c.dataset.sort.indexOf('detail') === 0) redrawCharts();
 }
 export function resetLayout() {

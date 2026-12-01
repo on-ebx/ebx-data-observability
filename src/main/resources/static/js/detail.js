@@ -1,19 +1,20 @@
 /* Drill-down for one environment. */
 import { $, RANGES, ago, api, chip, dur, envOpt, esc, gb, grip, ic, level, nm, num, pct, safeUrl, state, time } from './core.js';
-import { applyOrder, patch, swap } from './layout.js';
+import { applyOrder, masonry, patch, swap } from './layout.js';
 import { loadFleet, statusChip } from './fleet.js';
 import { alertingButton, alertsOffText, wireAlerting, wouldRaiseText } from './alerting.js';
 import { COL, changeBar, donut, hbars, stackbar } from './minicharts.js';
 import { renderEnvs } from './glance.js';
 import { diagBody, wireDiag } from './diagnostics.js';
 import { loadCharts, openModal } from './charts.js';
+import { gcTip, tipAttr, tipFor, tipText } from './tips.js';
 
 // ------------------------------------------------------------------ drill-down for one environment
-export function fact(icon, k, v) { return '<span class="ic">' + ic(icon, 'sm') + '</span><span class="k">' + esc(k) + '</span><span class="v">' + (v === null || v === undefined || v === '' ? '<span class="muted">-</span>' : esc(v)) + '</span>'; }
-function ring(p, label, sub) {
+export function fact(icon, k, v) { return '<span class="ic">' + ic(icon, 'sm') + '</span><span class="k"' + tipAttr(k) + '>' + esc(k) + '</span><span class="v">' + (v === null || v === undefined || v === '' ? '<span class="muted">-</span>' : esc(v)) + '</span>'; }
+function ring(p, label, sub, tip) {
   var r = 32, c = 2 * Math.PI * r, v = Math.min(100, Math.max(0, p || 0));
   var col = level(p) === 'crit' ? 'var(--crit)' : level(p) === 'warn' ? '#E3A008' : 'var(--main)';
-  return '<div class="gauge"><svg viewBox="0 0 84 84"><circle cx="42" cy="42" r="' + r + '" fill="none" stroke="#EEEEF2" stroke-width="10"/>' +
+  return '<div class="gauge"' + tipAttr(tip) + '><svg viewBox="0 0 84 84"><circle cx="42" cy="42" r="' + r + '" fill="none" stroke="#EEEEF2" stroke-width="10"/>' +
     '<circle cx="42" cy="42" r="' + r + '" fill="none" stroke="' + col + '" stroke-width="10" stroke-linecap="round" stroke-dasharray="' + (c * v / 100).toFixed(1) + ' ' + c.toFixed(1) + '" transform="rotate(-90 42 42)"/>' +
     '<text x="42" y="47" text-anchor="middle" font-size="15" font-weight="700" fill="var(--text)">' + (p === null || p === undefined ? '-' : Math.round(p) + '%') + '</text></svg>' +
     '<div><div class="gv">' + esc(label) + '</div><div class="gl">' + sub + '</div></div></div>';
@@ -43,16 +44,16 @@ export function renderDetail(id, scroll) {
 
   var secs = [];
   function sec(key, span, icon, title, body, extra) {
-    secs.push('<section class="panel tile span-' + span + '" data-key="' + key + '"><div class="th"><h3>' + ic(icon, 'sm') + esc(title) + '</h3>' + (extra || '') + grip() + '</div>' + body + '</section>');
+    secs.push('<section class="panel tile span-' + span + '" data-key="' + key + '"><div class="th"><h3' + tipAttr(title) + '>' + ic(icon, 'sm') + esc(title) + '</h3>' + (extra || '') + grip() + '</div>' + body + '</section>');
   }
   sec('platform', 4, 'box', 'Platform', '<div class="facts">' +
     fact('layers', 'EBX version', p.ebxVersion) + fact('globe', 'Application server', p.tomcatVersion) + fact('coffee', 'Java', p.javaVersion ? p.javaVersion + (p.javaVendor ? ' (' + p.javaVendor + ')' : '') : null) +
     fact('monitor', 'Operating system', p.os) + fact('cpu', 'Processors', p.cpus) + fact('clock', 'Running since', p.startTime ? time(p.startTime) : null) +
     fact('timer', 'Uptime', p.uptimeSeconds ? dur(p.uptimeSeconds) : null) + fact('hash', 'Process id', p.pid) + '</div>');
   sec('memory', 4, 'mem', 'Memory',
-    ring(heapMax ? 100 * heapUsed / heapMax : null, 'Heap ' + gb(heapUsed) + ' of ' + gb(heapMax), 'Allocated max heap (-Xmx) ' + gb(heapMax) + (p.committedHeapMb ? ' · committed ' + gb(p.committedHeapMb) : '')) +
-    ring(j.oldGenAfterGcPercent, 'After garbage collection', 'Old generation still in use after the last GC: the real memory pressure') +
-    ring(ramUsedPct, 'Machine RAM ' + gb(p.machineRamMb), p.machineFreeRamMb ? gb(p.machineFreeRamMb) + ' free' + (p.systemLoad ? ' · load ' + p.systemLoad.toFixed(2) : '') : 'not available'));
+    ring(heapMax ? 100 * heapUsed / heapMax : null, 'Heap ' + gb(heapUsed) + ' of ' + gb(heapMax), 'Allocated max heap (-Xmx) ' + gb(heapMax) + (p.committedHeapMb ? ' · committed ' + gb(p.committedHeapMb) : ''), 'Heap') +
+    ring(j.oldGenAfterGcPercent, 'After garbage collection', 'Old generation still in use after the last GC: the real memory pressure', 'After garbage collection') +
+    ring(ramUsedPct, 'Machine RAM ' + gb(p.machineRamMb), p.machineFreeRamMb ? gb(p.machineFreeRamMb) + ' free' + (p.systemLoad ? ' · load ' + p.systemLoad.toFixed(2) : '') : 'not available', 'Machine RAM'));
   sec('activity', 4, 'pulse', 'Activity', '<div class="facts">' +
     fact('cpu', 'JVM CPU', pct(j.cpuPercent)) + fact('refresh', 'GC time (last interval)', pct(j.gcTimePercent)) + fact('flow', 'Threads', j.threads) +
     fact('alert', 'Deadlocked threads', j.deadlocked) + fact('server', srvName(s) + ' threads busy', j.tomcatBusyThreads !== null && j.tomcatBusyThreads !== undefined ? j.tomcatBusyThreads + (j.tomcatMaxThreads ? ' of ' + j.tomcatMaxThreads : '') : null) +
@@ -62,7 +63,7 @@ export function renderDetail(id, scroll) {
     return '<div class="adv"><span class="ic ' + esc(a.level) + '">' + ic(a.level === 'INFO' ? 'info' : 'alert') + '</span><div><b>' + esc(a.reason) + '</b>' + (a.fix ? '<div class="fix">' + ic('check', 'sm') + ' ' + esc(a.fix) + '</div>' : '') + '</div></div>';
   }).join('') : '<div class="allgood">' + ic('check') + ' Nothing to fix. Everything on this environment looks as expected.</div>');
   sec('trends', 12, 'chart', 'Live trends', '<div class="hint" style="margin:-4px 0 10px">Moves with every check. Click a chart to enlarge it; drag its handle to reorder.</div><div class="charts" data-sort="charts">' +
-    CHARTS.map(function (c) { return '<div class="chart" data-key="' + c[1] + '" data-metric="' + c[1] + '" data-title="' + esc(c[0]) + '" data-unit="' + esc(c[2]) + '"><div class="t"><span>' + esc(c[0]) + '</span><span class="tv"><b id="v-' + c[1] + '">-</b>' + grip() + '</span></div><svg id="c-' + c[1] + '"></svg></div>'; }).join('') + '</div>',
+    CHARTS.map(function (c) { return '<div class="chart" data-key="' + c[1] + '" data-metric="' + c[1] + '" data-title="' + esc(c[0]) + '" data-unit="' + esc(c[2]) + '"><div class="t"><span' + tipAttr(c[0]) + '>' + esc(c[0]) + '</span><span class="tv"><b id="v-' + c[1] + '">-</b>' + grip() + '</span></div><svg id="c-' + c[1] + '"></svg></div>'; }).join('') + '</div>',
     '<div class="charttools" id="ranges">' + RANGES.map(function (r) { return '<button data-range="' + r[0] + '" class="' + (state.range === r[0] ? 'on' : '') + '">' + r[1] + '</button>'; }).join('') + '</div>');
 
   if (s.edition === 'full') {
@@ -77,8 +78,8 @@ export function renderDetail(id, scroll) {
     if (d) {
       sec('pools', 4, 'mem', 'Memory pools', memoryPools(d.pools || []));
       var gcs = d.collectors || [];
-      sec('gc', 4, 'refresh', 'Garbage collectors and classes', (gcs.length ? '<div class="mhead"><span>Time spent collecting</span></div>' + hbars(gcs.map(function (g) {
-        return { label: g.name.replace(/^G1 /, ''), value: g.timeMs || 0, color: 'var(--blue)', text: num(g.timeMs) + ' ms <span class="muted">· ' + num(g.count) + ' runs</span>' };
+      sec('gc', 4, 'refresh', 'Garbage collectors and classes', (gcs.length ? '<div class="mhead"><span' + tipAttr('Time spent collecting') + '>Time spent collecting</span></div>' + hbars(gcs.map(function (g) {
+        return { label: g.name.replace(/^G1 /, ''), value: g.timeMs || 0, color: 'var(--blue)', tip: gcTip(g.name), note: g.name, text: num(g.timeMs) + ' ms <span class="muted">· ' + num(g.count) + ' runs</span>' };
       })) : '') + '<div class="facts" style="margin-top:12px">' +
         fact('box', 'Classes loaded', num(d.classesLoaded)) + fact('flow', 'Peak / daemon threads', (d.peakThreads || '-') + ' / ' + (d.daemonThreads || '-')) +
         fact('file', 'Open files', d.openFiles !== null ? num(d.openFiles) + (d.maxFiles ? ' of ' + num(d.maxFiles) : '') : null) + fact('server', 'Active web sessions', d.activeSessions) + '</div>');
@@ -89,12 +90,12 @@ export function renderDetail(id, scroll) {
   var timings = s.timings || {};
   var slowMs = (state.fleet && state.fleet.slowCheckMs) || 10000;
   var maxMs = Math.max.apply(null, Object.keys(timings).map(function (k) { return timings[k]; }).concat([1]));
-  sec('timings', 6, 'timer', 'How long each check took', '<div class="timings">' + Object.keys(timings).map(function (k) {
+  sec('timings', 4, 'timer', 'How long each check took', '<div class="timings">' + Object.keys(timings).map(function (k) {
     var ms = timings[k], slow = ms > slowMs;
-    return '<span class="k">' + (slow ? ic('warn', 'sm') + ' ' : '') + esc(k) + '</span><span class="bar' + (slow ? ' slow' : '') + '"><i style="width:' + Math.max(2, 100 * ms / maxMs).toFixed(1) + '%"></i></span><span class="v' + (slow ? ' slow' : '') + '">' + (ms >= 1000 ? (ms / 1000).toFixed(1) + ' s' : ms + ' ms') + '</span>';
+    return '<span class="k"' + tipAttr(k) + '>' + (slow ? ic('warn', 'sm') + ' ' : '') + esc(k) + '</span><span class="bar' + (slow ? ' slow' : '') + '"><i style="width:' + Math.max(2, 100 * ms / maxMs).toFixed(1) + '%"></i></span><span class="v' + (slow ? ' slow' : '') + '">' + (ms >= 1000 ? (ms / 1000).toFixed(1) + ' s' : ms + ' ms') + '</span>';
   }).join('') + '</div><div class="hint" style="margin-top:8px">Every call has a time limit, so EBX is never kept busy. Anything slower than ' + Math.round(slowMs / 1000) + ' s raises a warning.</div>');
 
-  if (state.me.admin) sec('diag', 6, 'cpu', 'Diagnostics', diagBody(s));
+  if (state.me.admin) sec('diag', 12, 'cpu', 'Diagnostics', diagBody(s));
   if (s.logs && s.logs.lastError) sec('lasterror', 6, 'file', 'Last error in the EBX logs', '<div class="mono logline">' + esc(s.logs.lastError) + '</div>');
   // frame refresh: the panel is built once per environment; afterwards only the sections that changed are replaced,
   // and never one being worked in (a date being picked in Log files, a list open, text selected)
@@ -106,6 +107,7 @@ export function renderDetail(id, scroll) {
       '<div class="dgrid" data-sort="' + sort + '"></div>';
     box.dataset.id = s.id;
     grid = box.querySelector(':scope > .dgrid');
+    masonry(grid);
   }
   swap($('dHead'), head);
   patch(grid, secs.join(''), function (el) {
@@ -168,14 +170,15 @@ function memoryPools(pools) {
     var used = list.reduce(function (t, m) { return t + (m.usedMb || 0); }, 0);
     var PAL = ['var(--main)', 'var(--blue)', '#4DE1FF', '#E3A008', '#1F9D6B', '#D46C62', '#8A8A99'];
     var comp = list.map(function (m, i) { return [poolLabel(m.name), m.usedMb || 0, PAL[i % PAL.length]]; });
-    return '<div class="mgroup"><div class="mhead"><span>' + g[1] + '</span><b>' + gb(used) + ' used</b></div>' +
+    return '<div class="mgroup"><div class="mhead"><span' + tipAttr(g[1]) + '>' + g[1] + '</span><b>' + gb(used) + ' used</b></div>' +
       stackbar(comp, gb) + '<div class="legend mini">' + comp.map(function (x) { return '<span class="li"><i style="background:' + x[2] + '"></i><span>' + esc(x[0]) + '</span></span>'; }).join('') + '</div>' +
       list.map(function (m) {
         var bar = m.percent !== null && m.percent !== undefined
           ? '<span class="meter ' + level(m.percent) + '"><i style="width:' + Math.min(100, Math.max(1, m.percent)) + '%"></i></span>'
           : '<span class="nolimit">no limit</span>';
         var val = gb(m.usedMb) + (m.maxMb ? '<small>of ' + gb(m.maxMb) + '</small>' : '');
-        return '<div class="mrow" title="' + esc(m.name) + '"><span class="mname">' + esc(poolLabel(m.name)) + '</span>' + bar +
+        var label = poolLabel(m.name);
+        return '<div class="mrow"><span class="mname"' + tipAttr(label, label === m.name ? null : m.name) + '>' + esc(label) + '</span>' + bar +
           '<span class="mpct">' + (m.percent !== null && m.percent !== undefined ? pct(m.percent) : '') + '</span><span class="mval">' + val + '</span></div>';
       }).join('') + '</div>';
   }).join('');
@@ -202,18 +205,18 @@ function connectorLabel(name) {
 function tomcatPools(requests, pools) {
   var html = '';
   if (requests.length) {
-    html += '<div class="mhead"><span>Connectors</span></div>' + requests.map(function (r) {
+    html += '<div class="mhead"><span' + tipAttr('Connectors') + '>Connectors</span></div>' + requests.map(function (r) {
       var l = connectorLabel(r.connector), req = r.requestCount || 0, err = r.errorCount || 0, hasErr = r.errorCount !== null && r.errorCount !== undefined;
       var rate = req ? 100 * err / req : 0;
       var avg = req && r.processingTimeMs !== null && r.processingTimeMs !== undefined ? Math.round(r.processingTimeMs / req) : null;
       return '<div class="conn' + (req ? ' withd' : ' quiet') + '">' +
         (req && hasErr ? '<div class="cd">' + donut([['Answered', req - err, COL.OK], ['Errors', err, rate >= 10 ? COL.CRITICAL : COL.WARNING]], Math.round(100 - rate) + '%', 'answered', 64) + '</div>' : '') +
         '<div class="cname"><b>' + esc(l.title) + '</b><span class="hint">' + esc(l.sub) + '</span></div>' +
-        '<div class="cstats"><span><b>' + num(req) + '</b> requests</span>' +
-        (hasErr ? '<span class="' + (rate >= 10 ? 'tcrit' : rate >= 2 ? 'twarn' : '') + '" title="' + num(err) + ' responses with status 400 or above"><b>' + (req ? (rate < 10 ? rate.toFixed(1) : Math.round(rate)) : 0) + ' %</b> errors</span>' : '') +
-        (avg !== null ? '<span>avg <b>' + num(avg) + ' ms</b></span>' : '') +
-        (r.maxTimeMs !== null && r.maxTimeMs !== undefined ? '<span>max <b>' + num(r.maxTimeMs) + ' ms</b></span>' : '') + '</div>' +
-        (req && hasErr ? '<span class="meter ' + (rate >= 10 ? 'crit' : rate >= 2 ? 'warn' : '') + '" title="share of requests ending in an error"><i style="width:' + Math.min(100, Math.max(rate ? 1 : 0, rate)) + '%"></i></span>' : '') +
+        '<div class="cstats"><span' + tipAttr('Connector requests') + '><b>' + num(req) + '</b> requests</span>' +
+        (hasErr ? '<span class="' + (rate >= 10 ? 'tcrit' : rate >= 2 ? 'twarn' : '') + '"' + tipFor(tipText('Connector errors'), num(err) + ' / ' + num(req)) + '><b>' + (req ? (rate < 10 ? rate.toFixed(1) : Math.round(rate)) : 0) + ' %</b> errors</span>' : '') +
+        (avg !== null ? '<span' + tipAttr('Average time') + '>avg <b>' + num(avg) + ' ms</b></span>' : '') +
+        (r.maxTimeMs !== null && r.maxTimeMs !== undefined ? '<span' + tipAttr('Longest time') + '>max <b>' + num(r.maxTimeMs) + ' ms</b></span>' : '') + '</div>' +
+        (req && hasErr ? '<span class="meter ' + (rate >= 10 ? 'crit' : rate >= 2 ? 'warn' : '') + '"><i style="width:' + Math.min(100, Math.max(rate ? 1 : 0, rate)) + '%"></i></span>' : '') +
         '</div>';
     }).join('');
   }
@@ -228,13 +231,13 @@ function tomcatPools(requests, pools) {
   var list = Object.keys(byName).map(function (k) { return byName[k]; })
     .sort(function (a, b) { return ((b.active || 0) / (b.max || 1)) - ((a.active || 0) / (a.max || 1)) || a.name.localeCompare(b.name); });
   if (list.length) {
-    html += '<div class="mhead" style="margin-top:14px"><span>Connection pools</span><b>' + list.filter(function (p) { return p.active; }).length + ' of ' + list.length + ' in use</b></div>' +
+    html += '<div class="mhead" style="margin-top:14px"><span' + tipAttr('Connection pools') + '>Connection pools</span><b>' + list.filter(function (p) { return p.active; }).length + ' of ' + list.length + ' in use</b></div>' +
       list.map(function (p) {
         var use = p.max ? 100 * (p.active || 0) / p.max : null;
         var notes = [];
         if (p.idle !== null) notes.push(p.idle + ' idle');
         if (p.apps > 1) notes.push('used by ' + p.apps + ' apps');
-        return '<div class="mrow pool" title="' + esc(p.name) + '"><span class="mname">' + ic('db', 'sm') + '<span class="mtxt">' + esc(p.name.replace(/^jdbc\//, '')) +
+        return '<div class="mrow pool"><span class="mname"' + tipAttr('Connection pool', p.name) + '>' + ic('db', 'sm') + '<span class="mtxt">' + esc(p.name.replace(/^jdbc\//, '')) +
           (notes.length ? '<span class="hint">' + notes.map(function (x) { return '<span>' + x + '</span>'; }).join(' · ') + '</span>' : '') + '</span></span>' +
           (use !== null ? '<span class="meter ' + level(use, 80, 95) + '"><i style="width:' + Math.min(100, use ? Math.max(1, use) : 0) + '%"></i></span>' : '<span class="nolimit">no limit</span>') +
           '<span class="mval">' + (p.active || 0) + '<small>of ' + (p.max !== null ? num(p.max) : '-') + '</small></span></div>';

@@ -168,9 +168,10 @@ td input, td select { padding: 4px 6px; font-size: 13px; }
 .facts .ic { color: var(--main); display: grid; place-items: center; }
 .facts .k { color: var(--muted); }
 .facts .v { font-weight: 700; text-align: right; }
-.gauge { display: flex; gap: 14px; align-items: center; margin-bottom: 12px; }
-.gauge svg { width: 84px; height: 84px; flex: none; }
-.gauge .gv { font-size: 18px; font-weight: 700; }
+.gauge { display: flex; gap: 14px; align-items: center; margin-bottom: 8px; }
+.gauge:last-child { margin-bottom: 0; }
+.gauge svg { width: 68px; height: 68px; flex: none; }
+.gauge .gv { font-size: 16px; font-weight: 700; }
 .gauge .gl { color: var(--muted); font-size: 12px; }
 
 /* attention list */
@@ -267,6 +268,8 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select:
 /* drill-down grid: panels of 4, 6 or 12 columns */
 .dgrid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 14px; grid-auto-flow: row dense; align-items: start; }
 .dgrid > .tile { margin: 0; min-width: 0; }
+/* masonry (layout.js): thin rows, each tile spans what its height needs, so short tiles leave no empty band */
+.dgrid.masonry { grid-auto-rows: 4px; row-gap: 0; }
 .span-4 { grid-column: span 4; } .span-6 { grid-column: span 6; } .span-12 { grid-column: span 12; }
 .tile .th { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
 .tile .th h3 { margin: 0; flex: 1; }
@@ -363,8 +366,22 @@ a.btn.secondary-link { background: #fff; border-color: var(--input-border); colo
 .qhelp:hover, .qhelp:focus-visible { background: var(--main); border-color: var(--main); color: #fff; outline: none; }
 th .qhelp { margin-left: 4px; }
 .qtip { position: fixed; z-index: 200; max-width: 320px; background: #07073C; color: #fff; padding: 10px 12px; border-radius: 8px; font: 13px/1.45 var(--font);
-  text-transform: none; letter-spacing: 0; font-weight: 400; box-shadow: 0 10px 30px rgba(7,7,60,.25); pointer-events: none; }
+  text-transform: none; letter-spacing: 0; font-weight: 400; box-shadow: 0 10px 30px rgba(7,7,60,.25); padding-right: 34px; user-select: text; cursor: auto; }
+/* copy buttons in tips: the whole text (corner) and each example (next to it) */
+.qtip .tcopy { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; min-height: 0; padding: 0; margin: 0 0 0 4px; vertical-align: middle;
+  border: 1px solid rgba(255,255,255,.25); border-radius: 5px; background: transparent; color: #fff; opacity: .75; cursor: pointer; box-shadow: none; }
+.qtip .tcopy:hover, .qtip .tcopy:focus-visible { opacity: 1; background: rgba(255,255,255,.14); outline: none; }
+.qtip .tcopy.done { opacity: 1; background: var(--ok); border-color: var(--ok); }
+.qtip .tcopy.tall { position: absolute; top: 8px; right: 8px; margin: 0; }
 .qtip.hidden { display: none; }
+/* what a figure means (tips.js): a dotted underline on hover says there is more to read */
+[data-tip] { cursor: help; text-decoration-line: underline; text-decoration-style: dotted; text-decoration-color: transparent; text-underline-offset: 3px; transition: text-decoration-color .15s; }
+[data-tip]:hover { text-decoration-color: currentColor; }
+.gauge[data-tip], h3[data-tip] { text-decoration: none; }
+.htip { animation: htipIn .12s ease-out; }
+.htip .tnote { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,.18); font: 11px/1.35 Consolas, "Cascadia Mono", Menlo, monospace; opacity: .8; overflow-wrap: anywhere; }
+@keyframes htipIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .htip { animation: none; } }
 .qtip.wide { max-width: 460px; }
 .qtip .qline + .qline { margin-top: 3px; }
 .qtip code { font: 12px/1.4 Consolas, "Cascadia Mono", Menlo, monospace; background: rgba(255,255,255,.14); border-radius: 4px; padding: 0 4px; user-select: all; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -615,12 +632,18 @@ body.is-resizing, body.is-resizing * { cursor: nwse-resize !important; user-sele
 #view-overview .env .name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #view-overview .env .name svg { flex: none; }
 /* diagnostics on the EBX JVM (administrators) */
-.diag { display: flex; flex-direction: column; gap: 12px; }
 .diag .drow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .diag .drow > div { flex: 1 1 260px; min-width: 0; }
 .diag .drow button, .diag .dact button { width: auto; flex: 0 0 auto; }
 .diag .dact { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .diag .dact select { width: auto; padding: 4px 8px; }
+/* full width: the actions in two columns (one on narrow screens); messages, archives and notes across both */
+.diag { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); column-gap: 32px; row-gap: 12px; align-items: start; }
+.diag > .hint, .diag > .diagmsg, .diag > #lgJobs, .diag > .dsep { grid-column: 1 / -1; }
+.diag .dsep { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.diag .dsep::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.svcmem { margin-top: 8px; }
+.svcmem .svcfacts { margin-top: 6px; }
 .diag .diagrec { display: inline-flex; align-items: center; gap: 6px; color: var(--main); font-weight: 600; font-size: 13px; }
 .diag .diagmsg { font-size: 13px; }
 .btn.small { padding: 3px 9px; font-size: 12px; text-decoration: none; }

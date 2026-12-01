@@ -535,6 +535,8 @@ Other settings file: `set OBS_CONFIG=C:\path\my.properties` before starting. To 
 | `/actuator/prometheus` | open (set `obs.metrics.prometheus.public=false` to require admin) | Prometheus scrape; metrics start with `ebx_obs_` |
 | `/actuator/health` | open | Liveness of the module itself |
 | `/api/v1/admin/diagnostics/{id}/...` | admin | Thread dump, class histogram, garbage collection and flight recording of an environment's EBX JVM |
+| `/api/v1/admin/service/status` | admin | Memory of this service (Java heap, history database, other Java memory), threads and uptime |
+| `/api/v1/admin/service/logs?days=1` | admin | The service's own log files as a zip (`days` 1, 7, 30, or 0 for all); `/logs/info?days=` gives their count and size |
 | `/api/v1/admin/diagnostics/{id}/logs` | admin | Log zips: `POST ?from=&to=&logs=critical\|full` starts one, `GET` lists them, `GET /{job}/download` downloads, `DELETE /{job}` cancels or deletes |
 | `/api/v1/jmx/local` | admin | Java processes on this machine (EBX ones flagged), for local JMX |
 | `PUT /api/v1/config/edition` | admin | Switch between `lite` and `full` |
@@ -589,7 +591,7 @@ The MCP server offers these tools:
 
 It also offers one resource per environment and the prompt `daily-health-brief`.
 
-Each client has its own token (`obs.ai.mcp.tokens[n]`). Claude Desktop example, using the `mcp-remote` bridge:
+The MCP server is on by default (`obs.ai.mcp.enabled=true`; `false` turns it off). It answers only assistants with a token: each client has its own (`obs.ai.mcp.tokens[n]`), so nothing connects until one is added. Claude Desktop example, using the `mcp-remote` bridge:
 
 ```json
 {
@@ -659,6 +661,17 @@ It is built to stay light on any log size:
 - the download is served from the file, can be resumed (HTTP range requests), and is not cut by the 10-minute request timeout.
 
 Zips are written under `<obs.home>/tmp/log-archives`. Requests, downloads and deletions are recorded in **Events**.
+
+### This service (memory and logs)
+
+At the bottom of **Diagnostics**, **EBX Observability (this service)** is about the monitoring service itself, not EBX:
+
+- **Memory**: the Java heap of the service against its maximum (`-Xmx`, `java-options=` in `start-options.properties`), the history database (DuckDB, kept outside the Java heap) against `obs.store.memory-limit`, and the rest of Java's memory. Read at most every 10 seconds, whatever the number of open pages.
+- **Service logs**: the files of `obs.home/logs` changed in the last 24 hours, 7 days, 30 days or all of them, as one zip streamed to the browser (nothing is copied on the server). The count and size show before downloading, and each download is recorded in **Events**.
+
+### What each figure means
+
+Hover (or tap) a label in the environment details, the environment cards or the check timings to see what it means, in English, French or Spanish. A dotted underline shows which labels have an explanation. The details panels are packed without empty bands; drag a panel's handle to reorder them.
 
 ## Known issues (ignore rules)
 

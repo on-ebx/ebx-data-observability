@@ -125,4 +125,11 @@ class ConfigValidatorTest {
         assertThat(has(ws, ConfigValidator.Level.ERROR, "obs.instances[0].standby.url")).isTrue();
         assertThat(has(ws, ConfigValidator.Level.ERROR, "obs.instances[0].standby.activation-key")).isTrue();
     }
+    @Test
+    void mcpIsOnByDefaultAndQuietWithoutTokens() throws Exception {
+        List<ConfigValidator.Warning> ws = validate(BASE);
+        assertThat(has(ws, ConfigValidator.Level.INFO, "obs.ai.mcp.tokens")).isTrue();
+        assertThat(has(ws, ConfigValidator.Level.WARNING, "obs.ai.mcp.tokens")).isFalse();
+        assertThat(new ObsConfig().getAi().getMcp().isEnabled()).isTrue();
+    }
 }

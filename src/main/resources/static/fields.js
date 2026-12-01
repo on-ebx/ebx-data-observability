@@ -214,20 +214,69 @@
   }
   function helpKey(key) { return 'help.' + String(key).replace(':', '.'); }
 
+  // ------------------------------------------------------------- copy to the clipboard
+  /**
+   * Copies text; resolves true when it worked. The Clipboard API needs HTTPS or localhost: on plain HTTP elsewhere a
+   * hidden text area is copied the older way instead.
+   */
+  function copyText(text) {
+    var s = String(text === null || text === undefined ? '' : text);
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(s).then(function () { return true; }, function () { return legacyCopy(s); });
+    }
+    return Promise.resolve(legacyCopy(s));
+  }
+  function legacyCopy(s) {
+    var ta = document.createElement('textarea');
+    ta.value = s; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0'; ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    ta.remove();
+    return ok;
+  }
+  var COPY_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>';
+  /** A small copy button for tips: copies what text() returns and says Copied for a moment. */
+  function copyButton(text, cls) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'tcopy' + (cls ? ' ' + cls : ''); b.innerHTML = COPY_ICON;
+    var label = t('ui.copy') || 'Copy';
+    b.title = label; b.setAttribute('aria-label', label);
+    b.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      copyText(text()).then(function (ok) {
+        var done = ok ? (t('ui.copied') || 'Copied') : (t('ui.select_the_text_and_copy_it') || 'Select the text and copy it');
+        b.classList.toggle('done', ok); b.title = done; b.setAttribute('aria-label', done);
+        setTimeout(function () { b.classList.remove('done'); b.title = label; b.setAttribute('aria-label', label); }, 1500);
+      });
+    });
+    return b;
+  }
+
   // ------------------------------------------------------------- tooltip
-  var tip, owner;
+  // It stays open while the mouse is on the ? or on the tip itself (so its text can be selected and copied), and when
+  // the ? was clicked until a click elsewhere or Escape.
+  var tip, owner, pinned = false, hideTimer = 0;
+  var HIDE_DELAY = 250;
   function ensureTip() {
     if (tip) return tip;
     tip = document.createElement('div');
     tip.className = 'qtip hidden'; tip.id = 'qtip'; tip.setAttribute('role', 'tooltip');
+    tip.addEventListener('mouseenter', function () { clearTimeout(hideTimer); });
+    tip.addEventListener('mouseleave', function () { if (!pinned) laterHide(); });
     document.body.appendChild(tip);
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') hide(); });
-    document.addEventListener('click', function (e) { if (owner && !e.target.closest('.qhelp')) hide(); });
-    window.addEventListener('scroll', hide, true);
+    document.addEventListener('click', function (e) { if (owner && !e.target.closest('.qhelp') && !e.target.closest('#qtip')) hide(); });
+    window.addEventListener('scroll', function (e) { if (!tip.contains(e.target)) hide(); }, true);
     return tip;
   }
+  function laterHide() { clearTimeout(hideTimer); hideTimer = setTimeout(hide, HIDE_DELAY); }
   function show(btn) {
     var tt = ensureTip();
+    clearTimeout(hideTimer);
+    if (owner !== btn) pinned = false;
     owner = btn;
     var text = t(btn.dataset.helpKey) || '';
     render(tt, text);
@@ -244,22 +293,34 @@
     if (top < 8) top = r.bottom + 10;
     tt.style.left = left + 'px'; tt.style.top = top + 'px';
   }
-  /** Help text as text nodes: a new line per \n, and `...` shown as code (for patterns to copy). Never parsed as HTML. */
+  /**
+   * Help text as text nodes: a new line per \n, and `...` shown as code (a pattern to copy, with its own copy button).
+   * A copy button in the corner copies the whole help. Never parsed as HTML.
+   */
   function render(el, text) {
     el.textContent = '';
+    var plain = String(text).replace(/`/g, '');
+    el.appendChild(copyButton(function () { return plain; }, 'tall'));
     String(text).split('\n').forEach(function (line, i) {
       var row = document.createElement('div');
       row.className = 'qline';
       String(line).split('`').forEach(function (part, j) {
         if (!part) return;
-        if (j % 2) { var c = document.createElement('code'); c.textContent = part; row.appendChild(c); }
-        else row.appendChild(document.createTextNode(part));
+        if (j % 2) {
+          var c = document.createElement('code'); c.textContent = part; row.appendChild(c);
+          row.appendChild(copyButton(function () { return part; }));
+        } else row.appendChild(document.createTextNode(part));
       });
       if (!row.childNodes.length) row.innerHTML = '&nbsp;';
       el.appendChild(row);
     });
   }
-  function hide() { if (tip) tip.classList.add('hidden'); if (owner) owner.removeAttribute('aria-describedby'); owner = null; }
+  function hide() {
+    clearTimeout(hideTimer);
+    if (tip) tip.classList.add('hidden');
+    if (owner) owner.removeAttribute('aria-describedby');
+    owner = null; pinned = false;
+  }
 
   function helpButton(key, name) {
     var b = document.createElement('button');
@@ -267,10 +328,16 @@
     b.dataset.helpKey = key; b.dataset.helpName = name || '';
     b.setAttribute('aria-label', t('help.button', name || '') || 'Help');
     b.addEventListener('mouseenter', function () { show(b); });
-    b.addEventListener('mouseleave', function () { if (document.activeElement !== b) hide(); });
+    // a short delay, so the mouse can move onto the tip to select or copy its text
+    b.addEventListener('mouseleave', function () { if (!pinned && document.activeElement !== b) laterHide(); });
     b.addEventListener('focus', function () { show(b); });
-    b.addEventListener('blur', hide);
-    b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); if (owner === b && !tip.classList.contains('hidden')) hide(); else show(b); });
+    b.addEventListener('blur', function (e) { if (!pinned && !(e.relatedTarget && tip && tip.contains(e.relatedTarget))) laterHide(); });
+    // a click keeps it open (pinned) until a click elsewhere or Escape; a second click closes it
+    b.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      if (owner === b && pinned && !tip.classList.contains('hidden')) { hide(); return; }
+      show(b); pinned = true;
+    });
     return b;
   }
 
@@ -463,6 +530,7 @@
 
   window.OBSF = {
     enhance: enhance, toSelect: toSelect, patch: patch, envSelect: envSelect, t: t, tr: translateText, setLanguage: setLanguage,
+    copy: copyText, copyButton: copyButton,
     language: function () { return lang; }, languages: LANGUAGES.slice(), choices: CHOICES,
     ready: function () { return loaded; }
   };

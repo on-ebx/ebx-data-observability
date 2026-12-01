@@ -1,5 +1,6 @@
 /* Small inline SVG charts (donut, bars, legend), no library. */
 import { esc, num } from './core.js';
+import { tipFor } from './tips.js';
 
 // ------------------------------------------------------------------ small charts (inline SVG, no library)
 export var COL = { OK: 'var(--ok)', WARNING: '#E3A008', CRITICAL: 'var(--crit)', UNKNOWN: 'var(--off)', DOWN: 'var(--crit)' };
@@ -26,7 +27,7 @@ export function hbars(rows, max, marks) {
   max = max || Math.max.apply(null, rows.map(function (r) { return r.value || 0; }).concat([1]));
   return '<div class="hbars">' + rows.map(function (r) {
     var w = r.value === null || r.value === undefined ? 0 : Math.min(100, 100 * r.value / max);
-    return '<div class="hb"><span class="hl" title="' + esc(r.label) + '">' + esc(r.label) + '</span><span class="ht">' +
+    return '<div class="hb"><span class="hl"' + (r.tip || r.note ? tipFor(r.tip, r.note) : ' title="' + esc(r.label) + '"') + '>' + esc(r.label) + '</span><span class="ht">' +
       '<i style="width:' + (r.value ? Math.max(1.5, w) : 0) + '%;background:' + (r.color || 'var(--main)') + '"></i>' +
       (r.sub !== undefined && r.sub !== null ? '<em style="width:' + Math.min(100, Math.max(r.sub ? 1.5 : 0, 100 * r.sub / max)) + '%"></em>' : '') +
       (marks || []).map(function (m) { return '<u style="left:' + Math.min(100, 100 * m[0] / max) + '%" title="' + esc(m[1]) + '"></u>'; }).join('') +

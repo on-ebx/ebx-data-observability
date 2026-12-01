@@ -5,6 +5,7 @@ import { patch } from './layout.js';
 import { statusChip, why } from './fleet.js';
 import { COL, donut, hbars, legend, stackbar } from './minicharts.js';
 import { busyThreads, renderDetail, srvVersion } from './detail.js';
+import { tipAttr } from './tips.js';
 
 // ------------------------------------------------------------------ at a glance (overview charts)
 export function renderGlance(f) {
@@ -94,7 +95,7 @@ export function renderEnvs(list) {
       (s.stuck ? '<div class="stuck">' + ic('warn', 'sm') + '<span>' + esc(s.stuck) + '</span></div>' : '') +
       // alerts switched off by an administrator: still checked, nothing raised or sent
       (off ? '<div class="offnote">' + ic('mute', 'sm') + '<span>' + esc(alertsOffText(off)) + '</span></div>' : '') +
-      '<div class="lines">' + rows.map(function (r) { return '<span class="ic">' + ic(r[0], 'sm') + '</span><span class="k">' + r[1] + '</span><span>' + r[2] + '</span>'; }).join('') + '</div>' +
+      '<div class="lines">' + rows.map(function (r) { return '<span class="ic">' + ic(r[0], 'sm') + '</span><span class="k"' + tipAttr(r[1]) + '>' + r[1] + '</span><span>' + r[2] + '</span>'; }).join('') + '</div>' +
       '<div class="hint" style="margin-top:8px">' + (off ? 'No alerts: ' + esc(wouldRaiseText(off)) : esc(s.openCritical || 0) + ' critical · ' + esc(s.openWarning || 0) + ' warning') + ' · checked ' + ago(s.collectedAt) + '</div></div>';
   }).join(''), function (el) {
     el.addEventListener('click', function (e) {

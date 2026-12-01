@@ -269,7 +269,9 @@ public class ConfigValidator {
         ObsConfig.Mcp mcp = c.getAi().getMcp();
         if (mcp.isEnabled()) {
             if (mcp.getTokens().isEmpty()) {
-                w.add(new Warning(Level.WARNING, "obs.ai.mcp.tokens", "MCP is on but no client token is configured; assistants cannot connect."));
+                // on by default: without a token it answers no one, which is not a problem to report loudly
+                w.add(new Warning(Level.INFO, "obs.ai.mcp.tokens", "The MCP server is on, but no assistant has a token yet: add obs.ai.mcp.tokens[0].client and"
+                        + " .token to let one connect (see AI assistants in the README)."));
             }
             for (int i = 0; i < mcp.getTokens().size(); i++) {
                 String t = mcp.getTokens().get(i).getToken();

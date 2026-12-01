@@ -11,9 +11,10 @@ The report and configuration screens are written as native ES modules, one file 
 | `fleet.js` | Fleet polling, advice, warnings, KPI tiles |
 | `glance.js` | Overview "at a glance" charts and environment cards |
 | `minicharts.js` | Small inline SVG charts (donut, bars, legend) |
+| `tips.js` | What each figure means: the hover, focus and tap explanations (`data-tip`), translated when shown |
 | `charts.js` | History charts: lazy loading, time axis, batched painting, chart modal |
 | `detail.js` | Drill-down for one environment (memory pools, application server) |
-| `diagnostics.js` | Thread dump, flight recording, histogram, GC, log zip |
+| `diagnostics.js` | Thread dump, flight recording, histogram, GC, log zip; this service's memory and logs |
 | `alerts.js` · `events.js` · `known.js` | The Alerts, Events and Known issues views |
 | `config.js` | Configuration panes, `saveValues`, `loadConfig` |
 | `datahealth.js` · `settings.js` · `failover.js` · `sso.js` · `server.js` · `secrets.js` · `rawfile.js` | One Configuration tab each |

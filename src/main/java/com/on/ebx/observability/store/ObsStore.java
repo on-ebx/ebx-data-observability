@@ -297,6 +297,55 @@ public class ObsStore {
         return n;
     }
 
+    /** Memory DuckDB holds outside the Java heap, and its limit (obs.store.memory-limit), in bytes; -1 when unknown. */
+    public record Memory(long usedBytes, long limitBytes) { }
+
+    /** DuckDB's own memory, for the Diagnostics panel. Cheap: two in-memory catalog queries. */
+    public synchronized Memory memory() {
+        long used = -1, limit = -1;
+        try (Statement s = conn.createStatement()) {
+            try (ResultSet rs = s.executeQuery("SELECT COALESCE(SUM(memory_usage_bytes), 0) FROM duckdb_memory()")) {
+                if (rs.next()) {
+                    used = rs.getLong(1);
+                }
+            }
+            try (ResultSet rs = s.executeQuery("SELECT current_setting('memory_limit')")) {
+                if (rs.next()) {
+                    limit = parseSize(rs.getString(1));
+                }
+            }
+        } catch (SQLException e) {
+            LOG.debug("DuckDB memory not readable: {}", e.toString());
+        }
+        return new Memory(used, limit);
+    }
+
+    /** "488.2 MiB", "2.0 GiB", "512 KB" or "1024 bytes" as bytes; -1 when not a size. */
+    static long parseSize(String text) {
+        java.util.regex.Matcher m = text == null ? null
+                : java.util.regex.Pattern.compile("(?i)\\s*([\\d.]+)\\s*(bytes?|b|kib|kb|mib|mb|gib|gb|tib|tb)?\\s*").matcher(text);
+        if (m == null || !m.matches()) {
+            return -1;
+        }
+        String unit = m.group(2) == null ? "b" : m.group(2).toLowerCase(java.util.Locale.ROOT);
+        long factor = switch (unit) {
+            case "kib" -> 1L << 10;
+            case "kb" -> 1_000L;
+            case "mib" -> 1L << 20;
+            case "mb" -> 1_000_000L;
+            case "gib" -> 1L << 30;
+            case "gb" -> 1_000_000_000L;
+            case "tib" -> 1L << 40;
+            case "tb" -> 1_000_000_000_000L;
+            default -> 1L;
+        };
+        try {
+            return Math.round(Double.parseDouble(m.group(1)) * factor);
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
     /** Row counts per table, for the Storage screen. */
     public synchronized Map<String, Long> counts() {
         flush();

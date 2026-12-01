@@ -7,13 +7,13 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.5.7</version>
+        <version>4.2.0</version>
         <relativePath/>
     </parent>
 
     <groupId>com.on.ebx.observability</groupId>
     <artifactId>ebx-data-observability</artifactId>
-    <version>1.0.0</version>
+    <version>1.1.0</version>
     <name>ebx-data-observability</name>
     <description>Health, data, database, JVM and Tomcat observability for one or many EBX environments; one code base with a Lite and a Full edition selected by obs.edition.</description>
 
@@ -21,9 +21,9 @@
         <java.version>21</java.version>
         <!-- Matches the H2 server shipped with EBX 6.3 so the TCP client can talk to it -->
         <h2.version>2.1.212</h2.version>
-        <duckdb.version>1.5.6.0</duckdb.version>
+        <duckdb.version>2.0.1.0</duckdb.version>
         <!-- Byte Buddy Agent (version managed by Spring Boot) needs JNA to attach without a JDK -->
-        <jna.version>5.17.0</jna.version>
+        <jna.version>5.19.1</jna.version>
         <!-- Timing tests (@Tag("performance")) depend on the machine, so a normal build never runs them.
              Run them on purpose with: mvn verify -Pperformance -->
         <it.excludedGroups>performance</it.excludedGroups>
@@ -33,7 +33,7 @@
     <dependencies>
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-web</artifactId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -46,7 +46,7 @@
         <!-- single sign-on with OpenID Connect (obs.security.sso.type=oidc); SAML 2.0 is in the "saml" profile below -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-oauth2-client</artifactId>
+            <artifactId>spring-boot-starter-security-oauth2-client</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -109,9 +109,15 @@
             <scope>runtime</scope>
         </dependency>
 
+        <!-- tests: Spring Boot 4 has one test starter per technology (each brings spring-boot-starter-test) -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-test</artifactId>
+            <artifactId>spring-boot-starter-webmvc-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security-test</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>
@@ -254,7 +260,7 @@
             <plugin>
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
-                <version>0.8.12</version>
+                <version>0.8.15</version>
                 <executions>
                     <execution>
                         <id>prepare-unit</id>
@@ -313,8 +319,8 @@
             </activation>
             <dependencies>
                 <dependency>
-                    <groupId>org.springframework.security</groupId>
-                    <artifactId>spring-security-saml2-service-provider</artifactId>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-starter-security-saml2</artifactId>
                 </dependency>
             </dependencies>
             <repositories>

@@ -383,7 +383,6 @@
             <button class="secondary small" type="button" id="foCollapse">Collapse all</button>
           </div>
           <p class="hint" style="margin-top:-4px">Optional. <b>Remote activation</b> wakes a hot standby that already runs with <code>ebx.repository.ownership.mode=failoverstandby</code>, using the main EBX's activation key. Nothing is started or stopped by this service.</p>
-          <div id="foLegacy" class="hint pathbad hidden">Older failover settings (obs.failover.instance) are shown on their environment; Save moves them there.</div>
           <div class="sblist" id="foCards"></div>
           <div class="row" style="align-items:center"><div class="hint" id="foState"></div><div class="auto admin-only"><button id="saveFailover"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
         </div>
@@ -435,6 +434,24 @@
   -keystore C:/on/ebx/observability/secrets/obs-https.p12 -dname "CN=localhost" -ext san=dns:localhost,ip:127.0.0.1</pre>
             Browsers warn about a self-signed certificate; for real use, ask your PKI team for a certificate in PKCS12 format.</details>
           <div class="row"><div></div><div class="auto"><button id="srvSave"><svg class="i sm"><use href="#i-check"/></svg>Save (applies after restart)</button></div></div>
+        </div>
+        <div class="panel">
+          <h2><svg class="i"><use href="#i-monitor"/></svg>Show the report inside EBX</h2>
+          <p class="hint" style="margin-top:-8px">Other web applications, such as EBX, may show these screens in a frame (iframe) only when listed here. By default no other site may.</p>
+          <div class="grid3">
+            <div class="field" style="grid-column:span 2"><label for="embSites">Sites allowed to show the report in a frame</label><input id="embSites" placeholder="https://ebx.mycompany.com:8443, https://*.mycompany.com">
+              <div class="hint">Comma separated: the address of the EBX page that holds the frame, up to the port. Applies at once.</div></div>
+            <div class="field"><label class="plain"><input type="checkbox" id="embCross"> On another domain</label>
+              <div class="hint">EBX on another domain than this report, not just another port or sub-domain. Needs HTTPS; applies after restart.</div></div>
+          </div>
+          <details class="hint" style="margin:8px 0 12px"><summary>Frame addresses</summary>
+            <div class="facts" style="grid-template-columns:auto 1fr;margin-top:8px">
+              <span class="k"><code>/?embed=1</code></span><span class="v">The screens without the top bar</span>
+              <span class="k"><code>/?embed=1&amp;tabs=0#alerts</code></span><span class="v">One view only: overview, alerts, events, known or config</span>
+              <span class="k"><code>/?embed=1&amp;env=ID</code></span><span class="v">The overview with one environment open</span>
+            </div>
+            <p>With single sign-on, people sign in once in a new window, then reload the frame.</p></details>
+          <div class="row"><div></div><div class="auto"><button id="embSave"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
         </div>
         <div class="panel">
           <h2><svg class="i"><use href="#i-db"/></svg>Where the data is kept</h2>

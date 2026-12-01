@@ -13,7 +13,7 @@ monitoring server. Nothing is installed inside EBX.
 | `restart.bat` / `restart.sh` | Stop, then start |
 | `status.bat` / `status.sh` | Running or not, and whether the report answers (exit code 0 when healthy) |
 | `encrypt.bat` / `encrypt.sh` | Password tools: `encrypt`, `genkey <file>`, `verify` |
-| `start-options.properties` | Port and data folder used by the scripts (`port=`, `home=`), over the settings file |
+| `start-options.properties` | Port, data folder and Java options used by the scripts (`port=`, `home=`, `java-options=`), over the settings file |
 | `bin/` | Shared script code (not run directly) |
 | `service/` | Run as a service: Windows (WinSW), Linux (systemd), macOS (launchd) |
 | `ebx-data-observability.properties.example` | In the release zip: every setting, documented, for servers set up by editing a file |
@@ -85,7 +85,7 @@ Optional environment variables, read by every script:
 | Variable | Default | Purpose |
 |---|---|---|
 | `OBS_CONFIG` | `./ebx-data-observability.properties` | Use a settings file elsewhere |
-| `OBS_JAVA_OPTS` | `-Xms256m -Xmx1g` | JVM options (raise `-Xmx` for many environments) |
+| `OBS_JAVA_OPTS` | `java-options=` of `start-options.properties` (`-Xms256m -Xmx2g`) | Java options, for one run or a service |
 | `OBS_MASTER_KEY` | | Master key for `ENC(...)` passwords, when passwords are encrypted |
 | `OBS_PORT` | `port=` of `start-options.properties` | Same as `--port` |
 | `OBS_HOME` | `home=` of `start-options.properties` | Same as `--home`: the folder for data and logs |
@@ -93,7 +93,7 @@ Optional environment variables, read by every script:
 
 Logs: `observability-data/logs/` (`ebx-data-observability.log`, and `console.log` for start-up messages), or `logs` in the folder given with `--home`.
 
-**Port and data folder:** `start-options.properties` next to the scripts holds them (`port=48090`, `home=observability-data`) and every script reads it; its values win over `obs.server.port` and `obs.home` of the settings file. Change a value and restart; empty a value (`port=`) to use the settings file instead. A relative `home` is inside this folder.
+**Port, data folder and memory:** `start-options.properties` next to the scripts holds them (`port=48090`, `home=observability-data`, `java-options=-Xms256m -Xmx2g`) and every script reads it; its values win over `obs.server.port` and `obs.home` of the settings file. Change a value and restart; empty a value (`port=`) to use the settings file instead. A relative `home` is inside this folder.
 
 For one run, `start` notes a `--port` / `--home` it was given in `ebx-data-observability.run.cmd` (`.run` on macOS and Linux) next to the scripts: `stop`, `status` and a plain `restart` then find the service by themselves, and `restart` starts it again with the same port and folder. `restart --port …` or `--home …` changes them; a plain `start` uses the settings file again.
 

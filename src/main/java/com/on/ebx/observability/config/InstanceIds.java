@@ -7,8 +7,8 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Environment names. People type a free label ("FT Phil", "Prod EU 6.3"); the service keeps a short id
- * made from it ("ft-phil", "prod-eu-6-3") as the key for history, alerts and addresses. The id is made once,
+ * Environment names. People type a free label ("Sales EU", "Prod EU 6.3"); the service keeps a short id
+ * made from it ("sales-eu", "prod-eu-6-3") as the key for history, alerts and addresses. The id is made once,
  * when the environment is added, and never changes, so renaming the label keeps all history.
  */
 public final class InstanceIds {
@@ -37,7 +37,7 @@ public final class InstanceIds {
         return null;
     }
 
-    /** "FT Phil 6.3" -> "ft-phil-6-3"; accents are dropped, anything else becomes a dash. */
+    /** "Sales EU 6.3" -> "sales-eu-6-3"; accents are dropped, anything else becomes a dash. */
     public static String slug(String label) {
         String s = label == null ? "" : Normalizer.normalize(label, Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
         s = s.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("(^-+|-+$)", "");

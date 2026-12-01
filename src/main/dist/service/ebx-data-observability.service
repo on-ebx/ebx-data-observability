@@ -14,7 +14,8 @@ Wants=network-online.target
 [Service]
 User=ebxobs
 WorkingDirectory=/opt/ebx-data-observability
-Environment=OBS_JAVA_OPTS=-Xms256m -Xmx1g
+# Memory (-Xmx): java-options in /opt/ebx-data-observability/start-options.properties.
+# An Environment=OBS_JAVA_OPTS=... line here would win over it.
 EnvironmentFile=-/etc/ebx-data-observability/secrets.env
 ExecStart=/opt/ebx-data-observability/start.sh --foreground
 ExecStop=/opt/ebx-data-observability/stop.sh

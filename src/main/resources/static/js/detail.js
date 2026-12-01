@@ -1,5 +1,5 @@
 /* Drill-down for one environment. */
-import { $, RANGES, ago, api, chip, dur, envOpt, esc, gb, grip, ic, level, nm, num, pct, state, time } from './core.js';
+import { $, RANGES, ago, api, chip, dur, envOpt, esc, gb, grip, ic, level, nm, num, pct, safeUrl, state, time } from './core.js';
 import { applyOrder, patch, swap } from './layout.js';
 import { loadFleet, statusChip } from './fleet.js';
 import { alertingButton, alertsOffText, wireAlerting, wouldRaiseText } from './alerting.js';
@@ -34,7 +34,7 @@ export function renderDetail(id, scroll) {
   var ramUsedPct = p.machineRamMb && p.machineFreeRamMb !== null && p.machineFreeRamMb !== undefined ? 100 * (p.machineRamMb - p.machineFreeRamMb) / p.machineRamMb : null;
   var adv = s.advice || [];
   var head = '<div class="row" style="align-items:center"><div><h2 style="margin:0">' + ic('monitor') +
-    '<a href="' + esc(s.ebxUrl) + '" target="_blank" rel="noopener" style="color:inherit" translate="no">' + esc(nm(s.id)) + '</a> ' + chip(s.environment, 'envtag') + ' ' + chip(s.overall) +
+    '<a href="' + safeUrl(s.ebxUrl) + '" target="_blank" rel="noopener noreferrer" style="color:inherit" translate="no">' + esc(nm(s.id)) + '</a> ' + chip(s.environment, 'envtag') + ' ' + chip(s.overall) +
     (s.alertsOff ? ' <span class="chip mutechip">' + ic('mute', 'sm') + 'Alerts off</span>' : '') + '</h2>' +
     '<div class="hint">Checked ' + ago(s.collectedAt) + ' · took ' + esc(s.cycleMs) + ' ms' + (s.dataCollectedAt ? ' · data checked ' + ago(s.dataCollectedAt) : '') +
     (s.alertsOff ? ' · ' + esc(alertsOffText(s.alertsOff)) + ' · ' + esc(wouldRaiseText(s.alertsOff)) : '') + '</div></div>' +

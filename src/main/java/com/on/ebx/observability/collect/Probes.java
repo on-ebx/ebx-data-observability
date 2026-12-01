@@ -1,6 +1,6 @@
 package com.on.ebx.observability.collect;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.on.ebx.observability.config.EbxPropertiesReader;
 import com.on.ebx.observability.config.JndiDataSourceReader;
 import com.on.ebx.observability.config.ObsConfig;
@@ -405,7 +405,7 @@ public class Probes {
         if (n == null) {
             return "";
         }
-        String msg = n.path("message").asText(n.path("userMessage").asText(""));
+        String msg = n.path("message").asString(n.path("userMessage").asString(""));
         return msg.isBlank() ? "" : ": " + msg;
     }
 }

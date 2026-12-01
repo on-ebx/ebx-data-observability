@@ -19,12 +19,12 @@ class LocalJvmLocatorTest {
 
     @Test
     void relativeEbxHomeIsResolvedAgainstTheWorkingFolder() {
-        Path wd = Path.of(System.getProperty("java.io.tmpdir"), "koch-workspace", "EBX Server").toAbsolutePath();
+        Path wd = Path.of(System.getProperty("java.io.tmpdir"), "sales-workspace", "EBX Server").toAbsolutePath();
         Properties p = new Properties();
         p.setProperty("user.dir", wd.toString());
         p.setProperty("ebx.home", "\"../EBX Home\"");
         String abs = LocalJvmLocator.absolute(p, "ebx.home");
-        assertThat(LocalJvmLocator.norm(abs)).endsWith("koch-workspace/ebx home");
+        assertThat(LocalJvmLocator.norm(abs)).endsWith("sales-workspace/ebx home");
         assertThat(LocalJvmLocator.norm(abs)).contains(LocalJvmLocator.norm(wd.getParent().toString()));
         assertThat(LocalJvmLocator.isEbx(p)).isTrue();
     }

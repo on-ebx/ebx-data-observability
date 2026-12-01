@@ -1,6 +1,6 @@
 package com.on.ebx.observability.ebx;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.on.ebx.observability.config.ObsConfig;
 import org.springframework.stereotype.Component;
 
@@ -90,10 +90,10 @@ public class EbxCatalog {
             return;
         }
         if (n.isObject()) {
-            if ("table".equals(n.path("type").asText()) && n.hasNonNull("pathInDataset")) {
-                out.add(new Table(n.get("pathInDataset").asText(), n.path("label").asText(n.path("name").asText())));
+            if ("table".equals(n.path("type").asString()) && n.hasNonNull("pathInDataset")) {
+                out.add(new Table(n.get("pathInDataset").asString(), n.path("label").asString(n.path("name").asString())));
             }
-            Iterator<JsonNode> it = n.elements();
+            Iterator<JsonNode> it = n.iterator();
             while (it.hasNext()) {
                 collectTables(it.next(), out, depth + 1);
             }
@@ -109,7 +109,7 @@ public class EbxCatalog {
         if (!n.isObject() || depth > 20) {
             return;
         }
-        Iterator<Map.Entry<String, JsonNode>> it = n.fields();
+        Iterator<Map.Entry<String, JsonNode>> it = n.properties().iterator();
         while (it.hasNext()) {
             Map.Entry<String, JsonNode> e = it.next();
             if (e.getKey().equals("hasChildren") || !e.getValue().isObject()) {
@@ -139,7 +139,7 @@ public class EbxCatalog {
             for (JsonNode row : root.path("rows")) {
                 out.add(row);
             }
-            String next = root.path("pagination").path("nextPage").asText(null);
+            String next = root.path("pagination").path("nextPage").asString(null);
             path = next == null || next.isBlank() || "null".equals(next) ? null : relative(next);
         }
         return out;
@@ -153,6 +153,6 @@ public class EbxCatalog {
 
     private static String text(JsonNode row, String field) {
         JsonNode v = EbxJson.unwrap(row.get(field));
-        return v == null || v.isNull() || v.isMissingNode() ? null : (v.isValueNode() ? v.asText() : null);
+        return v == null || v.isNull() || v.isMissingNode() ? null : (v.isValueNode() ? v.asString() : null);
     }
 }

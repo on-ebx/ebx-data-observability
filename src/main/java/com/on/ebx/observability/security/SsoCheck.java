@@ -1,7 +1,7 @@
 package com.on.ebx.observability.security;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
@@ -89,14 +89,14 @@ public class SsoCheck {
             return out;
         }
         ok("Discovery", "read from " + discovery);
-        String docIssuer = doc.path("issuer").asText("");
+        String docIssuer = doc.path("issuer").asString("");
         if (!docIssuer.equals(iss)) {
             error("Issuer URL", "The provider calls itself '" + docIssuer + "', not '" + iss + "'. Use exactly its value, or sign-ins are refused.");
         } else {
             ok("Issuer URL", docIssuer);
         }
         for (String f : List.of("authorization_endpoint", "token_endpoint", "jwks_uri")) {
-            if (doc.path(f).asText("").isEmpty()) {
+            if (doc.path(f).asString("").isEmpty()) {
                 error("Discovery", "The discovery document has no " + f + ".");
             }
         }
@@ -104,7 +104,7 @@ public class SsoCheck {
         if (claims.isArray()) {
             boolean groups = false;
             for (JsonNode c : claims) {
-                String n = c.asText();
+                String n = c.asString();
                 groups |= n.equals("groups") || n.equals("roles");
             }
             if (!groups) {
@@ -119,7 +119,7 @@ public class SsoCheck {
             warn("Client secret", "No client secret: most providers require one for a web application.");
             return out;
         }
-        String token = doc.path("token_endpoint").asText("");
+        String token = doc.path("token_endpoint").asString("");
         if (!token.isEmpty()) {
             clientCredentials(token, clientId.trim(), secret);
         }
@@ -141,7 +141,7 @@ public class SsoCheck {
             String err = "";
             try {
                 JsonNode e = json.readTree(r.body());
-                err = e.path("error").asText("") + (e.path("error_description").isMissingNode() ? "" : ": " + firstLine(e.path("error_description").asText("")));
+                err = e.path("error").asString("") + (e.path("error_description").isMissingNode() ? "" : ": " + firstLine(e.path("error_description").asString("")));
             } catch (Exception ignored) {
                 err = "HTTP " + r.statusCode();
             }

@@ -1,6 +1,6 @@
 package com.on.ebx.observability.web;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
 import org.junit.jupiter.api.Test;

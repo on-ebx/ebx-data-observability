@@ -1,6 +1,6 @@
 /* Overview "at a glance" charts and the environment cards. */
 import { alertsOffText, wouldRaiseText } from './alerting.js';
-import { $, ago, chip, esc, gb, grip, ic, level, meter, nm, num, pct, state } from './core.js';
+import { $, ago, chip, esc, gb, grip, ic, level, meter, nm, num, pct, safeUrl, state } from './core.js';
 import { patch } from './layout.js';
 import { statusChip, why } from './fleet.js';
 import { COL, donut, hbars, legend, stackbar } from './minicharts.js';
@@ -87,7 +87,7 @@ export function renderEnvs(list) {
     }
     var off = s.alertsOff;
     return '<div class="env ' + esc(s.overall) + (off ? ' alerts-off' : '') + (state.selected === s.id ? ' selected' : '') + '" data-id="' + esc(s.id) + '" data-key="' + esc(s.id) + '">' +
-      '<div class="head"><a class="name" href="' + esc(s.ebxUrl || s.baseUrl) + '" target="_blank" rel="noopener" title="Open EBX in a new tab"><span translate="no">' + esc(nm(s.id)) + '</span>' + ic('ext', 'sm') + '</a>' + chip(s.environment, 'envtag') + '<span style="flex:1"></span>' +
+      '<div class="head"><a class="name" href="' + safeUrl(s.ebxUrl || s.baseUrl) + '" target="_blank" rel="noopener noreferrer" title="Open EBX in a new tab"><span translate="no">' + esc(nm(s.id)) + '</span>' + ic('ext', 'sm') + '</a>' + chip(s.environment, 'envtag') + '<span style="flex:1"></span>' +
         (off ? '<span class="chip mutechip" title="' + esc(alertsOffText(off)) + '">' + ic('mute', 'sm') + 'Alerts off</span>' : '') + chip(s.overall) + grip() + '</div>' +
       '<div class="url">' + esc(s.baseUrl) + '</div>' +
       // the check of this environment is stuck: what is shown below is the last result, possibly old

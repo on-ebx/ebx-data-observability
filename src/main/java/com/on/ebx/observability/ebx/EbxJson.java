@@ -1,7 +1,7 @@
 package com.on.ebx.observability.ebx;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -55,12 +55,12 @@ public final class EbxJson {
         if (n == null) {
             return null;
         }
-        if (n.isNumber() || (n.isTextual() && n.asText().matches("-?\\d+"))) {
+        if (n.isNumber() || (n.isString() && n.asString().matches("-?\\d+"))) {
             return n.asLong();
         }
         for (String f : new String[] {"count", "total", "value"}) {
             JsonNode c = unwrap(n.get(f));
-            if (c != null && (c.isNumber() || (c.isTextual() && c.asText().matches("-?\\d+")))) {
+            if (c != null && (c.isNumber() || (c.isString() && c.asString().matches("-?\\d+")))) {
                 return c.asLong();
             }
         }
@@ -85,13 +85,13 @@ public final class EbxJson {
             return;
         }
         if (n.isObject()) {
-            Iterator<Map.Entry<String, JsonNode>> it = n.fields();
+            Iterator<Map.Entry<String, JsonNode>> it = n.properties().iterator();
             while (it.hasNext()) {
                 Map.Entry<String, JsonNode> e = it.next();
                 if (e.getKey().equals(field)) {
                     JsonNode v = unwrap(e.getValue());
-                    if (v != null && v.isTextual()) {
-                        Instant ts = parseTime(v.asText(), zone);
+                    if (v != null && v.isString()) {
+                        Instant ts = parseTime(v.asString(), zone);
                         if (ts != null && (best[0] == null || ts.isAfter(best[0]))) {
                             best[0] = ts;
                         }

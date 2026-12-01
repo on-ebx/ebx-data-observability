@@ -13,7 +13,7 @@ import org.apache.tomcat.util.net.SSLHostConfig;
 import org.apache.tomcat.util.net.SSLHostConfigCertificate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.web.embedded.tomcat.TomcatServletWebServerFactory;
+import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
@@ -67,9 +67,9 @@ public class WebServerConfig {
     @Bean
     WebServerFactoryCustomizer<TomcatServletWebServerFactory> obsMimeTypes() {
         return factory -> {
-            org.springframework.boot.web.server.MimeMappings m = new org.springframework.boot.web.server.MimeMappings(factory.getMimeMappings());
+            org.springframework.boot.web.server.MimeMappings m = new org.springframework.boot.web.server.MimeMappings();
             m.add("properties", "text/plain;charset=UTF-8");
-            factory.setMimeMappings(m);
+            factory.addMimeMappings(m);
         };
     }
 
@@ -104,7 +104,7 @@ public class WebServerConfig {
                 Connector c = new Connector(TomcatServletWebServerFactory.DEFAULT_PROTOCOL);
                 c.setPort(https.getPort());
                 applySsl(c, https, password);
-                factory.addAdditionalTomcatConnectors(c);
+                factory.addAdditionalConnectors(c);
                 ports = new Ports(httpPort, https.getPort(), null);
                 LOG.info("Report on http port {} and https port {}", httpPort, https.getPort());
             } else {

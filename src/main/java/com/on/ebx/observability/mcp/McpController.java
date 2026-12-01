@@ -1,9 +1,9 @@
 package com.on.ebx.observability.mcp;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
@@ -82,7 +82,7 @@ public class McpController {
 
     private ObjectNode handle(JsonNode msg, String client) {
         JsonNode id = msg.get("id");
-        String method = msg.path("method").asText("");
+        String method = msg.path("method").asString("");
         JsonNode params = msg.path("params");
         if (id == null || id.isNull()) {
             // notification (for example notifications/initialized) or a response; nothing to send back
@@ -97,12 +97,12 @@ public class McpController {
                 case "resources/list" -> Map.of("resources", tools.resources());
                 case "resources/templates/list" -> Map.of("resourceTemplates", tools.resourceTemplates());
                 case "resources/read" -> {
-                    String uri = params.path("uri").asText();
+                    String uri = params.path("uri").asString();
                     String json = mapper.writeValueAsString(tools.readResource(uri));
                     yield Map.of("contents", List.of(Map.of("uri", uri, "mimeType", "application/json", "text", json)));
                 }
                 case "prompts/list" -> Map.of("prompts", tools.prompts());
-                case "prompts/get" -> tools.prompt(params.path("name").asText(), params.path("arguments"));
+                case "prompts/get" -> tools.prompt(params.path("name").asString(), params.path("arguments"));
                 default -> null;
             };
             if (result == null) {
@@ -122,7 +122,7 @@ public class McpController {
     }
 
     private Map<String, Object> initialize(JsonNode params) {
-        String requested = params.path("protocolVersion").asText("");
+        String requested = params.path("protocolVersion").asString("");
         Map<String, Object> caps = new LinkedHashMap<>();
         caps.put("tools", Map.of("listChanged", false));
         caps.put("resources", Map.of("listChanged", false, "subscribe", false));
@@ -130,14 +130,16 @@ public class McpController {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("protocolVersion", VERSIONS.contains(requested) ? requested : VERSIONS.get(0));
         out.put("capabilities", caps);
-        out.put("serverInfo", Map.of("name", "ebx-data-observability", "version", "1.1.0"));
+        // the version from the jar's manifest (pom.xml); "development" when run from the IDE
+        String version = McpController.class.getPackage().getImplementationVersion();
+        out.put("serverInfo", Map.of("name", "ebx-data-observability", "version", version == null ? "development" : version));
         out.put("instructions", "Read-only observability for ON EBX environments. Start with get_fleet_status, "
                 + "then list_alerts and explain_alert. Known issues are excluded from alerts; list_ignore_rules shows them.");
         return out;
     }
 
     private Map<String, Object> callTool(JsonNode params, String client) {
-        String name = params.path("name").asText();
+        String name = params.path("name").asString();
         JsonNode args = params.path("arguments");
         try {
             Object value = tools.call(name, args, client);

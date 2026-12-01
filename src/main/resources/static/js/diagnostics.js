@@ -1,5 +1,5 @@
 /* Diagnostics on the EBX JVM (administrators): thread dump, flight recording, histogram, GC, log zip. */
-import { $, api, dur, esc, ic, meter, nm, state } from './core.js';
+import { $, api, dur, esc, ic, meter, nm, safeUrl, state } from './core.js';
 import { renderDetail, srvName } from './detail.js';
 import { size } from './server.js';
 
@@ -66,7 +66,7 @@ function logJobsHtml(id) {
         ' <button class="secondary small" type="button" data-logdel="' + esc(j.id) + '">Cancel</button>';
     } else if (j.state === 'ready') {
       var left = Math.max(0, Math.round((Date.parse(j.expiresAt) - Date.now()) / 3600000));
-      st = '<a class="btn small" href="' + esc(j.download) + '" download="' + esc(j.name) + '">' + ic('file', 'sm') + 'Download ' + esc(j.name) + ' (' + size(j.sizeBytes) + ')</a>' +
+      st = '<a class="btn small" href="' + safeUrl(j.download) + '" download="' + esc(j.name) + '">' + ic('file', 'sm') + 'Download ' + esc(j.name) + ' (' + size(j.sizeBytes) + ')</a>' +
         ' <span class="muted">deleted in ' + (left < 1 ? 'less than an hour' : left + ' h') + '</span>' +
         ' <button class="danger small" type="button" data-logdel="' + esc(j.id) + '" title="Delete now">' + ic('trash', 'sm') + '</button>';
     } else if (j.state === 'failed') {

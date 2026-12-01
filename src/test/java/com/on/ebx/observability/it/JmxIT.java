@@ -1,6 +1,6 @@
 package com.on.ebx.observability.it;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.on.ebx.observability.collect.JmxProbe;
 import com.on.ebx.observability.collect.LocalJvmLocator;
 import com.on.ebx.observability.collect.Snapshot;

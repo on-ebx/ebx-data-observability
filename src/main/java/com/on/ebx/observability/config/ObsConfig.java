@@ -124,15 +124,6 @@ public class ObsConfig {
         /** The application server that runs EBX (obs.instances[n].server.*). */
         public AppServer getServer() { return server; }
         public void setServer(AppServer server) { this.server = server == null ? new AppServer() : server; }
-        /**
-         * The older name, obs.instances[n].tomcat.*: the same object as {@link #getServer()}, so files written before
-         * other servers were supported still load. New files are written with server.*.
-         */
-        @Deprecated
-        @com.fasterxml.jackson.annotation.JsonIgnore
-        public AppServer getTomcat() { return server; }
-        @Deprecated
-        public void setTomcat(AppServer tomcat) { setServer(tomcat); }
         public Jmx getJmx() { return jmx; }
         public void setJmx(Jmx jmx) { this.jmx = jmx; }
         public String getId() { return id; }
@@ -143,7 +134,7 @@ public class ObsConfig {
         public String displayName() { return label != null && !label.isBlank() ? label.trim() : id; }
 
         /**
-         * How this environment is named in the service log: {@code [env=ft "FT Phil 6.3"]}. Search the log for
+         * How this environment is named in the service log: {@code [env=ft "Sales EU 6.3"]}. Search the log for
          * {@code env=ft} (the id) or for the name to see only this environment.
          */
         public String logTag() {
@@ -221,7 +212,7 @@ public class ObsConfig {
     /**
      * The application server that runs EBX (EBX supports Tomcat 10.1, JBoss EAP 8 and WebSphere Liberty 23 or later):
      * which one it is, and its log folder (server errors, request rate and HTTP 5xx from its access log).
-     * Properties obs.instances[n].server.*; the older obs.instances[n].tomcat.* still work.
+     * Properties obs.instances[n].server.*.
      */
     public static class AppServer {
         public static final List<String> TYPES = List.of("auto", "tomcat", "jboss", "liberty");
@@ -306,8 +297,6 @@ public class ObsConfig {
         private String url;
         /** ebx.repository.ownership.activationkey of this environment's EBX (a secret) */
         private String activationKey;
-        /** only activate when this environment's repository database answers (older setting: automatic failover always requires it) */
-        private boolean requireDatabaseUp = true;
         public static final List<String> TRIGGERS = List.of("manual", "automatic");
         /**
          * manual (default): the standby is activated only with Activate now. automatic: activated when the main EBX
@@ -325,9 +314,6 @@ public class ObsConfig {
         public boolean automatic() { return configured() && "automatic".equals(effectiveTrigger()); }
         public String getTrigger() { return trigger; }
         public void setTrigger(String trigger) { this.trigger = trigger; }
-
-        public boolean isRequireDatabaseUp() { return requireDatabaseUp; }
-        public void setRequireDatabaseUp(boolean requireDatabaseUp) { this.requireDatabaseUp = requireDatabaseUp; }
 
         public String effectiveMode() {
             String m = mode == null ? "" : mode.trim().toLowerCase(java.util.Locale.ROOT);
@@ -736,6 +722,8 @@ public class ObsConfig {
         private Account viewer = new Account("viewer");
         /** Single sign-on with OIDC or SAML 2.0 (obs.security.sso.*). Applied at start. */
         private Sso sso = new Sso();
+        /** Sites allowed to show the report in a frame (obs.security.embed.*). */
+        private Embed embed = new Embed();
 
         public Account getAdmin() { return admin; }
         public void setAdmin(Account admin) { this.admin = admin; }
@@ -743,6 +731,55 @@ public class ObsConfig {
         public void setViewer(Account viewer) { this.viewer = viewer; }
         public Sso getSso() { return sso; }
         public void setSso(Sso sso) { this.sso = sso; }
+        public Embed getEmbed() { return embed; }
+        public void setEmbed(Embed embed) { this.embed = embed; }
+    }
+
+    /**
+     * Other web applications (an EBX perspective or UI service, a portal) allowed to show the report in an iframe.
+     * Blank (default): no other site may frame it. The list applies at once; cross-site applies at the next start.
+     */
+    public static class Embed {
+        /** one site: optional http(s)://, optional *. for its sub-domains, a host name, an optional :port or :* */
+        private static final java.util.regex.Pattern SITE = java.util.regex.Pattern.compile(
+                "(?i)(https?://)?(\\*\\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:([0-9]{1,5}|\\*))?");
+
+        /** sites allowed to frame the report, comma or space separated, for example https://ebx.mycompany.com:8443 */
+        private String allowedSites;
+        /**
+         * true when one of those sites is on another domain than this service (not just another port or sub-domain):
+         * the sign-in cookie is then also sent inside their frame (SameSite=None and Secure, so this service needs HTTPS).
+         */
+        private boolean crossSite;
+
+        public String getAllowedSites() { return allowedSites; }
+        public void setAllowedSites(String allowedSites) { this.allowedSites = allowedSites; }
+        public boolean isCrossSite() { return crossSite; }
+        public void setCrossSite(boolean crossSite) { this.crossSite = crossSite; }
+
+        /** The allowed sites that are well formed, without a trailing slash; the others are left out. */
+        public List<String> sites() {
+            return entries().stream().filter(e -> SITE.matcher(e).matches()).toList();
+        }
+
+        /** The entries that are not a site (left out, and reported by the configuration check). */
+        public List<String> invalidSites() {
+            return entries().stream().filter(e -> !SITE.matcher(e).matches()).toList();
+        }
+
+        private List<String> entries() {
+            if (allowedSites == null || allowedSites.isBlank()) {
+                return List.of();
+            }
+            List<String> out = new ArrayList<>();
+            for (String e : allowedSites.trim().split("[,;\\s]+")) {
+                String t = e.endsWith("/") ? e.substring(0, e.length() - 1) : e;
+                if (!t.isEmpty()) {
+                    out.add(t);
+                }
+            }
+            return out;
+        }
     }
 
     /**
@@ -828,8 +865,6 @@ public class ObsConfig {
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
         public String getDirectAccess() { return directAccess; }
         public void setDirectAccess(String directAccess) { this.directAccess = directAccess; }
-        /** older name: local-login=false is direct-access=off */
-        public void setLocalLogin(boolean localLogin) { if (!localLogin) { this.directAccess = "off"; } }
         public Oidc getOidc() { return oidc; }
         public void setOidc(Oidc oidc) { this.oidc = oidc; }
         public Saml2 getSaml2() { return saml2; }
@@ -1192,41 +1227,19 @@ public class ObsConfig {
     /** Starts a standby EBX when the main one stays down (both editions). Never stops anything. */
     /**
      * Failover rules for all environments. Each environment's standby is in obs.instances[n].standby.*.
-     * instance, standby, standby-url and activation-key are the older single-environment settings: still read,
-     * and moved to their environment when the Failover tab is saved.
      */
     public static class Failover {
-        private boolean enabled;
         private int afterFailures = 5;
         private Duration cooldown = Duration.ofMinutes(30);
-        /** only fail over when the repository database answers */
-        private boolean requireDatabaseUp = true;
         /** how long an activated standby has to own the repository before an alert says it did not */
         private Duration activationTimeout = Duration.ofMinutes(5);
-        // older single-environment settings
-        private String instance;
-        private String standby;
-        private String standbyUrl;
-        private String activationKey;
 
-        public boolean isEnabled() { return enabled; }
-        public void setEnabled(boolean enabled) { this.enabled = enabled; }
         public int getAfterFailures() { return afterFailures; }
         public void setAfterFailures(int afterFailures) { this.afterFailures = afterFailures; }
         public Duration getCooldown() { return cooldown; }
         public void setCooldown(Duration cooldown) { this.cooldown = cooldown; }
-        public boolean isRequireDatabaseUp() { return requireDatabaseUp; }
-        public void setRequireDatabaseUp(boolean requireDatabaseUp) { this.requireDatabaseUp = requireDatabaseUp; }
         public Duration getActivationTimeout() { return activationTimeout; }
         public void setActivationTimeout(Duration activationTimeout) { this.activationTimeout = activationTimeout; }
-        public String getInstance() { return instance; }
-        public void setInstance(String instance) { this.instance = instance; }
-        public String getStandby() { return standby; }
-        public void setStandby(String standby) { this.standby = standby; }
-        public String getStandbyUrl() { return standbyUrl; }
-        public void setStandbyUrl(String standbyUrl) { this.standbyUrl = standbyUrl; }
-        public String getActivationKey() { return activationKey; }
-        public void setActivationKey(String activationKey) { this.activationKey = activationKey; }
     }
 
     /** Companion mode: send alerts as events to tools the customer already has. */

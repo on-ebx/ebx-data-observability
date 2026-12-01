@@ -1,9 +1,8 @@
 package com.on.ebx.observability.mcp;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.on.ebx.observability.ai.SummaryService;
-import com.on.ebx.observability.alert.Alert;
 import com.on.ebx.observability.alert.AlertEngine;
 import com.on.ebx.observability.alert.IgnoreRuleService;
 import com.on.ebx.observability.collect.CollectorService;
@@ -239,10 +238,6 @@ public class McpTools {
                 "messages", List.of(Map.of("role", "user", "content", Map.of("type", "text", "text", text))));
     }
 
-    public int openAlertCount() {
-        return (int) alerts.open().stream().filter(x -> x.getStatus() == Alert.Status.OPEN).count();
-    }
-
     // ---------------------------------------------------------------- helpers
     private static Map<String, Object> tool(String name, String description, Map<String, Object> schema) {
         Map<String, Object> m = new LinkedHashMap<>();
@@ -267,7 +262,7 @@ public class McpTools {
     }
 
     private static String req(JsonNode a, String field) {
-        String v = a == null ? null : a.path(field).asText(null);
+        String v = a == null ? null : a.path(field).asString(null);
         if (v == null || v.isBlank()) {
             throw new IllegalArgumentException("Missing argument: " + field);
         }
@@ -278,7 +273,7 @@ public class McpTools {
         if (a == null || !a.hasNonNull(field)) {
             return def;
         }
-        String v = a.get(field).asText();
+        String v = a.get(field).asString();
         return v.isBlank() ? def : v;
     }
 }

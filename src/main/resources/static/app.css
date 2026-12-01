@@ -129,9 +129,9 @@ label.plain { text-transform: none; font-weight: 400; color: var(--text); font-s
 
 .chip { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 10px; text-transform: uppercase; letter-spacing: .03em; background: var(--off-bg); color: var(--off); white-space: nowrap; }
 .chip.OK, .chip.UP, .chip.active, .chip.STARTED { background: var(--ok-bg); color: var(--ok); }
-.chip.WARNING, .chip.WARN, .chip.ATTENTION, .chip.STALE, .chip.DEVIATION, .chip.LOW, .chip.HIGH, .chip.AUTH, .chip.UNKNOWN_AGE, .chip.no-expiry, .chip.SLOW { background: var(--warn-bg); color: var(--warn); }
+.chip.WARNING, .chip.WARN, .chip.STALE, .chip.DEVIATION, .chip.LOW, .chip.HIGH, .chip.AUTH, .chip.UNKNOWN_AGE, .chip.no-expiry { background: var(--warn-bg); color: var(--warn); }
 .chip.CRITICAL, .chip.DOWN, .chip.UNREACHABLE, .chip.ERROR, .chip.FATAL, .chip.expired { background: var(--crit-bg); color: var(--crit); }
-.chip.INFO, .chip.UNAVAILABLE, .chip.STANDBY { background: var(--info-bg); color: var(--info); }
+.chip.INFO, .chip.STANDBY { background: var(--info-bg); color: var(--info); }
 .chip.envtag { background: var(--main-soft); color: var(--main); }
 .chip[data-advice] { cursor: help; }
 .why { color: var(--warn); cursor: pointer; display: inline-flex; }
@@ -228,6 +228,10 @@ td input, td select { padding: 4px 6px; font-size: 13px; }
 .muted { color: var(--muted); }
 .hidden { display: none !important; }
 .panel code { word-break: break-all; }
+
+/* shown in a frame of another application (?embed=1): no top bar; &tabs=0: no tabs either */
+body.embed > .top { display: none; }
+body.embed-bare > nav.sub { display: none; }
 
 @media (max-width: 900px) {
   .picker { grid-template-columns: 1fr; }
@@ -473,8 +477,6 @@ input.autoid { background: transparent; color: var(--muted); border-style: dashe
 /* failover: a policy row whose inputs line up at the bottom, whatever the label length */
 .fgrid.bottom { align-items: end; }
 .fgrid.bottom > .field.check { display: flex; align-items: center; min-height: 40px; }
-.fochecks { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 4px 0 10px; }
-.fochecks .field { margin: 0; }
 .fgrid.bottom > .field > label:not(.plain) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* one collapsible section per environment: a one-line summary, its own settings inside */
 .sbbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }

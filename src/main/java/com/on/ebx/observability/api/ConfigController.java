@@ -1,6 +1,6 @@
 package com.on.ebx.observability.api;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.on.ebx.observability.alert.IgnoreRuleService;
 import com.on.ebx.observability.collect.AppServer;
 import com.on.ebx.observability.collect.JmxProbe;
@@ -211,7 +211,6 @@ public class ConfigController {
         fm.put("afterFailures", fo.getAfterFailures());
         fm.put("cooldown", ConfigServiceDurations.text(fo.getCooldown()));
         fm.put("activationTimeout", ConfigServiceDurations.text(fo.getActivationTimeout()));
-        fm.put("legacy", fo.getInstance() != null && !fo.getInstance().isBlank());
         fm.put("state", failover.state());
         out.put("failover", fm);
         List<Map<String, Object>> instances = new ArrayList<>();
@@ -365,7 +364,7 @@ public class ConfigController {
     /** Keys the configuration screens may change directly. */
     private static final List<String> EDITABLE = List.of("obs.interval", "obs.data-interval", "obs.thresholds.", "obs.environments.",
             "obs.alerts.", "obs.mail.", "obs.ai.", "obs.failover.", "obs.full.", "obs.metrics.", "obs.store.", "obs.edition", "obs.secrets.", "obs.workers",
-            "obs.server.", "obs.logging.", "obs.security.sso.");
+            "obs.server.", "obs.logging.", "obs.security.sso.", "obs.security.embed.");
     private static final List<String> SECRET_SUFFIXES = List.of("password", "api-key", "token", "routing-key", "-key", "-secret");
 
     /** Changes several settings at once (Configuration screens); validated before the file is written. */
@@ -531,12 +530,11 @@ public class ConfigController {
     }
 
     // ---------------------------------------------------------------- failover (one standby per environment)
-    /** The standby of one environment as the Failover tab shows it (older obs.failover.* settings included). */
+    /** The standby of one environment as the Failover tab shows it. */
     private Map<String, Object> standbyView(ObsConfig c, ObsConfig.Instance in) {
         Map<String, Object> m = new LinkedHashMap<>();
         FailoverPlan plan = FailoverPlan.of(c, in.getId());
         m.put("mode", plan == null ? "none" : "activate");
-        m.put("legacy", plan != null && plan.legacy());
         m.put("url", plan == null ? null : plan.address());
         m.put("trigger", plan != null && plan.automatic() ? "automatic" : "manual");
         m.put("databaseMonitored", ObsConfig.databaseMonitored(in));
@@ -580,7 +578,7 @@ public class ConfigController {
                     }
                     sb.setUrl(url);
                     // the certificate setting of the standby stays while its address keeps the same host and port
-                    if (before != null && !before.legacy() && before.tlsCertificate() != null && sameHostPort(before.address(), url)) {
+                    if (before != null && before.tlsCertificate() != null && sameHostPort(before.address(), url)) {
                         sb.setTlsCertificate(before.tlsCertificate());
                     }
                     String key = sf.activationKey();
@@ -610,15 +608,9 @@ public class ConfigController {
         }
         config.saveInstances(list);
         Map<String, String> values = new LinkedHashMap<>();
-        // each environment now chooses manual or automatic: the old on/off switch for all of them is not used
-        values.put("obs.failover.enabled", null);
         values.put("obs.failover.after-failures", form.afterFailures());
         values.put("obs.failover.cooldown", form.cooldown());
         values.put("obs.failover.activation-timeout", form.activationTimeout());
-        // the older single-environment settings now live on the environment itself
-        for (String k : List.of("instance", "standby", "method", "start-command", "working-dir", "standby-url", "activation-key", "require-database-up")) {   // older settings
-            values.put("obs.failover." + k, null);
-        }
         config.setValues(values);
         return Map.of("saved", true, "warnings", warnings());
     }
@@ -644,9 +636,8 @@ public class ConfigController {
             throw new IllegalArgumentException("Unknown environment '" + id + "'.");
         }
         FailoverPlan plan = FailoverPlan.of(config.get(), id);
-        if (plan == null || plan.legacy()) {
-            throw new IllegalArgumentException(plan == null ? "This environment has no standby: choose Remote activation, then Save."
-                    : "The standby of " + in.displayName() + " uses the older obs.failover.* settings: click Save on this tab first.");
+        if (plan == null) {
+            throw new IllegalArgumentException("This environment has no standby: choose Remote activation, then Save.");
         }
         if (plan.address() == null || !plan.address().toLowerCase(java.util.Locale.ROOT).startsWith("https:")) {
             throw new IllegalArgumentException("Only a standby on an https:// address has a certificate.");
@@ -824,11 +815,6 @@ public class ConfigController {
     @GetMapping("/ignore-rules")
     public Map<String, Object> ignoreRules(@RequestParam(required = false) String q) {
         return Map.of("rules", ignore.list(q), "absorbed24h", store.ignoredCounts(24));
-    }
-
-    @PostMapping("/ignore-rules/check")
-    public Map<String, Object> checkRule(@RequestBody IgnoreForm form) {
-        return Map.of("problems", ignore.check(form.toRule()));
     }
 
     @PostMapping("/ignore-rules/test")
@@ -1020,6 +1006,10 @@ public class ConfigController {
         out.put("runningHttps", running.https());
         out.put("runningProblem", running.problem());
         out.put("overrides", config.overrides());
+        // other sites allowed to show the report in a frame (EBX): the list applies at once, cross-site at the next start
+        ObsConfig.Embed embed = config.get().getSecurity().getEmbed();
+        out.put("embedSites", embed.getAllowedSites());
+        out.put("embedCrossSite", embed.isCrossSite());
         // the start scripts read the port and the data folder from this file, over the settings file
         out.put("startOptions", System.getProperty("obs.start-options"));
         return out;

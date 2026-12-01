@@ -28,11 +28,11 @@ class ServiceLogTest {
     @Test
     void everyLineAboutAnEnvironmentCanBeFoundByItsIdOrName() {
         ObsConfig.Instance in = new ObsConfig.Instance();
-        in.setId("ft-phil-6-3");
-        in.setLabel("FT Phil 6.3");
-        assertThat(in.logTag()).isEqualTo("[env=ft-phil-6-3 \"FT Phil 6.3\"]");
+        in.setId("sales-eu-6-3");
+        in.setLabel("Sales EU 6.3");
+        assertThat(in.logTag()).isEqualTo("[env=sales-eu-6-3 \"Sales EU 6.3\"]");
         in.setLabel(null);
-        assertThat(in.logTag()).isEqualTo("[env=ft-phil-6-3]");
+        assertThat(in.logTag()).isEqualTo("[env=sales-eu-6-3]");
     }
 
     @Test

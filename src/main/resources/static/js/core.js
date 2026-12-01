@@ -9,6 +9,15 @@ export function esc(v) {
   if (v === null || v === undefined) return '';
   return String(v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
 }
+/**
+ * A link address for an href attribute, already escaped: http(s) addresses and same-site paths only. Anything else
+ * (javascript:, data:, vbscript:...) becomes "#", so a settings value can never run script when a link is clicked.
+ */
+export function safeUrl(u) {
+  var s = String(u === null || u === undefined ? '' : u).trim();
+  if (/^https?:\/\//i.test(s) || (/^\/(?!\/)/.test(s)) || (/^[\w.-]+(\/|\?|$)/.test(s) && s.indexOf(':') < 0)) return esc(s);
+  return '#';
+}
 // environment names: the label people chose (spaces and dots allowed); the id stays the internal key
 var NAMES = {};
 export function learnNames(list) { (list || []).forEach(function (x) { if (x && x.id) NAMES[x.id] = x.label || x.id; }); }

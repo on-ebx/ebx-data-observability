@@ -216,7 +216,7 @@ function endDrag(cancel) {
 }
 export function resetLayout() {
   L = defaultLayout();
-  try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf('obs.order.') === 0 || k === 'obs.layout') localStorage.removeItem(k); }); } catch (e) { }
+  try { localStorage.removeItem('obs.layout'); } catch (e) { }
   api('DELETE', 'api/v1/me/layout').catch(function () { });
   $('layoutSaved').textContent = '';
   applyPreset();
@@ -229,9 +229,7 @@ export function init() {
   (function fromBrowser() {
     try {
       var saved = JSON.parse(store('obs.layout') || 'null');
-      if (saved && saved.v === 1) { L = Object.assign(defaultLayout(), saved); return; }
-      // older releases kept only the order, one key per container
-      Object.keys(localStorage).forEach(function (k) { if (k.indexOf('obs.order.') === 0) L.order[k.substring(10)] = JSON.parse(localStorage.getItem(k)); });
+      if (saved && saved.v === 1) { L = Object.assign(defaultLayout(), saved); }
     } catch (e) { }
   })();
   document.addEventListener('pointerdown', function () { pressed = true; }, true);

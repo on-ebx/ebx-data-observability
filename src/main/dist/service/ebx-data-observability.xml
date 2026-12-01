@@ -14,7 +14,7 @@
   <arguments>--foreground</arguments>
   <workingdirectory>%BASE%\..</workingdirectory>
   <stopexecutable>%BASE%\..\stop.bat</stopexecutable>
-  <env name="OBS_JAVA_OPTS" value="-Xms256m -Xmx1g"/>
+  <!-- memory (-Xmx): java-options in ..\start-options.properties; an OBS_JAVA_OPTS env line here would win over it -->
   <onfailure action="restart" delay="20 sec"/>
   <onfailure action="restart" delay="60 sec"/>
   <resetfailure>1 hour</resetfailure>

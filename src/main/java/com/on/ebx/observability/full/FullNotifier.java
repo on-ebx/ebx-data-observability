@@ -1,7 +1,7 @@
 package com.on.ebx.observability.full;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.on.ebx.observability.alert.Alert;
 import com.on.ebx.observability.alert.AlertEngine;
 import com.on.ebx.observability.config.ObsConfig;
@@ -130,7 +130,7 @@ public class FullNotifier {
         HttpResponse<String> rsp = send("POST", base + "/api/now/table/incident", m, h);
         if (rsp.statusCode() / 100 == 2) {
             JsonNode n = mapper.readTree(rsp.body());
-            String sysId = n.path("result").path("sys_id").asText(null);
+            String sysId = n.path("result").path("sys_id").asString(null);
             if (sysId != null) {
                 snowIncidents.put(a.key(), sysId);
             }

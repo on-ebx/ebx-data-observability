@@ -1,5 +1,5 @@
 /* Configuration: panes, saving values, loading the configuration. */
-import { $, api, chip, dur, durSeconds, esc, ic, learnNames, state, toast } from './core.js';
+import { $, api, chip, dur, durSeconds, esc, ic, learnNames, safeUrl, state, toast } from './core.js';
 import { loadFleet, renderWarnings } from './fleet.js';
 import { fact } from './detail.js';
 import { pickerInit, renderChecks } from './datahealth.js';
@@ -48,7 +48,7 @@ export function loadConfig() {
       }).join('');
       return '<tr><td><b translate="no">' + esc(i.label || i.id) + '</b>' + (i.label && i.label !== i.id ? '<div class="hint" translate="no">id ' + esc(i.id) + '</div>' : '') + (i.enabled ? '' : ' ' + chip('disabled')) +
         (i.alertsOn === false ? '<div><span class="chip mutechip" title="' + esc(alertsOffText({ by: i.alerting.offBy, until: i.alerting.offUntil, reason: i.alerting.offReason })) + '">' + ic('mute', 'sm') + 'Alerts off</span></div>' : '') +
-        '</td><td>' + chip(i.environment, 'envtag') + '</td><td><a href="' + esc(i.baseUrl) + '/ebx/" target="_blank" rel="noopener">' + esc(i.baseUrl) + '</a></td>' +
+        '</td><td>' + chip(i.environment, 'envtag') + '</td><td><a href="' + safeUrl(i.baseUrl + '/ebx/') + '" target="_blank" rel="noopener noreferrer">' + esc(i.baseUrl) + '</a></td>' +
         '<td>' + esc(i.user || '-') + '<div class="hint">' + esc(i.password) + '</div></td><td>' + (paths || '<span class="muted">none</span>') + '</td>' +
         '<td>' + (i.databaseMonitored ? esc(i.databaseSource) + '<div class="hint">' + esc(i.databaseUrl || i.ebxProperties || '') + '</div>' : chip('not monitored')) + '</td>' +
         '<td>' + (i.jmxEnabled ? 'JMX ' + (i.jmxLocal ? 'local' + (i.jmxLocalMatch ? ' (' + esc(i.jmxLocalMatch) + (i.jmxLocalHttpPort ? ', http ' + esc(i.jmxLocalHttpPort) : '') + ')' : '') : esc(i.jmxUrl || ((i.jmxHost || 'localhost') + ':' + (i.jmxPort || '')))) : '<span class="muted">JMX off</span>') + '</td>' +
@@ -91,7 +91,6 @@ export function loadConfig() {
     var fo = c.failover || {};
     $('foAfter').value = fo.afterFailures || 5; $('foCool').value = fo.cooldown || '';
     $('foWait').value = fo.activationTimeout || '';
-    $('foLegacy').classList.toggle('hidden', !fo.legacy);
     renderStandbys(c.instances);
     $('foState').textContent = fo.automatic ? fo.automatic + (fo.automatic === 1 ? ' environment fails' : ' environments fail') + ' over automatically.'
       : 'No environment fails over automatically: standbys are activated with Activate now.';

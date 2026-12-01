@@ -1,6 +1,6 @@
 package com.on.ebx.observability.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.on.ebx.observability.api.ConfigController;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

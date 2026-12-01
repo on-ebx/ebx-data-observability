@@ -30,7 +30,7 @@ class ConfigBindTest {
             "obs.ignore[0].expires=2099-01-01",
             "obs.ai.mcp.tokens[0].client=claude-desktop",
             "obs.ai.mcp.tokens[0].token=env:OBS_MCP_TOKEN",
-            "obs.instances[0].tomcat.log-dir=C:/tomcat/logs",
+            "obs.instances[0].server.log-dir=C:/tomcat/logs",
             "obs.instances[0].jmx.enabled=true",
             "obs.instances[0].jmx.local=true",
             "obs.instances[0].jmx.local-match=C:/on/ebx/FT",
@@ -65,7 +65,6 @@ class ConfigBindTest {
     void bindsTomcatJmxDatabaseToggleAndFullSection() throws Exception {
         ObsConfig c = ConfigService.bind(SAMPLE);
         assertThat(c.isFullEdition()).isFalse();
-        // the older tomcat.* name still binds, to the same settings as server.*
         assertThat(c.getInstances().get(0).getServer().getLogDir()).isEqualTo("C:/tomcat/logs");
         assertThat(c.getInstances().get(0).getServer().effectiveType()).isEqualTo("auto");
         assertThat(c.getInstances().get(0).getJmx().isLocal()).isTrue();

@@ -318,7 +318,7 @@
   /** a dropdown of environments: All environments, then each one */
   function envSelect(sel, envs, allValue) {
     var cur = sel.value;
-    sel.innerHTML = '<option value="' + allValue + '" data-msg="env.all">' + (t('env.all') || 'All environments') + '</option>' +
+    sel.innerHTML = '<option value="' + esc(allValue) + '" data-msg="env.all">' + esc(t('env.all') || 'All environments') + '</option>' +
       (envs || []).map(function (e) { return '<option value="' + esc(e.id) + '">' + esc(e.id + (e.environment ? ' (' + e.environment + ')' : '')) + '</option>'; }).join('');
     patch(sel);
     sel.value = cur || allValue;

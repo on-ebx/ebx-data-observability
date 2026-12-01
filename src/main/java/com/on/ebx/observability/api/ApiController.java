@@ -180,7 +180,7 @@ public class ApiController {
             throw new IllegalArgumentException("The layout must be a JSON object under 64 KB.");
         }
         try {
-            new com.fasterxml.jackson.databind.ObjectMapper().readTree(json);
+            new tools.jackson.databind.ObjectMapper().readTree(json);
         } catch (Exception e) {
             throw new IllegalArgumentException("The layout is not valid JSON.");
         }

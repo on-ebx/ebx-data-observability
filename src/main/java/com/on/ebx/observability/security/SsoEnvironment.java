@@ -1,11 +1,11 @@
 package com.on.ebx.observability.security;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.context.properties.bind.Binder;
-import org.springframework.boot.env.EnvironmentPostProcessor;
+import org.springframework.boot.EnvironmentPostProcessor;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.MapPropertySource;
 
@@ -20,7 +20,8 @@ import java.util.Map;
  * </ul>
  * The session cookie is also relaxed so the identity provider's answer reaches this service: SameSite=Lax for OIDC
  * (a redirect back), SameSite=None and Secure for SAML (a cross-site POST, so SAML needs HTTPS, or localhost).
- * Settings already written as spring.security.* in the properties file are left alone.
+ * The same SameSite=None and Secure cookie is used when the report is shown in a frame of a site on another domain
+ * (obs.security.embed.cross-site). Settings already written as spring.security.* in the properties file are left alone.
  */
 public class SsoEnvironment implements EnvironmentPostProcessor {
 
@@ -30,7 +31,11 @@ public class SsoEnvironment implements EnvironmentPostProcessor {
     public void postProcessEnvironment(ConfigurableEnvironment env, SpringApplication application) {
         Binder binder = Binder.get(env);
         ObsConfig.Sso sso = binder.bind("obs.security.sso", ObsConfig.Sso.class).orElseGet(ObsConfig.Sso::new);
+        boolean crossSiteFrame = binder.bind("obs.security.embed.cross-site", Boolean.class).orElse(false);
         if (!sso.configured()) {
+            if (crossSiteFrame) {
+                env.getPropertySources().addFirst(new MapPropertySource("obs-sso", crossSiteCookie(new LinkedHashMap<>())));
+            }
             return;
         }
         Map<String, Object> p = new LinkedHashMap<>();
@@ -59,9 +64,22 @@ public class SsoEnvironment implements EnvironmentPostProcessor {
             p.put("server.servlet.session.cookie.same-site", "none");
             p.put("server.servlet.session.cookie.secure", "true");
         }
+        if (crossSiteFrame) {
+            crossSiteCookie(p);
+        }
         // addresses sent to the identity provider follow the proxy in front of this service, when there is one
         put(env, p, "server.forward-headers-strategy", "framework");
         env.getPropertySources().addFirst(new MapPropertySource("obs-sso", p));
+    }
+
+    /**
+     * The report shown in a frame of a site on another domain (obs.security.embed.cross-site=true): browsers send the
+     * sign-in cookie inside that frame only when it is SameSite=None and Secure, so this service needs HTTPS then.
+     */
+    private static Map<String, Object> crossSiteCookie(Map<String, Object> p) {
+        p.put("server.servlet.session.cookie.same-site", "none");
+        p.put("server.servlet.session.cookie.secure", "true");
+        return p;
     }
 
     static String label(ObsConfig.Sso sso) {

@@ -118,13 +118,6 @@ public class FailoverService {
         }
     }
 
-    /** Older entry point: evaluates every environment that has a standby. */
-    public void evaluate(ObsConfig cfg, Map<String, Snapshot> latest) {
-        for (FailoverPlan p : FailoverPlan.all(cfg)) {
-            evaluate(cfg, p.mainId(), latest);
-        }
-    }
-
     private void evaluate(ObsConfig cfg, FailoverPlan plan, Tracker t, Map<String, Snapshot> latest) {
         ObsConfig.Failover f = cfg.getFailover();
         if (t.phase != Phase.IDLE) {

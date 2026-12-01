@@ -10,8 +10,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class RecipientRoutingTest {
 
     private static final String CFG = String.join("\n",
-            "obs.instances[0].id=koch",
-            "obs.instances[0].environment=Koch",
+            "obs.instances[0].id=sales",
+            "obs.instances[0].environment=Sales",
             "obs.instances[0].base-url=http://localhost:9988",
             "obs.instances[1].id=fasttrack",
             "obs.instances[1].environment=FT",
@@ -20,10 +20,10 @@ class RecipientRoutingTest {
             "obs.instances[2].environment=dev",
             "obs.instances[2].base-url=http://localhost:7000",
             "obs.alerts.critical.email=ops@example.com",
-            "obs.environments.koch.alerts.critical=email",
-            "obs.environments.koch.alerts.warning=email",
-            "obs.environments.koch.alerts.critical-email=platform-admin@koch.com",
-            "obs.environments.koch.alerts.warning-email=platform-ops@koch.com",
+            "obs.environments.sales.alerts.critical=email",
+            "obs.environments.sales.alerts.warning=email",
+            "obs.environments.sales.alerts.critical-email=platform-admin@company.com",
+            "obs.environments.sales.alerts.warning-email=platform-ops@company.com",
             "obs.environments.ft.alerts.critical=email",
             "obs.environments.ft.alerts.warning=email",
             "obs.environments.ft.alerts.critical-email=platform-admin@onebx.com",
@@ -33,8 +33,8 @@ class RecipientRoutingTest {
     @Test
     void eachEnvironmentHasItsOwnRecipients() throws Exception {
         ObsConfig c = ConfigService.bind(CFG);
-        assertThat(NotificationService.recipients(c, c.getInstances().get(0), Alert.Severity.CRITICAL)).isEqualTo("platform-admin@koch.com");
-        assertThat(NotificationService.recipients(c, c.getInstances().get(0), Alert.Severity.WARNING)).isEqualTo("platform-ops@koch.com");
+        assertThat(NotificationService.recipients(c, c.getInstances().get(0), Alert.Severity.CRITICAL)).isEqualTo("platform-admin@company.com");
+        assertThat(NotificationService.recipients(c, c.getInstances().get(0), Alert.Severity.WARNING)).isEqualTo("platform-ops@company.com");
         assertThat(NotificationService.recipients(c, c.getInstances().get(1), Alert.Severity.CRITICAL)).isEqualTo("platform-admin@onebx.com");
         assertThat(NotificationService.recipients(c, c.getInstances().get(1), Alert.Severity.WARNING)).isEqualTo("platform-ops@onebx.com");
     }

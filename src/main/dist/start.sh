@@ -18,7 +18,7 @@
 # next to this script), $JAVA_HOME, then java on the PATH.
 # Optional environment variables:
 #   OBS_CONFIG      settings file   (default: ./ebx-data-observability.properties)
-#   OBS_JAVA_OPTS   JVM options     (default: -Xms256m -Xmx1g)
+#   OBS_JAVA_OPTS   JVM options     (default: java-options= of start-options.properties, else -Xms256m -Xmx2g)
 #   OBS_MASTER_KEY  master key for ENC(...) passwords, when used
 #   OBS_PORT, OBS_HOME  the same as --port and --home
 # =====================================================================

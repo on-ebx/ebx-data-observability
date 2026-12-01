@@ -53,6 +53,24 @@ public class ConfigValidator {
         return w;
     }
 
+    /** Sites allowed to show the report in a frame (obs.security.embed.*). */
+    private static void embed(ObsConfig c, List<Warning> w) {
+        ObsConfig.Embed e = c.getSecurity().getEmbed();
+        String p = "obs.security.embed";
+        for (String bad : e.invalidSites()) {
+            w.add(new Warning(Level.WARNING, p + ".allowed-sites", "'" + bad + "' is not a site (for example https://ebx.mycompany.com:8443"
+                    + " or https://*.mycompany.com); it is left out, so it cannot show the report in a frame."));
+        }
+        if (e.isCrossSite() && e.sites().isEmpty()) {
+            w.add(new Warning(Level.WARNING, p + ".cross-site", "Frames from another domain are on, but no site is allowed to show the report "
+                    + "in a frame: list it in " + p + ".allowed-sites."));
+        }
+        if (e.isCrossSite() && !c.getServer().getHttps().isEnabled()) {
+            w.add(new Warning(Level.WARNING, p + ".cross-site", "A frame on another domain needs HTTPS: browsers send the sign-in cookie there "
+                    + "only over HTTPS. Switch HTTPS on (Configuration > Server and storage) or serve the report through an HTTPS proxy, or keep the sites on this service's domain."));
+        }
+    }
+
     public synchronized List<Warning> validate(ObsConfig c, String loadError) {
         encryptedMode = c.getSecrets().encrypted();
         List<Warning> w = new ArrayList<>();
@@ -63,6 +81,7 @@ public class ConfigValidator {
             w.add(new Warning(Level.WARNING, "obs.logging.level", "Unknown service log level '" + c.getLogging().getLevel()
                     + "': use off (errors only), info or debug. Errors only until it is fixed."));
         }
+        embed(c, w);
         if (!"lite".equalsIgnoreCase(c.getEdition()) && !"full".equalsIgnoreCase(c.getEdition())) {
             w.add(new Warning(Level.WARNING, "obs.edition", "Unknown edition '" + c.getEdition() + "'; use lite or full."));
         }
@@ -399,7 +418,6 @@ public class ConfigValidator {
     }
 
     private void validateFailover(ObsConfig c, List<Warning> w) {
-        ObsConfig.Failover fo = c.getFailover();
         // each environment's own hot standby
         for (int i = 0; i < c.getInstances().size(); i++) {
             ObsConfig.Instance in = c.getInstances().get(i);
@@ -431,28 +449,6 @@ public class ConfigValidator {
                 w.add(new Warning(Level.ERROR, p + ".trigger", "Automatic failover of " + in.getId() + " never starts: it needs the repository database "
                         + "(to see that it answers and that no EBX still holds the repository), which is not monitored. Monitor it, or choose Manual."));
             }
-        }
-        if (!fo.isEnabled()) {
-            return;
-        }
-        // older single-environment settings (obs.failover.instance ...)
-        if (fo.getInstance() != null && !fo.getInstance().isBlank()) {
-            ObsConfig.Instance main = c.findInstance(fo.getInstance());
-            if (main == null) {
-                w.add(new Warning(Level.ERROR, "obs.failover.instance", "Failover watches an unknown environment '" + fo.getInstance() + "'."));
-            } else if (!main.getStandby().configured()) {
-                if (!ObsConfig.databaseMonitored(main)) {
-                    w.add(new Warning(Level.ERROR, "obs.failover.instance",
-                            "Automatic failover needs the database of '" + main.getId() + "' to be monitored."));
-                }
-                String url = !blank(fo.getStandbyUrl()) ? fo.getStandbyUrl()
-                        : fo.getStandby() != null && c.findInstance(fo.getStandby()) != null ? c.findInstance(fo.getStandby()).getBaseUrl() : null;
-                checkStandby(w, "obs.failover", main.getId(), url, fo.getActivationKey());
-            }
-            return;
-        }
-        if (c.getInstances().stream().noneMatch(i -> i.getStandby().configured())) {
-            w.add(new Warning(Level.WARNING, "obs.failover.enabled", "obs.failover.enabled is no longer used: each environment's standby chooses Manual or Automatic (Configuration > Failover)."));
         }
     }
 

@@ -30,7 +30,19 @@ Every edition provides:
 | `lite` (default) | **EBX Observability** | EBX and application-server health: health check, database ping, EBX and server logs, JMX; alerts; standby failover (`obs.failover.*`) |
 | `full` | **EBX Data Observability** | Everything in Lite, plus business data health (`obs.checks`, picked from a dataspace / dataset / table browser), the detailed JVM view, deeper database checks, archive, on-call and companion tools (`obs.full.*`) |
 
-Platform checks run every `obs.interval` (default 5 s); data checks every `obs.data-interval`: 1 min, 5 min (default), 30 min, 1 h, 6 h or 24 h, chosen in **Configuration → Monitoring** (`1m`, `5m`, `30m`, `1h`, `6h`, `24h` in the file). Any check slower than `obs.thresholds.slow-check` (default 10 s) raises a warning. Switch the edition in **Configuration → Monitoring** or in the file; no restart needed. See `EDITIONS.md`.
+Platform checks run every `obs.interval` (default 5 s); data checks every `obs.data-interval`: 1 min, 5 min (default), 30 min, 1 h, 6 h or 24 h, chosen in **Configuration → Monitoring** (`1m`, `5m`, `30m`, `1h`, `6h`, `24h` in the file). Any check slower than `obs.thresholds.slow-check` (default 10 s) raises a warning. Switch the edition in **Configuration → Monitoring** or in the file; no restart needed.
+
+### Full-edition features (`obs.full.*`)
+
+| Feature | Keys | What it does |
+|---|---|---|
+| Deeper database checks | `obs.full.database.*` | Every `interval` (default 5 min), read-only statistics. PostgreSQL uses `pg_stat_activity`; Oracle uses `v$session` and `v$parameter` (needs SELECT on those views); SQL Server and Azure SQL use `sys.dm_exec_*`; H2 uses `INFORMATION_SCHEMA.SESSIONS`. It measures connections against the limit, queries running longer than `long-query`, blocked sessions and database size. Alerts: `db-connections`, `db-long-queries`, `db-blocking`. It is skipped for environments whose database monitoring is off. |
+| Archive | `obs.full.archive.*` | Every `interval`, copies new samples, events and alerts from the local DuckDB store into `<prefix>SAMPLES`, `<prefix>EVENTS` and `<prefix>ALERTS` in the given database. The target can be PostgreSQL, Oracle, SQL Server, Azure SQL or H2. Tables are created on first use. |
+| On-call | `obs.full.oncall.*` | Critical alerts in the listed `environments` are sent to the on-call tool, and resolved there when they clear. PagerDuty uses Events v2 with a dedup key per alert; Opsgenie opens and closes alerts by alias; ServiceNow creates an incident and resolves the same incident later. |
+| Detailed JVM view | `obs.full.jmx.*` | Every `interval` (default 30 s), memory pools, garbage collectors, loaded classes, open files, web sessions, Tomcat request processors and JDBC pools. |
+| Companion tools | `obs.full.integrations.*` | Each alert change (opened, escalated, repeated, resolved) is also sent as a Datadog event and/or a Splunk HEC event. Metrics already reach those tools through Prometheus or OTLP. |
+
+Every secret is a reference: `env:`, `vault:` or `file:`. The Configuration screen shows the state of each Full feature, and the validator reports missing or invalid Full settings when `obs.edition=full`.
 
 ### Report
 
@@ -41,10 +53,10 @@ Platform checks run every `obs.interval` (default 5 s); data checks every `obs.d
 ### Alert email per environment
 
 ```
-obs.environments.koch.alerts.critical=email
-obs.environments.koch.alerts.warning=email
-obs.environments.koch.alerts.critical-email=platform-admin@koch.com
-obs.environments.koch.alerts.warning-email=platform-ops@koch.com
+obs.environments.sales.alerts.critical=email
+obs.environments.sales.alerts.warning=email
+obs.environments.sales.alerts.critical-email=platform-admin@company.com
+obs.environments.sales.alerts.warning-email=platform-ops@company.com
 ```
 
 Critical alerts go out at once; warnings in the digest (`obs.alerts.warning.digest`). Set `obs.mail.host`, `obs.mail.user` and `obs.mail.password`. Editable in **Configuration → Alerts and email**, with **Send test message**.
@@ -186,8 +198,6 @@ Set `obs.instances[n].server.log-dir` to the server's log folder. The service re
 
 In events and known-issue rules these sources are named `tomcat:catalina.log`, `jboss:server.log`, `liberty:messages.log` and so on, without the date, so a rule keeps working after the log rolls over. JBoss and Liberty rename a log when they roll it over; the renamed copy is not read again. Set `server.access-log=false` to skip the access log. When Tomcat runs inside Eclipse, `catalina` output goes to the Eclipse console; only the access log is in the folder.
 
-Files written before other servers were supported use `obs.instances[n].tomcat.log-dir` and `tomcat.access-log`: they still work, and are written as `server.*` the next time the environment is saved.
-
 ### JVM memory and threads (JMX)
 
 JMX gives:
@@ -232,7 +242,7 @@ Database monitoring is on by default. To keep the module away from the repositor
 - `obs.instances[n].database.enabled=false`;
 - or untick **Monitor the repository database** in the wizard.
 
-This stops the database ping and the heartbeat alerts for that environment. In Full it also stops the deeper database checks, and that environment's standby then needs **Only if the database answers** unticked (`obs.instances[n].standby.require-database-up=false`).
+This stops the database ping and the heartbeat alerts for that environment. In Full it also stops the deeper database checks, and that environment's standby can then only be activated by hand (automatic failover needs the database).
 
 ### Failover to a hot standby EBX
 
@@ -259,8 +269,6 @@ The standby's state is read with EBX's repository status request, `GET <url>/ebx
 
 Each environment's section shows where it stands, for example "automatic, not acting: host-a still holds the repository and its heartbeat is live". **Test** also shows who holds the repository.
 
-`obs.failover.enabled` and `standby.require-database-up` are no longer used: the choice is per environment, and automatic failover always needs the database.
-
 When automatic failover starts, or an administrator clicks **Activate now**:
 
 1. Its standby is sent `GET <url>/ebx/?activationKeyFromStandbyMode=<key>`. EBX makes the hand-over safe: the activated standby asks the main EBX (if it still runs) to shut down cleanly, and only then uses the repository.
@@ -276,8 +284,6 @@ curl -sS "http://ebx-standby:8080/ebx/?repositoryInformationRequest=state"
 curl -sS "http://ebx-standby:8080/ebx/?repositoryInformationRequest=info"
 curl -sS "http://ebx-standby:8080/ebx/?activationKeyFromStandbyMode=$EBX_ACTIVATION_KEY"
 ```
-
-The older single-environment settings (`obs.failover.instance` with `standby` or `standby-url`, `activation-key` and `require-database-up`) keep working; saving the Failover tab once moves them to their environment.
 
 ### Disaster-recovery (DR) environments
 
@@ -440,9 +446,9 @@ Spring and the libraries write warnings and errors only. Every line about an env
 
 ```
 INFO  ... Lifecycle           : STARTED EBX Observability 1.2.0 (Lite edition) on http port 48090 | settings ... | 2 environment(s): ft, dev1 | Java 21, PID 7212
-INFO  ... NotificationService : ALERT CRITICAL [env=ft "FT Phil"] ebx-down: EBX FT Phil is down | why: Connection refused (http://localhost:8080) | email to platform-admin@company.com, webhook
+INFO  ... NotificationService : ALERT CRITICAL [env=ft "Sales EU"] ebx-down: EBX Sales EU is down | why: Connection refused (http://localhost:8080) | email to platform-admin@company.com, webhook
 INFO  ... AlertingController  : ALERTS OFF [env=dev1] Alerts of dev1 switched off by admin for 4 h: planned upgrade.
-DEBUG ... CollectorService    : CHECK [env=ft "FT Phil"] overall=CRITICAL ebx=UNREACHABLE 2 ms (Connection refused) database=OFF jvm=OFF | took 3 ms
+DEBUG ... CollectorService    : CHECK [env=ft "Sales EU"] overall=CRITICAL ebx=UNREACHABLE 2 ms (Connection refused) database=OFF jvm=OFF | took 3 ms
 INFO  ... Lifecycle           : STOPPING after 3 h 12 min: stop requested with the stop script (ebx-data-observability.stop)
 ```
 
@@ -459,7 +465,7 @@ The defaults suit dozens of environments checked every 5 s with many people watc
 - **Safety limits**: EBX answers above 8 MB are not read; log reading is capped at 4 MB per file per cycle; notification queue 2,000 messages; secret files above 64 KB are refused.
 - **Browser**: every page asset and answer is compressed (scripts, styles, translations, JSON). A report open in a hidden browser tab stops refreshing and catches up the moment it is shown again, so many open tabs cost nothing. In English the page is not re-scanned for translation on each refresh. Each refresh updates the page frame by frame (cards, tiles, sections): a frame whose figures did not change is not touched, a changed one gets only its changed text updated in place, and a frame you are working in (a date being picked in **Log files**, a list open, a value being typed, text selected) is left alone until you leave it. Charts are redrawn together in one pass, and only the charts on screen ask for new points; the others load when scrolled into view.
 - **Out of memory**: the JVM is always started with `-XX:+ExitOnOutOfMemoryError`, so instead of running on half-broken it exits and the service manager (WinSW, systemd, launchd) restarts it.
-- **Memory**: for 50+ environments start the JVM with `-Xmx1g` (`set OBS_JAVA_OPTS=-Xmx1g` before `scripts\start.cmd`).
+- **Memory**: the service starts with `-Xmx2g` (`java-options=` in `start-options.properties`). Raise it for many environments or a long history, and keep it above `obs.store.memory-limit`.
 
 ## First start: guided setup
 
@@ -506,18 +512,19 @@ Double-click in the project folder:
 
 The windows close by themselves after a few seconds; when something goes wrong they stay open with the reason. The same from a command prompt: `scripts\start.cmd` (add `--no-browser` to skip the browser, `--logs` to show the log live), `scripts\stop.cmd`, `scripts\restart.cmd`, `scripts\status.cmd`; on Linux and macOS `scripts/start.sh` (also `--logs`), `stop.sh`, `restart.sh`, `status.sh`. They build the jar when it is missing, then run the scripts of the release package (`src/main/dist/`) on the project folder, so both behave the same. With `--logs` the log is shown from its first line while the service starts, then followed live; Ctrl+C stops showing it and the service keeps running. If the service stops while starting, the start script says so at once and shows the last log lines.
 
-**Port and data folder: `start-options.properties`.** The project folder has a small file read by every start, stop, status and restart script and by the double-click files:
+**Port, data folder and memory: `start-options.properties`.** The project folder has a small file read by every start, stop, status and restart script and by the double-click files:
 
 ```
 port=48090
 home=observability-data
+java-options=-Xms256m -Xmx2g
 ```
 
-It holds the defaults; change a value and restart. Its values win over `obs.server.port` and `obs.home` of `ebx-data-observability.properties`; empty a value (`port=`) to use the settings file instead. A relative `home` is inside the project folder. Stop and status find the service in the folder the file names.
+It holds the defaults; change a value and restart. Its values win over `obs.server.port` and `obs.home` of `ebx-data-observability.properties`; empty a value (`port=`) to use the settings file instead. A relative `home` is inside the project folder. `java-options` are the Java options of the service: `-Xmx` is the most memory it may use (2 GB by default; keep it above `obs.store.memory-limit`). Stop and status find the service in the folder the file names.
 
-For a single run, `--port` / `--home` win over the file, e.g. `scripts\start.cmd --port 9090 --home D:\obs-data`, `"Start EBX Observability.cmd" --port 9090` or `scripts/start.sh --port 9090` (or the environment variables `OBS_PORT` / `OBS_HOME`). The start script notes them in `ebx-data-observability.run.cmd` (`.run` on Linux and macOS), so stop and status find that run and a plain restart keeps them; a plain start goes back to `start-options.properties`. Configuration → **Server and storage** names the file and shows when the running port or folder came from it. Started directly with Java, the file is not read: use `java -Dobs.server.port=9090 -Dobs.home=D:/obs-data -jar target/ebx-data-observability.jar`.
+For a single run, `--port` / `--home` win over the file, e.g. `scripts\start.cmd --port 9090 --home D:\obs-data`, `"Start EBX Observability.cmd" --port 9090` or `scripts/start.sh --port 9090` (or the environment variables `OBS_PORT` / `OBS_HOME`; `OBS_JAVA_OPTS` for the Java options). The start script notes them in `ebx-data-observability.run.cmd` (`.run` on Linux and macOS), so stop and status find that run and a plain restart keeps them; a plain start goes back to `start-options.properties`. Configuration → **Server and storage** names the file and shows when the running port or folder came from it. Started directly with Java, the file is not read: use `java -Dobs.server.port=9090 -Dobs.home=D:/obs-data -jar target/ebx-data-observability.jar`.
 
-Other settings file: `set OBS_CONFIG=C:\path\my.properties` before starting. More memory for many environments: `set OBS_JAVA_OPTS=-Xmx1g`. To run it as a Windows service or a systemd unit, see the `service` folder.
+Other settings file: `set OBS_CONFIG=C:\path\my.properties` before starting. To run it as a Windows service or a systemd unit, see the `service` folder.
 
 ## Endpoints
 

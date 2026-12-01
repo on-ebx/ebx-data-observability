@@ -4,24 +4,26 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import com.on.ebx.observability.harness.FakeEbx;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.resttestclient.TestRestTemplate;
-import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
-import org.springframework.http.HttpEntity;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.client.EntityExchangeResult;
+import org.springframework.test.web.servlet.client.RestTestClient;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.Map;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -30,7 +32,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  * security roles, the report API, configuration changes, Prometheus and MCP.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@AutoConfigureTestRestTemplate
 class ApplicationIT {
 
     static final String ADMIN_PWD = "admin-secret";
@@ -40,8 +41,11 @@ class ApplicationIT {
     static FakeEbx ebx;
     static Path dir;
 
-    @Autowired
-    TestRestTemplate rest;
+    @LocalServerPort
+    int port;
+
+    /** No cookies kept between requests: each one signs in (or not) on its own, as a script would. */
+    RestTestClient rest;
 
     final ObjectMapper mapper = new ObjectMapper();
 
@@ -82,37 +86,98 @@ class ApplicationIT {
         registry.add("OBS_CONFIG", file::toString);
     }
 
+    @BeforeEach
+    void client() {
+        rest = RestTestClient.bindToServer(new JdkClientHttpRequestFactory()).baseUrl("http://localhost:" + port).build();
+    }
+
     @AfterAll
     static void stop() {
         ebx.close();
     }
 
-    private TestRestTemplate admin() {
-        return rest.withBasicAuth("admin", ADMIN_PWD);
+    /** A response: its status and its body as text. */
+    record Res(HttpStatusCode status, String body) {
+        HttpStatusCode getStatusCode() {
+            return status;
+        }
+
+        String getBody() {
+            return body;
+        }
     }
 
-    private TestRestTemplate viewer() {
-        return rest.withBasicAuth("viewer", VIEWER_PWD);
+    /** Sends a request as the given account (no sign-in when auth is null); a body is sent as JSON. */
+    private Res send(Consumer<HttpHeaders> auth, HttpMethod method, String path, Object body) {
+        RestTestClient.RequestBodySpec req = rest.method(method).uri(path).headers(h -> {
+            if (auth != null) {
+                auth.accept(h);
+            }
+        });
+        RestTestClient.RequestHeadersSpec<?> ready = body == null ? req : req.contentType(MediaType.APPLICATION_JSON).body(body);
+        EntityExchangeResult<String> r = ready.exchange().returnResult(String.class);
+        return new Res(r.getStatus(), r.getResponseBody());
+    }
+
+    /** Requests as admin, as viewer, or without a sign-in. */
+    private final class As {
+        private final Consumer<HttpHeaders> auth;
+
+        As(Consumer<HttpHeaders> auth) {
+            this.auth = auth;
+        }
+
+        Res getForEntity(String path) {
+            return send(auth, HttpMethod.GET, path, null);
+        }
+
+        String getForObject(String path) {
+            return getForEntity(path).body();
+        }
+
+        Res postForEntity(String path, Object body) {
+            return send(auth, HttpMethod.POST, path, body);
+        }
+
+        Res put(String path, Object body) {
+            return send(auth, HttpMethod.PUT, path, body);
+        }
+
+        Res delete(String path) {
+            return send(auth, HttpMethod.DELETE, path, null);
+        }
+    }
+
+    private As anonymous() {
+        return new As(null);
+    }
+
+    private As admin() {
+        return new As(h -> h.setBasicAuth("admin", ADMIN_PWD));
+    }
+
+    private As viewer() {
+        return new As(h -> h.setBasicAuth("viewer", VIEWER_PWD));
     }
 
     @Test
     void healthIsOpenAndApiNeedsALogin() {
-        assertThat(rest.getForEntity("/actuator/health", String.class).getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(rest.getForEntity("/api/v1/fleet", String.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
-        assertThat(viewer().getForEntity("/api/v1/fleet", String.class).getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(viewer().postForEntity("/api/v1/collect", null, String.class).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(anonymous().getForEntity("/actuator/health").getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(anonymous().getForEntity("/api/v1/fleet").getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(viewer().getForEntity("/api/v1/fleet").getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(viewer().postForEntity("/api/v1/collect", null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
     }
 
     @Test
     void checkNowFillsTheReportAndPrometheus() throws Exception {
-        assertThat(admin().postForEntity("/api/v1/collect", null, String.class).getStatusCode()).isEqualTo(HttpStatus.OK);
-        JsonNode fleet = mapper.readTree(viewer().getForObject("/api/v1/fleet", String.class));
+        assertThat(admin().postForEntity("/api/v1/collect", null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        JsonNode fleet = mapper.readTree(viewer().getForObject("/api/v1/fleet"));
         JsonNode it = fleet.path("instances").get(0);
         assertThat(it.path("id").asString()).isEqualTo("it");
         assertThat(it.path("health").path("status").asString()).isEqualTo("UP");
         assertThat(it.path("checks").get(0).path("rows").asLong()).isEqualTo(1250L);
         assertThat(it.path("overall").asString()).isEqualTo("OK");
-        String prometheus = rest.getForObject("/actuator/prometheus", String.class);
+        String prometheus = anonymous().getForObject("/actuator/prometheus");
         assertThat(prometheus).contains("ebx_obs_up").contains("instance=\"it\"");
     }
 
@@ -120,48 +185,48 @@ class ApplicationIT {
     void knownIssueRulesAddSearchRemove() throws Exception {
         Map<String, Object> rule = Map.of("text", "Benchmark properties file is not found", "owner", "it",
                 "reason", "add-on not licensed in tests", "expires", LocalDate.now().plusDays(30).toString());
-        ResponseEntity<String> added = admin().postForEntity("/api/v1/ignore-rules", rule, String.class);
+        Res added = admin().postForEntity("/api/v1/ignore-rules", rule);
         assertThat(added.getStatusCode()).isEqualTo(HttpStatus.OK);
         String id = mapper.readTree(added.getBody()).path("id").asString();
-        JsonNode list = mapper.readTree(viewer().getForObject("/api/v1/ignore-rules?q=benchmark", String.class));
+        JsonNode list = mapper.readTree(viewer().getForObject("/api/v1/ignore-rules?q=benchmark"));
         assertThat(list.path("rules").get(0).path("id").asString()).isEqualTo(id);
 
-        ResponseEntity<String> bad = admin().postForEntity("/api/v1/ignore-rules",
-                Map.of("text", ".*", "type", "regex", "owner", "it", "reason", "x", "expires", LocalDate.now().plusDays(1).toString()), String.class);
+        Res bad = admin().postForEntity("/api/v1/ignore-rules",
+                Map.of("text", ".*", "type", "regex", "owner", "it", "reason", "x", "expires", LocalDate.now().plusDays(1).toString()));
         assertThat(bad.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
 
-        admin().delete("/api/v1/ignore-rules/" + id);
-        JsonNode after = mapper.readTree(viewer().getForObject("/api/v1/ignore-rules?q=benchmark", String.class));
+        assertThat(admin().delete("/api/v1/ignore-rules/" + id).getStatusCode().is2xxSuccessful()).isTrue();
+        JsonNode after = mapper.readTree(viewer().getForObject("/api/v1/ignore-rules?q=benchmark"));
         assertThat(after.path("rules")).isEmpty();
         assertThat(Files.readString(dir.resolve("ebx-data-observability.properties"))).contains("# integration test configuration");
     }
 
     @Test
     void editionSwitchesBetweenLiteAndFull() throws Exception {
-        HttpHeaders h = new HttpHeaders();
-        h.setContentType(MediaType.APPLICATION_JSON);
-        ResponseEntity<String> r = admin().exchange("/api/v1/config/edition", HttpMethod.PUT,
-                new HttpEntity<>("{\"edition\":\"lite\"}", h), String.class);
+        Res r = admin().put("/api/v1/config/edition", Map.of("edition", "lite"));
         assertThat(r.getStatusCode()).isEqualTo(HttpStatus.OK);
-        JsonNode cfg = mapper.readTree(admin().getForObject("/api/v1/config", String.class));
+        JsonNode cfg = mapper.readTree(admin().getForObject("/api/v1/config"));
         assertThat(cfg.path("edition").asString()).isEqualTo("lite");
         assertThat(cfg.path("full").path("active").asBoolean()).isFalse();
 
-        admin().exchange("/api/v1/config/edition", HttpMethod.PUT, new HttpEntity<>("{\"edition\":\"full\"}", h), String.class);
-        assertThat(mapper.readTree(admin().getForObject("/api/v1/config", String.class)).path("edition").asString()).isEqualTo("full");
+        admin().put("/api/v1/config/edition", Map.of("edition", "full"));
+        assertThat(mapper.readTree(admin().getForObject("/api/v1/config")).path("edition").asString()).isEqualTo("full");
 
-        ResponseEntity<String> bad = admin().exchange("/api/v1/config/edition", HttpMethod.PUT,
-                new HttpEntity<>("{\"edition\":\"gold\"}", h), String.class);
+        Res bad = admin().put("/api/v1/config/edition", Map.of("edition", "gold"));
         assertThat(bad.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     }
 
-    private ResponseEntity<String> mcp(String token, String body) {
-        HttpHeaders h = new HttpHeaders();
-        h.setContentType(MediaType.APPLICATION_JSON);
-        if (token != null) {
-            h.setBearerAuth(token);
-        }
-        return rest.postForEntity("/mcp", new HttpEntity<>(body, h), String.class);
+    /** A JSON-RPC message to the MCP endpoint, with a bearer token when one is given. */
+    private Res mcp(String token, String body) {
+        EntityExchangeResult<String> r = rest.post().uri("/mcp")
+                .headers(h -> {
+                    if (token != null) {
+                        h.setBearerAuth(token);
+                    }
+                })
+                .contentType(MediaType.APPLICATION_JSON).body(body)
+                .exchange().returnResult(String.class);
+        return new Res(r.getStatus(), r.getResponseBody());
     }
 
     @Test

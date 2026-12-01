@@ -13,7 +13,7 @@
 
     <groupId>com.on.ebx.observability</groupId>
     <artifactId>ebx-data-observability</artifactId>
-    <version>1.0.0</version>
+    <version>1.1.0</version>
     <name>ebx-data-observability</name>
     <description>Health, data, database, JVM and Tomcat observability for one or many EBX environments; one code base with a Lite and a Full edition selected by obs.edition.</description>
 
@@ -118,18 +118,6 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-security-test</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <!-- TestRestTemplate for the whole-service tests (ApplicationIT) -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-resttestclient</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <!-- TestRestTemplate is built on RestTemplate, which lives in its own module since Spring Boot 4 -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-restclient</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

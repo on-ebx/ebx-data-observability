@@ -87,9 +87,9 @@ class SetupServiceTest {
         SetupService setup = service(cfg);
         setup.complete(new SetupService.Form("admin-pass-1", null, "lite", List.of(env("ft", "http://localhost:8080")),
                 null, null, null, null, null, null, null, false, null));
-        setup.complete(new SetupService.Form(null, null, null, List.of(env("koch", "http://localhost:9988"), env("ft", "http://localhost:8081")),
+        setup.complete(new SetupService.Form(null, null, null, List.of(env("sales", "http://localhost:9988"), env("ft", "http://localhost:8081")),
                 null, null, null, null, null, null, null, false, null));
-        assertThat(cfg.get().getInstances()).extracting(i -> i.getId()).containsExactly("koch", "ft");
+        assertThat(cfg.get().getInstances()).extracting(i -> i.getId()).containsExactly("sales", "ft");
         assertThat(cfg.get().findInstance("ft").getBaseUrl()).isEqualTo("http://localhost:8081");
     }
 
@@ -126,7 +126,7 @@ class SetupServiceTest {
         Path tomcat = Files.createDirectories(project.resolve("ebx-server"));
         assertThat(SetupService.projectFolder(home.toString(), tomcat.toString())).isEqualTo(project.toString().replace('\\', '/'));
         assertThat(SetupService.suggestId(project.toString())).isEqualTo("ft");
-        assertThat(SetupService.suggestId("C:/on/ebx/623/koch-workspace")).isEqualTo("koch");
+        assertThat(SetupService.suggestId("C:/on/ebx/623/sales-workspace")).isEqualTo("sales");
         assertThat(SetupService.ebxLogDir(home.toString(), home.resolve("ebx.properties").toString())).endsWith("ebxLog");
         assertThat(SetupService.embeddedDatabase(home.resolve("ebx.properties").toString())).isTrue();
     }
@@ -135,12 +135,12 @@ class SetupServiceTest {
     void namesWithSpacesAndDotsGetAnAutomaticId() throws Exception {
         Path file = dir.resolve("ebx-data-observability.properties");
         ConfigService cfg = new ConfigService(new MockEnvironment().withProperty("obs.config", file.toString()));
-        service(cfg).complete(new SetupService.Form("admin-pass-1", null, "lite", List.of(env("FT Phil 6.3", "http://localhost:8080")),
+        service(cfg).complete(new SetupService.Form("admin-pass-1", null, "lite", List.of(env("Sales EU 6.3", "http://localhost:8080")),
                 null, null, null, null, null, null, null, false, null));
-        assertThat(Files.readString(file)).contains("obs.instances[0].label=FT Phil 6.3");
+        assertThat(Files.readString(file)).contains("obs.instances[0].label=Sales EU 6.3");
         var in = cfg.get().getInstances().get(0);
-        assertThat(in.getId()).isEqualTo("ft-phil-6-3");
-        assertThat(in.getLabel()).isEqualTo("FT Phil 6.3");
-        assertThat(in.displayName()).isEqualTo("FT Phil 6.3");
+        assertThat(in.getId()).isEqualTo("sales-eu-6-3");
+        assertThat(in.getLabel()).isEqualTo("Sales EU 6.3");
+        assertThat(in.displayName()).isEqualTo("Sales EU 6.3");
     }
 }

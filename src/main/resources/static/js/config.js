@@ -91,7 +91,6 @@ export function loadConfig() {
     var fo = c.failover || {};
     $('foAfter').value = fo.afterFailures || 5; $('foCool').value = fo.cooldown || '';
     $('foWait').value = fo.activationTimeout || '';
-    $('foLegacy').classList.toggle('hidden', !fo.legacy);
     renderStandbys(c.instances);
     $('foState').textContent = fo.automatic ? fo.automatic + (fo.automatic === 1 ? ' environment fails' : ' environments fail') + ' over automatically.'
       : 'No environment fails over automatically: standbys are activated with Activate now.';

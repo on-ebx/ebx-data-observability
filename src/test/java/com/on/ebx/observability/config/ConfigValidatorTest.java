@@ -68,12 +68,9 @@ class ConfigValidatorTest {
                 "obs.edition=full",
                 "obs.full.oncall.provider=pagerduty",
                 "obs.full.archive.enabled=true",
-                "obs.failover.enabled=true",
-                "obs.failover.instance=nowhere",
                 ""));
         assertThat(has(ws, ConfigValidator.Level.ERROR, "pagerduty-routing-key")).isTrue();
         assertThat(has(ws, ConfigValidator.Level.ERROR, "obs.full.archive.url")).isTrue();
-        assertThat(has(ws, ConfigValidator.Level.ERROR, "obs.failover.instance")).isTrue();
     }
 
     @Test
@@ -124,7 +121,6 @@ class ConfigValidatorTest {
         List<ConfigValidator.Warning> ws = validate(BASE + String.join("\n",
                 "obs.instances[0].standby.mode=activate",
                 "obs.instances[0].standby.url=ebx-standby:8080",
-                "obs.failover.enabled=true",
                 ""));
         assertThat(has(ws, ConfigValidator.Level.ERROR, "obs.instances[0].standby.url")).isTrue();
         assertThat(has(ws, ConfigValidator.Level.ERROR, "obs.instances[0].standby.activation-key")).isTrue();

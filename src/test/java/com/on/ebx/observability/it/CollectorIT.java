@@ -211,7 +211,7 @@ class CollectorIT {
     @Test
     void tomcatLogsAndHttp5xx() throws Exception {
         Path logs = Files.createDirectories(dir.resolve("tomcat-logs"));
-        start("obs.instances[0].tomcat.log-dir=" + logs.toString().replace('\\', '/') + "\n");
+        start("obs.instances[0].server.log-dir=" + logs.toString().replace('\\', '/') + "\n");
         collector.runCycle();
         StringBuilder access = new StringBuilder();
         for (int i = 0; i < 30; i++) {

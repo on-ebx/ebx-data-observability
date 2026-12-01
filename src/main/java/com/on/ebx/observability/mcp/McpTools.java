@@ -3,7 +3,6 @@ package com.on.ebx.observability.mcp;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import com.on.ebx.observability.ai.SummaryService;
-import com.on.ebx.observability.alert.Alert;
 import com.on.ebx.observability.alert.AlertEngine;
 import com.on.ebx.observability.alert.IgnoreRuleService;
 import com.on.ebx.observability.collect.CollectorService;
@@ -237,10 +236,6 @@ public class McpTools {
                 + "Group by environment, put production first, and end with the top three actions.";
         return Map.of("description", "Daily EBX health brief",
                 "messages", List.of(Map.of("role", "user", "content", Map.of("type", "text", "text", text))));
-    }
-
-    public int openAlertCount() {
-        return (int) alerts.open().stream().filter(x -> x.getStatus() == Alert.Status.OPEN).count();
     }
 
     // ---------------------------------------------------------------- helpers

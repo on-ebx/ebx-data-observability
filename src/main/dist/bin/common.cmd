@@ -30,7 +30,10 @@ if %JAVA_MAJOR% lss 21 (
   echo Install Java 21, set JAVA_HOME, or copy a Java 21 runtime into "%APP_HOME%\jre".
   exit /b 1
 )
-if not defined OBS_JAVA_OPTS set "OBS_JAVA_OPTS=-Xms256m -Xmx1g"
+rem Java options: OBS_JAVA_OPTS, else java-options= of start-options.properties, else the default
+if defined OBS_JAVA_OPTS exit /b 0
+set "OBS_JAVA_OPTS=-Xms256m -Xmx2g"
+if exist "%BASE%\start-options.properties" for /f "usebackq tokens=1,* delims==" %%a in (`findstr /r /b /c:"java-options *=" "%BASE%\start-options.properties"`) do if not "%%b"=="" set "OBS_JAVA_OPTS=%%b"
 exit /b 0
 
 rem ---- the application: next to the scripts (package), or a build in target\ (source checkout)

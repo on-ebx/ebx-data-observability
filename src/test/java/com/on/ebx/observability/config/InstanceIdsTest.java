@@ -11,7 +11,7 @@ class InstanceIdsTest {
 
     @Test
     void slugKeepsLettersAndDigits() {
-        assertThat(InstanceIds.slug("FT Phil 6.3")).isEqualTo("ft-phil-6-3");
+        assertThat(InstanceIds.slug("Sales EU 6.3")).isEqualTo("sales-eu-6-3");
         assertThat(InstanceIds.slug("  Prod  (EU) ")).isEqualTo("prod-eu");
         assertThat(InstanceIds.slug("Recette Économie")).isEqualTo("recette-economie");
         assertThat(InstanceIds.slug("...")).isEqualTo("ebx");

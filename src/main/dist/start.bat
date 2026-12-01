@@ -18,7 +18,7 @@ rem Needs Java 21 or later. Looked for in this order: .\jre (a runtime copied
 rem next to this script), %JAVA_HOME%, then java on the PATH.
 rem Optional environment variables:
 rem   OBS_CONFIG      settings file   (default: .\ebx-data-observability.properties)
-rem   OBS_JAVA_OPTS   JVM options     (default: -Xms256m -Xmx1g)
+rem   OBS_JAVA_OPTS   JVM options     (default: java-options= of start-options.properties, else -Xms256m -Xmx2g)
 rem   OBS_MASTER_KEY  master key for ENC(...) passwords, when used
 rem   OBS_PORT, OBS_HOME  the same as --port and --home
 rem =====================================================================

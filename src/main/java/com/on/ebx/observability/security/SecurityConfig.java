@@ -82,7 +82,7 @@ public class SecurityConfig {
                     }
                     a.requestMatchers(HttpMethod.GET, "/api/v1/theme", "/api/v1/signin-info").permitAll();
                     a.requestMatchers(HttpMethod.GET, "/favicon.ico", "/favicon.svg", "/images/**", "/app.css", "/setup.html", "/setup.js", "/fields.js", "/i18n/**",
-                            "/signed-out.html", "/signin.html", "/signin.js", "/login/local", "/sso-test-done.html", "/sso-test-done.js").permitAll();
+                            "/signed-out.html", "/signin.html", "/signin.js", "/sso-test-done.html", "/sso-test-done.js").permitAll();
                     // first-run setup: the controller itself allows it only while needed, from this machine or for an admin
                     a.requestMatchers("/api/v1/setup/**").permitAll();
                     a.requestMatchers("/api/v1/admin/**", "/sso/test").hasRole("ADMIN");

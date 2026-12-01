@@ -130,7 +130,9 @@ public class McpController {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("protocolVersion", VERSIONS.contains(requested) ? requested : VERSIONS.get(0));
         out.put("capabilities", caps);
-        out.put("serverInfo", Map.of("name", "ebx-data-observability", "version", "1.1.0"));
+        // the version from the jar's manifest (pom.xml); "development" when run from the IDE
+        String version = McpController.class.getPackage().getImplementationVersion();
+        out.put("serverInfo", Map.of("name", "ebx-data-observability", "version", version == null ? "development" : version));
         out.put("instructions", "Read-only observability for ON EBX environments. Start with get_fleet_status, "
                 + "then list_alerts and explain_alert. Known issues are excluded from alerts; list_ignore_rules shows them.");
         return out;

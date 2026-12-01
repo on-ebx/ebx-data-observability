@@ -1,22 +1,27 @@
 package com.on.ebx.observability.security;
 
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
+import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
-import javax.xml.parsers.DocumentBuilder;
-import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.ByteArrayInputStream;
+import java.net.ConnectException;
 import java.net.ProxySelector;
 import java.net.URI;
 import java.net.URLEncoder;
+import java.net.UnknownHostException;
 import java.net.http.HttpClient;
+import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
+import java.nio.channels.ClosedChannelException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
@@ -28,6 +33,9 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import javax.net.ssl.SSLException;
+import javax.xml.parsers.DocumentBuilder;
+import javax.xml.parsers.DocumentBuilderFactory;
 
 /**
  * Checks single sign-on settings before they are used, from this server (it is the one that talks to the identity
@@ -269,7 +277,7 @@ public class SsoCheck {
     }
 
     private static Element ancestor(Element e, String ns, String name) {
-        for (org.w3c.dom.Node n = e.getParentNode(); n instanceof Element p; n = p.getParentNode()) {
+        for (Node n = e.getParentNode(); n instanceof Element p; n = p.getParentNode()) {
             if (name.equals(p.getLocalName()) && ns.equals(p.getNamespaceURI())) {
                 return p;
             }
@@ -279,19 +287,19 @@ public class SsoCheck {
 
     private static String reason(Exception e) {
         for (Throwable c = e; c != null; c = c.getCause() == c ? null : c.getCause()) {
-            if (c instanceof java.net.http.HttpConnectTimeoutException || c instanceof java.net.http.HttpTimeoutException) {
+            if (c instanceof HttpConnectTimeoutException || c instanceof HttpTimeoutException) {
                 return "no answer in time";
             }
-            if (c instanceof java.net.ConnectException || c instanceof java.nio.channels.ClosedChannelException) {
+            if (c instanceof ConnectException || c instanceof ClosedChannelException) {
                 return "nothing answers at that address (connection refused or blocked)";
             }
-            if (c instanceof java.net.UnknownHostException) {
+            if (c instanceof UnknownHostException) {
                 return "unknown host " + c.getMessage();
             }
-            if (c instanceof javax.net.ssl.SSLException) {
+            if (c instanceof SSLException) {
                 return "HTTPS failed (" + firstLine(String.valueOf(c.getMessage())) + "): if the certificate is signed by your company, add its CA to Java's trust store";
             }
-            if (c instanceof java.nio.file.NoSuchFileException) {
+            if (c instanceof NoSuchFileException) {
                 return "file not found";
             }
         }

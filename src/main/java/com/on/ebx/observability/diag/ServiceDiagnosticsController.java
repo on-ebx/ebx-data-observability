@@ -74,9 +74,9 @@ public class ServiceDiagnosticsController {
                 .body(body);
     }
 
-    @ExceptionHandler({IllegalStateException.class, IllegalArgumentException.class})
-    public ResponseEntity<Map<String, Object>> problem(RuntimeException e) {
-        HttpStatus s = e instanceof IllegalArgumentException ? HttpStatus.BAD_REQUEST : HttpStatus.NOT_FOUND;
-        return ResponseEntity.status(s).body(Map.of("error", e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+    /** No log file for the period: nothing to download (other problems: ApiErrors). */
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity<Map<String, Object>> noLogs(IllegalStateException e) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", String.valueOf(e.getMessage())));
     }
 }

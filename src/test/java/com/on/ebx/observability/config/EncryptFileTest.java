@@ -1,7 +1,6 @@
 package com.on.ebx.observability.config;
 
 import tools.jackson.databind.ObjectMapper;
-import com.on.ebx.observability.api.ConfigController;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.mock.env.MockEnvironment;
@@ -39,7 +38,7 @@ class EncryptFileTest {
         SecretResolver r = new SecretResolver(new ObjectMapper());
         r.attach(cfg);
 
-        int n = cfg.encryptPlainSecrets(ConfigController::isSecretKey, r::encrypt);
+        int n = cfg.encryptPlainSecrets(SecretKeys::isSecret, r::encrypt);
 
         assertThat(n).isEqualTo(2);
         String text = Files.readString(file);
@@ -49,6 +48,6 @@ class EncryptFileTest {
         assertThat(r.resolve(cfg.get().getInstances().get(0).getPassword())).isEqualTo("pa=ss");
         assertThat(r.resolve(cfg.get().getAi().getLlm().getApiKey())).isEqualTo("sk-123");
         assertThat(Files.list(dir).map(f -> f.getFileName().toString())).noneMatch(name -> name.endsWith(".bak") || name.endsWith(".tmp"));
-        assertThat(cfg.encryptPlainSecrets(ConfigController::isSecretKey, r::encrypt)).isZero();
+        assertThat(cfg.encryptPlainSecrets(SecretKeys::isSecret, r::encrypt)).isZero();
     }
 }

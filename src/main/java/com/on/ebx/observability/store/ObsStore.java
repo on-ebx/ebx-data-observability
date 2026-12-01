@@ -21,10 +21,19 @@ import java.sql.Types;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Local DuckDB store: metric samples, events, alerts and AI proposals.
@@ -54,8 +63,8 @@ public class ObsStore {
     private final AtomicLong dropped = new AtomicLong();
     private final Path dbFile;
     private final ConfigService config;
-    private final java.util.concurrent.LinkedBlockingQueue<Object> buffer;
-    private final java.util.concurrent.ScheduledExecutorService writer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+    private final LinkedBlockingQueue<Object> buffer;
+    private final ScheduledExecutorService writer = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "obs-store-writer");
         t.setDaemon(true);
         return t;
@@ -64,7 +73,7 @@ public class ObsStore {
 
     public ObsStore(ConfigService config) throws Exception {
         this.config = config;
-        this.buffer = new java.util.concurrent.LinkedBlockingQueue<>(Math.max(1000, config.get().getStore().getMaxBuffered()));
+        this.buffer = new LinkedBlockingQueue<>(Math.max(1000, config.get().getStore().getMaxBuffered()));
         Path data = config.get().dataDir();
         Files.createDirectories(data);
         this.dbFile = data.resolve("observability.duckdb");
@@ -92,7 +101,7 @@ public class ObsStore {
             }
         }
         long every = Math.max(100, config.get().getStore().getFlushInterval() == null ? 1000 : config.get().getStore().getFlushInterval().toMillis());
-        writer.scheduleWithFixedDelay(this::flushQuietly, every, every, java.util.concurrent.TimeUnit.MILLISECONDS);
+        writer.scheduleWithFixedDelay(this::flushQuietly, every, every, TimeUnit.MILLISECONDS);
         LOG.info("Observability store: {}", dbFile);
     }
 
@@ -125,7 +134,7 @@ public class ObsStore {
     private void flushQuietly() {
         try {
             flush();
-        } catch (Throwable t) {
+        } catch (RuntimeException t) {
             LOG.warn("store flush failed: {}", t.toString());
         }
     }
@@ -322,12 +331,12 @@ public class ObsStore {
 
     /** "488.2 MiB", "2.0 GiB", "512 KB" or "1024 bytes" as bytes; -1 when not a size. */
     static long parseSize(String text) {
-        java.util.regex.Matcher m = text == null ? null
-                : java.util.regex.Pattern.compile("(?i)\\s*([\\d.]+)\\s*(bytes?|b|kib|kb|mib|mb|gib|gb|tib|tb)?\\s*").matcher(text);
+        Matcher m = text == null ? null
+                : Pattern.compile("(?i)\\s*([\\d.]+)\\s*(bytes?|b|kib|kb|mib|mb|gib|gb|tib|tb)?\\s*").matcher(text);
         if (m == null || !m.matches()) {
             return -1;
         }
-        String unit = m.group(2) == null ? "b" : m.group(2).toLowerCase(java.util.Locale.ROOT);
+        String unit = m.group(2) == null ? "b" : m.group(2).toLowerCase(Locale.ROOT);
         long factor = switch (unit) {
             case "kib" -> 1L << 10;
             case "kb" -> 1_000L;
@@ -484,8 +493,9 @@ public class ObsStore {
         List<Object> args = new ArrayList<>();
         args.add(Instant.now().minus(Duration.ofHours(Math.max(1, hours))).toEpochMilli());
         if (query != null && !query.isBlank()) {
-            sql.append(" AND (message ILIKE ? OR source ILIKE ? OR category ILIKE ?)");
-            String like = "%" + query.trim() + "%";
+            // the words are matched as typed: % and _ are not wildcards
+            sql.append(" AND (message ILIKE ? ESCAPE '\\' OR source ILIKE ? ESCAPE '\\' OR category ILIKE ? ESCAPE '\\')");
+            String like = "%" + likeLiteral(query.trim()) + "%";
             args.add(like);
             args.add(like);
             args.add(like);
@@ -527,8 +537,9 @@ public class ObsStore {
         StringBuilder sql = new StringBuilder("ts >= ?");
         args.add(Instant.now().minus(Duration.ofHours(Math.max(1, hours))).toEpochMilli());
         if (query != null && !query.isBlank()) {
-            sql.append(" AND (message ILIKE ? OR source ILIKE ? OR category ILIKE ?)");
-            String like = "%" + query.trim() + "%";
+            // the words are matched as typed: % and _ are not wildcards
+            sql.append(" AND (message ILIKE ? ESCAPE '\\' OR source ILIKE ? ESCAPE '\\' OR category ILIKE ? ESCAPE '\\')");
+            String like = "%" + likeLiteral(query.trim()) + "%";
             args.add(like);
             args.add(like);
             args.add(like);
@@ -545,6 +556,11 @@ public class ObsStore {
             sql.append(" AND ignored_by IS NULL");
         }
         return sql.toString();
+    }
+
+    /** Text for ILIKE ... ESCAPE '\' that matches itself: \, % and _ are escaped. */
+    static String likeLiteral(String text) {
+        return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
     /** Page {@code page} (from 1) of {@code size} rows (10, 50 or 100) of the events that match the filter. */
@@ -596,12 +612,12 @@ public class ObsStore {
      * {@code dryRun} only counts. Returns the number of events (to be) deleted. The space is given back to the file.
      */
     public synchronized long deleteEvents(List<Long> ids, boolean similar, boolean dryRun) {
-        List<Long> list = ids == null ? List.of() : ids.stream().filter(java.util.Objects::nonNull).distinct().limit(1000).toList();
+        List<Long> list = ids == null ? List.of() : ids.stream().filter(Objects::nonNull).distinct().limit(1000).toList();
         if (list.isEmpty()) {
             return 0;
         }
         flush();
-        String in = String.join(",", java.util.Collections.nCopies(list.size(), "?"));
+        String in = String.join(",", Collections.nCopies(list.size(), "?"));
         String where = similar ? "e.id IN (" + in + ") OR " + String.format(SIMILAR, in) : "e.id IN (" + in + ")";
         List<Object> args = new ArrayList<>(list);
         if (similar) {

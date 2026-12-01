@@ -1,17 +1,24 @@
 package com.on.ebx.observability.failover;
 
 import com.on.ebx.observability.collect.Probes;
+import com.on.ebx.observability.config.ConnectionRules;
 import com.on.ebx.observability.config.ObsConfig;
 import org.springframework.stereotype.Component;
 
 import java.sql.Connection;
-import java.sql.DriverManager;
+import java.sql.DatabaseMetaData;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 /**
@@ -71,13 +78,12 @@ public class RepositoryOwnership {
         }
         Probes.loadDriver(t.url());
         int timeout = (int) Math.max(1, in.getTimeout().getSeconds());
-        DriverManager.setLoginTimeout(timeout);
-        try (Connection c = DriverManager.getConnection(t.url(), p)) {
+        try (Connection c = ConnectionRules.connect(t.url(), p, Duration.ofSeconds(timeout))) {
             c.setReadOnly(true);
             String name = found.getOrDefault(key(in, t.url(), table), table);
             try {
                 return new Reading(true, name, holders(c, name, timeout), null);
-            } catch (java.sql.SQLException first) {
+            } catch (SQLException first) {
                 // not under that name (another prefix, case or schema): look the table up in the database's catalogue
                 String other = locate(c, prefix);
                 if (other == null || other.equals(name)) {
@@ -95,13 +101,13 @@ public class RepositoryOwnership {
     }
 
     /** Where the RRO table was found when it is not at its expected name (per environment, database and expected name). */
-    private final java.util.Map<String, String> found = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, String> found = new ConcurrentHashMap<>();
 
     private static String key(ObsConfig.Instance in, String url, String table) {
         return in.getId() + "|" + url + "|" + table;
     }
 
-    private static List<Holder> holders(Connection c, String table, int timeout) throws java.sql.SQLException {
+    private static List<Holder> holders(Connection c, String table, int timeout) throws SQLException {
         String sql = "SELECT id, host_name, host_address, heart_beat_count, heart_beat_interval, heart_beat_time FROM " + table + " WHERE state = 'O'";
         try (PreparedStatement s = c.prepareStatement(sql)) {
             s.setQueryTimeout(timeout);
@@ -120,16 +126,16 @@ public class RepositoryOwnership {
      * table ending in RRO that has EBX's heart_beat_count column. Returned as a quoted, schema-qualified name; null when
      * none (or several) is found.
      */
-    static String locate(Connection c, String prefix) throws java.sql.SQLException {
-        java.sql.DatabaseMetaData md = c.getMetaData();
+    static String locate(Connection c, String prefix) throws SQLException {
+        DatabaseMetaData md = c.getMetaData();
         String q = md.getIdentifierQuoteString() == null || md.getIdentifierQuoteString().isBlank() ? "" : md.getIdentifierQuoteString().trim();
         List<String[]> hits = new ArrayList<>();
         for (String pattern : new String[] {"%RRO", "%rro"}) {
             try (ResultSet rs = md.getTables(null, null, pattern, new String[] {"TABLE"})) {
                 while (rs.next()) {
                     String schema = rs.getString("TABLE_SCHEM"), name = rs.getString("TABLE_NAME");
-                    if (name != null && name.toUpperCase(java.util.Locale.ROOT).endsWith("RRO")
-                            && hits.stream().noneMatch(h -> h[1].equals(name) && java.util.Objects.equals(h[0], schema))) {
+                    if (name != null && name.toUpperCase(Locale.ROOT).endsWith("RRO")
+                            && hits.stream().noneMatch(h -> h[1].equals(name) && Objects.equals(h[0], schema))) {
                         hits.add(new String[] {schema, name, rs.getString("TABLE_CAT")});
                     }
                 }
@@ -145,14 +151,14 @@ public class RepositoryOwnership {
         return (h[0] == null || h[0].isBlank() ? "" : q + h[0] + q + ".") + q + h[1] + q;
     }
 
-    private static boolean hasHeartBeat(java.sql.DatabaseMetaData md, String[] h) {
+    private static boolean hasHeartBeat(DatabaseMetaData md, String[] h) {
         try (ResultSet rs = md.getColumns(h[2], h[0], h[1], null)) {
             while (rs.next()) {
                 if ("heart_beat_count".equalsIgnoreCase(rs.getString("COLUMN_NAME"))) {
                     return true;
                 }
             }
-        } catch (java.sql.SQLException e) {
+        } catch (SQLException e) {
             return false;
         }
         return false;

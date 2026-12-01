@@ -9,24 +9,30 @@ import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.config.ConfigValidator;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.notify.NotificationService;
+import com.on.ebx.observability.security.SsoState;
 import com.on.ebx.observability.store.ObsStore;
 import com.on.ebx.observability.store.StoredEvent;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Read API behind the live report (viewer role), plus "check now". */
 @RestController
@@ -40,9 +46,13 @@ public class ApiController {
     private final ObsStore store;
     private final SummaryService summary;
     private final NotificationService notifier;
+    private final SsoState sso;
+    private final ObjectMapper mapper;
 
     public ApiController(ConfigService config, ConfigValidator validator, CollectorService collector, AlertEngine alerts,
-                         ObsStore store, SummaryService summary, NotificationService notifier) {
+                         ObsStore store, SummaryService summary, NotificationService notifier, SsoState sso, ObjectMapper mapper) {
+        this.sso = sso;
+        this.mapper = mapper;
         this.config = config;
         this.validator = validator;
         this.collector = collector;
@@ -102,9 +112,9 @@ public class ApiController {
 
     private record CachedSeries(long at, List<double[]> points) { }
 
-    private final Map<String, CachedSeries> seriesCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, CachedSeries> seriesCache = new ConcurrentHashMap<>();
 
-    @org.springframework.web.bind.annotation.ExceptionHandler(IllegalArgumentException.class)
+    @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> badRequest(IllegalArgumentException e) {
         return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
     }
@@ -171,7 +181,7 @@ public class ApiController {
     }
 
     /** Saves the layout for the signed-in user (viewers too: it only changes their own screen). */
-    @org.springframework.web.bind.annotation.PutMapping(value = "/me/layout", consumes = "application/json")
+    @PutMapping(value = "/me/layout", consumes = "application/json")
     public Map<String, Object> saveLayout(@RequestBody String json, Authentication auth) {
         if (auth == null) {
             throw new IllegalArgumentException("Sign in first.");
@@ -180,7 +190,7 @@ public class ApiController {
             throw new IllegalArgumentException("The layout must be a JSON object under 64 KB.");
         }
         try {
-            new tools.jackson.databind.ObjectMapper().readTree(json);
+            mapper.readTree(json);
         } catch (Exception e) {
             throw new IllegalArgumentException("The layout is not valid JSON.");
         }
@@ -189,7 +199,7 @@ public class ApiController {
     }
 
     /** Back to the standard layout. */
-    @org.springframework.web.bind.annotation.DeleteMapping("/me/layout")
+    @DeleteMapping("/me/layout")
     public Map<String, Object> resetLayout(Authentication auth) {
         if (auth != null) {
             store.deletePref(auth.getName(), LAYOUT);
@@ -197,12 +207,16 @@ public class ApiController {
         return Map.of("reset", true);
     }
 
-    @GetMapping("/ai/summary")
+    /*
+     * Asking the AI is a POST: it sends text to the AI provider and spends the daily token budget, so it must not be
+     * triggered by a link or an image on another site (POST is checked by SameOriginFilter). Viewers may ask.
+     */
+    @PostMapping("/ai/summary")
     public Map<String, Object> aiSummary(@RequestParam(required = false) String instance) {
         return summary.summarize(instance);
     }
 
-    @GetMapping("/ai/explain/{alertId}")
+    @PostMapping("/ai/explain/{alertId}")
     public Map<String, Object> explain(@PathVariable String alertId) {
         return summary.explain(alertId);
     }
@@ -210,14 +224,14 @@ public class ApiController {
     @GetMapping("/me")
     public Map<String, Object> me(Authentication auth) {
         List<String> roles = auth.getAuthorities().stream().map(GrantedAuthority::getAuthority).toList();
-        ObsConfig.Sso sso = config.get().getSecurity().getSso();
+        ObsConfig.Sso saved = config.get().getSecurity().getSso();
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("user", auth.getName());
         out.put("admin", roles.contains("ROLE_ADMIN"));
         out.put("roles", roles);
         // with single sign-on on, sign-ins are sessions that can be ended (Sign out)
-        boolean ssoOn = com.on.ebx.observability.security.SsoState.active(sso);
-        out.put("sso", ssoOn ? sso.effectiveType() : null);
+        boolean ssoOn = sso.active(saved);
+        out.put("sso", ssoOn ? saved.effectiveType() : null);
         out.put("signOut", ssoOn);
         return out;
     }

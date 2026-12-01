@@ -36,7 +36,11 @@ public class LoginThrottle {
 
     @EventListener
     public void onFailure(AuthenticationFailureBadCredentialsEvent e) {
-        String ip = address(e.getAuthentication().getDetails());
+        recordFailure(address(e.getAuthentication().getDetails()));
+    }
+
+    /** A wrong password or token from this address (also used by the MCP and metrics token checks). */
+    public void recordFailure(String ip) {
         if (ip == null) {
             return;
         }
@@ -75,7 +79,9 @@ public class LoginThrottle {
         return new OncePerRequestFilter() {
             @Override
             protected void doFilterInternal(HttpServletRequest req, HttpServletResponse rsp, FilterChain chain) throws ServletException, IOException {
-                if (blocked(req.getRemoteAddr())) {
+                // only new password attempts are stopped: people already signed in (session, single sign-on) behind the same
+                // address (a proxy, a company network) keep working
+                if (passwordAttempt(req) && blocked(req.getRemoteAddr())) {
                     rsp.setStatus(429);
                     rsp.setHeader("Retry-After", "900");
                     rsp.setContentType("application/json");
@@ -85,6 +91,12 @@ public class LoginThrottle {
                 chain.doFilter(req, rsp);
             }
         };
+    }
+
+    /** A built-in account's password: HTTP basic, or the form of the sign-in page. */
+    static boolean passwordAttempt(HttpServletRequest req) {
+        String auth = req.getHeader("Authorization");
+        return (auth != null && auth.regionMatches(true, 0, "Basic ", 0, 6)) || "/login/direct".equals(req.getServletPath());
     }
 
     private static String address(Object details) {

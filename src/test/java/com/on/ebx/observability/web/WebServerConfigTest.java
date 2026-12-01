@@ -3,10 +3,14 @@ package com.on.ebx.observability.web;
 import tools.jackson.databind.ObjectMapper;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
+import org.apache.catalina.valves.RemoteIpValve;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.List;
+import java.util.regex.Pattern;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -49,5 +53,24 @@ class WebServerConfigTest {
         assertThat(WebServerConfig.checkKeyStore(https, secrets)).contains("no entry named 'nope'");
         https.setKeyAlias("obs");
         assertThat(WebServerConfig.checkKeyStore(https, secrets)).isNull();
+    }
+
+    @Test
+    void onlyTheListedProxiesAreTrustedForForwardedHeaders() {
+        TomcatServletWebServerFactory none = new TomcatServletWebServerFactory();
+        WebServerConfig.trustProxies(none, List.of());
+        assertThat(none.getEngineValves()).isEmpty();
+
+        TomcatServletWebServerFactory f = new TomcatServletWebServerFactory();
+        WebServerConfig.trustProxies(f, List.of("10.0.0.5", "::1"));
+        RemoteIpValve v = (RemoteIpValve) f.getEngineValves().iterator().next();
+        Pattern trusted = Pattern.compile(v.getInternalProxies());
+        assertThat(trusted.matcher("10.0.0.5").matches()).isTrue();
+        assertThat(trusted.matcher("::1").matches()).isTrue();
+        // not Tomcat's default (every private network), and no look-alikes
+        assertThat(trusted.matcher("10.0.0.6").matches()).isFalse();
+        assertThat(trusted.matcher("10.0.0.50").matches()).isFalse();
+        assertThat(trusted.matcher("192.168.1.1").matches()).isFalse();
+        assertThat(v.getHostHeader()).isEqualTo("X-Forwarded-Host");
     }
 }

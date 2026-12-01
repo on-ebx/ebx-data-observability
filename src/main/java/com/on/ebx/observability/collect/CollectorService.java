@@ -29,6 +29,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 /**
  * Runs one collection cycle per interval: every enabled EBX environment
@@ -70,7 +73,7 @@ public class CollectorService {
         return t;
     });
     private final ExecutorService workers;
-    private final java.util.concurrent.atomic.AtomicBoolean manualRunning = new java.util.concurrent.atomic.AtomicBoolean();
+    private final AtomicBoolean manualRunning = new AtomicBoolean();
     private volatile Instant lastPurge = Instant.EPOCH;
     private volatile Instant lastCycle;
 
@@ -79,7 +82,7 @@ public class CollectorService {
                             FullEdition full, FailoverService failover) {
         this.failover = failover;
         int threads = Math.max(1, Math.min(64, config.get().getWorkers()));
-        java.util.concurrent.atomic.AtomicInteger n = new java.util.concurrent.atomic.AtomicInteger();
+        AtomicInteger n = new AtomicInteger();
         this.workers = Executors.newFixedThreadPool(threads, r -> {
             Thread t = new Thread(r, "obs-probe-" + n.incrementAndGet());
             t.setDaemon(true);
@@ -134,7 +137,8 @@ public class CollectorService {
     private void scheduledCycle() {
         try {
             runCycle(false);
-        } catch (Throwable t) {
+        } catch (Exception | LinkageError t) {
+            // the loop must go on: the next cycle is scheduled below whatever happened (out of memory ends the JVM)
             LOG.error("Collection cycle failed", t);
         } finally {
             Duration interval = config.get().getInterval();
@@ -195,7 +199,8 @@ public class CollectorService {
                 CURRENT.set(now);
                 try {
                     collect(cfg, in, force);
-                } catch (Throwable t) {
+                } catch (Exception | LinkageError t) {
+                    // one environment never stops the others (a JMX client class missing is a LinkageError)
                     LOG.warn("Collection of {} failed: {}", in.getId(), t.toString());
                 } finally {
                     CURRENT.remove();
@@ -269,7 +274,7 @@ public class CollectorService {
         }
     }
 
-    private <T> T timed(Snapshot s, String name, java.util.function.Supplier<T> check) {
+    private <T> T timed(Snapshot s, String name, Supplier<T> check) {
         Running r = CURRENT.get();
         if (r != null) {
             r.step = name;

@@ -22,28 +22,30 @@ public class SsoState {
     public record Test(Instant at, boolean ok, String user, String email, List<String> groups, List<String> roles, String reason,
                        Map<String, String> attributes, String error, String fingerprint, String type) { }
 
-    private static volatile String runningType = "none";
-    private static volatile String runningFingerprint = "";
-    private static volatile boolean started;
-    private static volatile Test last;
+    // what this run loaded: set once at start by the security configuration, read by every request
+    private volatile String runningType = "none";
+    private volatile String runningFingerprint = "";
+    private volatile boolean started;
+    private volatile Test last;
 
     /** Called once at start with the settings the identity provider is loaded with. */
-    static void started(ObsConfig.Sso sso) {
+    void started(ObsConfig.Sso sso) {
         runningType = sso.effectiveType();
         runningFingerprint = fingerprint(sso);
         started = true;
     }
 
-    public static String runningType() {
+    /** The single sign-on this run started with: none, oidc or saml2 (changes apply at the next start). */
+    public String running() {
         return runningType;
     }
 
-    public static String runningFingerprint() {
+    public String runningFingerprint() {
         return runningFingerprint;
     }
 
     /** True when the provider settings in the file are the ones loaded at start (no restart needed to test them). */
-    public static boolean loaded(ObsConfig.Sso saved) {
+    public boolean loaded(ObsConfig.Sso saved) {
         if (!started) {
             return true;   // not known yet (start-up)
         }
@@ -51,7 +53,7 @@ public class SsoState {
     }
 
     /** Single sign-on is switched on in the file and its provider is loaded: sign-ins go through it. */
-    public static boolean active(ObsConfig.Sso saved) {
+    public boolean active(ObsConfig.Sso saved) {
         return saved.active() && runningType.equals(saved.effectiveType());
     }
 
@@ -74,10 +76,6 @@ public class SsoState {
         }
     }
 
-    public static Test lastTest() {
-        return last;
-    }
-
     public Test last() {
         return last;
     }
@@ -87,7 +85,7 @@ public class SsoState {
     }
 
     /** The latest test went through with the provider loaded now. */
-    public static boolean tested() {
+    public boolean tested() {
         Test t = last;
         return t != null && t.ok() && runningFingerprint.equals(t.fingerprint());
     }

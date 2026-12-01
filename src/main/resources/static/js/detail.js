@@ -159,7 +159,7 @@ export function showAiAnswer(out, r) {
 export function aiSummary(instance, out) {
   out.classList.remove('hidden');
   out.textContent = 'Preparing summary...';
-  api('GET', 'api/v1/ai/summary' + (instance ? '?instance=' + encodeURIComponent(instance) : '')).then(function (r) { showAiAnswer(out, r); })
+  api('POST', 'api/v1/ai/summary' + (instance ? '?instance=' + encodeURIComponent(instance) : '')).then(function (r) { showAiAnswer(out, r); })
     .catch(function (e) { out.textContent = 'Summary failed: ' + e.message; });
 }
 export function fillInstanceSelects(list) {

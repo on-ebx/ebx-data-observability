@@ -69,21 +69,21 @@ class SsoTest {
     @Test
     void directSignInFollowsItsSettingOnlyWhileSingleSignOnIsOn() {
         ObsConfig.Sso s = sso("ops", null, null, null);
-        SsoState.started(s);   // the provider is loaded
+        SsoState state = new SsoState();
+        state.started(s);   // the provider is loaded
         // single sign-on off: the built-in accounts always work, whatever direct-access says
         s.setDirectAccess("off");
-        assertThat(SsoState.active(s)).isFalse();
-        assertThat(DirectAccessFilter.allowed(s, null)).isTrue();
+        assertThat(state.active(s)).isFalse();
+        assertThat(DirectAccessFilter.allowed(state, s, null)).isTrue();
         // on: off means off
         s.setEnabled(true);
-        assertThat(SsoState.active(s)).isTrue();
-        assertThat(DirectAccessFilter.allowed(s, null)).isFalse();
+        assertThat(state.active(s)).isTrue();
+        assertThat(DirectAccessFilter.allowed(state, s, null)).isFalse();
         s.setDirectAccess("any");
-        assertThat(DirectAccessFilter.allowed(s, null)).isTrue();
+        assertThat(DirectAccessFilter.allowed(state, s, null)).isTrue();
         // provider settings changed since the start: not loaded, so single sign-on is not in use until a restart
         s.getOidc().setClientId("another");
-        assertThat(SsoState.loaded(s)).isFalse();
-        SsoState.started(new ObsConfig.Sso());
+        assertThat(state.loaded(s)).isFalse();
     }
 
     @Test

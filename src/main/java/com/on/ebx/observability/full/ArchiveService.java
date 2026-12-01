@@ -1,6 +1,8 @@
 package com.on.ebx.observability.full;
 
 import com.on.ebx.observability.alert.Alert;
+import com.on.ebx.observability.collect.Probes;
+import com.on.ebx.observability.config.ConnectionRules;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
 import com.on.ebx.observability.store.ObsStore;
@@ -10,11 +12,11 @@ import org.springframework.stereotype.Component;
 
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
-import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.sql.Types;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
@@ -63,8 +65,8 @@ public class ArchiveService {
             p.setProperty("password", pwd);
         }
         String prefix = a.getTablePrefix() == null ? "OBS_" : a.getTablePrefix().replaceAll("[^A-Za-z0-9_]", "");
-        com.on.ebx.observability.collect.Probes.loadDriver(a.getUrl());
-        try (Connection c = DriverManager.getConnection(a.getUrl(), p)) {
+        Probes.loadDriver(a.getUrl());
+        try (Connection c = ConnectionRules.connect(a.getUrl(), p, Duration.ofSeconds(30))) {
             boolean oracle = a.getUrl().startsWith("jdbc:oracle:");
             String text = oracle ? "VARCHAR2" : "VARCHAR";
             String num = oracle ? "NUMBER(19)" : "BIGINT";

@@ -1,10 +1,16 @@
 package com.on.ebx.observability.config;
 
+import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Typed view of every "obs.*" key in ebx-data-observability.properties.
@@ -12,6 +18,9 @@ import java.util.Map;
  * "base-url" maps to baseUrl, "24h" to a Duration, and so on.
  */
 public class ObsConfig {
+
+    /** Shortest bearer token accepted (MCP clients, Prometheus scraper): there is no user name, so it must not be guessable. */
+    public static final int MIN_TOKEN_LENGTH = 32;
 
     private String edition = "lite";
     private String home = "./observability-data";
@@ -146,7 +155,7 @@ public class ObsConfig {
          * Standby (repository state S) is its expected state: shown as STANDBY, the environment stays OK and raises no alert.
          */
         public boolean isDr() {
-            String e = environment == null ? "" : environment.trim().toLowerCase(java.util.Locale.ROOT);
+            String e = environment == null ? "" : environment.trim().toLowerCase(Locale.ROOT);
             return e.equals("dr") || e.equals("disaster-recovery") || e.equals("disaster recovery");
         }
         public String getEnvironment() { return environment; }
@@ -224,7 +233,7 @@ public class ObsConfig {
 
         /** tomcat, jboss, liberty or auto */
         public String effectiveType() {
-            String t = type == null ? "" : type.trim().toLowerCase(java.util.Locale.ROOT);
+            String t = type == null ? "" : type.trim().toLowerCase(Locale.ROOT);
             if (t.equals("wildfly") || t.equals("jboss-eap") || t.equals("eap")) {
                 return "jboss";
             }
@@ -273,20 +282,20 @@ public class ObsConfig {
         public void setOffReason(String offReason) { this.offReason = offReason; }
 
         /** The time they come back on by themselves, or null (until switched on). */
-        public java.time.Instant until() {
+        public Instant until() {
             try {
-                return offUntil == null || offUntil.isBlank() ? null : java.time.Instant.parse(offUntil.trim());
+                return offUntil == null || offUntil.isBlank() ? null : Instant.parse(offUntil.trim());
             } catch (Exception e) {
                 return null;
             }
         }
 
         /** Alerts apply now: on, or switched off until a time that has passed. */
-        public boolean active(java.time.Instant now) {
+        public boolean active(Instant now) {
             if (enabled) {
                 return true;
             }
-            java.time.Instant u = until();
+            Instant u = until();
             return u != null && !now.isBefore(u);
         }
     }
@@ -305,7 +314,7 @@ public class ObsConfig {
         private String trigger;
 
         public String effectiveTrigger() {
-            String t = trigger == null ? "" : trigger.trim().toLowerCase(java.util.Locale.ROOT);
+            String t = trigger == null ? "" : trigger.trim().toLowerCase(Locale.ROOT);
             if (t.equals("auto")) {
                 return "automatic";
             }
@@ -316,7 +325,7 @@ public class ObsConfig {
         public void setTrigger(String trigger) { this.trigger = trigger; }
 
         public String effectiveMode() {
-            String m = mode == null ? "" : mode.trim().toLowerCase(java.util.Locale.ROOT);
+            String m = mode == null ? "" : mode.trim().toLowerCase(Locale.ROOT);
             return MODES.contains(m) ? m : "none";
         }
         public boolean configured() { return "activate".equals(effectiveMode()); }
@@ -620,7 +629,7 @@ public class ObsConfig {
 
     public static class Llm {
         /** The reasoning_effort values OpenAI-style APIs accept. */
-        public static final java.util.Set<String> EFFORTS = java.util.Set.of("none", "minimal", "low", "medium", "high");
+        public static final Set<String> EFFORTS = Set.of("none", "minimal", "low", "medium", "high");
         /** anthropic | openai | azure-openai | openai-compatible (enterprise gateway) | ollama | none */
         private String provider = "none";
         private String model;
@@ -678,13 +687,31 @@ public class ObsConfig {
     }
 
     public static class Metrics {
-        private Toggle prometheus = new Toggle(true);
+        private Prometheus prometheus = new Prometheus();
         private Otlp otlp = new Otlp();
 
-        public Toggle getPrometheus() { return prometheus; }
-        public void setPrometheus(Toggle prometheus) { this.prometheus = prometheus; }
+        public Prometheus getPrometheus() { return prometheus; }
+        public void setPrometheus(Prometheus prometheus) { this.prometheus = prometheus; }
         public Otlp getOtlp() { return otlp; }
         public void setOtlp(Otlp otlp) { this.otlp = otlp; }
+    }
+
+    /**
+     * The Prometheus scrape endpoint (/actuator/prometheus). Not open by default: a scraper sends
+     * Authorization: Bearer with obs.metrics.prometheus.token (or signs in as a viewer); public=true (read at start)
+     * opens it to anyone who can reach the port.
+     */
+    public static class Prometheus extends Toggle {
+        /** Shortest scrape token accepted. */
+        public static final int MIN_TOKEN = MIN_TOKEN_LENGTH;
+        private boolean open;
+        private String token;
+
+        public Prometheus() { super(true); }
+        public boolean isPublic() { return open; }
+        public void setPublic(boolean open) { this.open = open; }
+        public String getToken() { return token; }
+        public void setToken(String token) { this.token = token; }
     }
 
     public static class Toggle {
@@ -750,7 +777,7 @@ public class ObsConfig {
      */
     public static class Embed {
         /** one site: optional http(s)://, optional *. for its sub-domains, a host name, an optional :port or :* */
-        private static final java.util.regex.Pattern SITE = java.util.regex.Pattern.compile(
+        private static final Pattern SITE = Pattern.compile(
                 "(?i)(https?://)?(\\*\\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:([0-9]{1,5}|\\*))?");
 
         /** sites allowed to frame the report, comma or space separated, for example https://ebx.mycompany.com:8443 */
@@ -832,7 +859,7 @@ public class ObsConfig {
         private Saml2 saml2 = new Saml2();
 
         public String effectiveType() {
-            String t = type == null ? "" : type.trim().toLowerCase(java.util.Locale.ROOT);
+            String t = type == null ? "" : type.trim().toLowerCase(Locale.ROOT);
             if (t.equals("saml") || t.equals("saml-2") || t.equals("saml2.0")) {
                 return "saml2";
             }
@@ -846,7 +873,7 @@ public class ObsConfig {
         /** single sign-on is configured and switched on */
         public boolean active() { return configured() && enabled; }
         public String effectiveDirectAccess() {
-            String d = directAccess == null ? "" : directAccess.trim().toLowerCase(java.util.Locale.ROOT);
+            String d = directAccess == null ? "" : directAccess.trim().toLowerCase(Locale.ROOT);
             if (d.equals("localhost") || d.equals("this-machine")) {
                 return "local";
             }
@@ -971,19 +998,19 @@ public class ObsConfig {
     }
 
     /** Folders under obs.home, in one place so every part of the service agrees. */
-    public java.nio.file.Path homeDir() {
-        return java.nio.file.Path.of(home == null || home.isBlank() ? "./observability-data" : home).toAbsolutePath().normalize();
+    public Path homeDir() {
+        return Path.of(home == null || home.isBlank() ? "./observability-data" : home).toAbsolutePath().normalize();
     }
 
-    public java.nio.file.Path dataDir() {
+    public Path dataDir() {
         return homeDir().resolve("data");
     }
 
-    public java.nio.file.Path logsDir() {
+    public Path logsDir() {
         return homeDir().resolve("logs");
     }
 
-    public java.nio.file.Path secretsDir() {
+    public Path secretsDir() {
         return homeDir().resolve("secrets");
     }
 
@@ -993,7 +1020,35 @@ public class ObsConfig {
         private String address;
         private Http http = new Http();
         private Https https = new Https();
+        /**
+         * Reverse proxies in front of this service (comma-separated IP addresses, read at start). Only from these is
+         * the client address taken from X-Forwarded-For (and https from X-Forwarded-Proto); empty: no proxy is trusted,
+         * and a request relayed by one is never taken as coming from this machine.
+         */
+        private String trustedProxies;
 
+        /** The trusted proxy addresses; the invalid ones are left out (ConfigValidator reports them). */
+        public List<String> trustedProxyList() {
+            List<String> out = new ArrayList<>();
+            if (trustedProxies != null) {
+                for (String s : trustedProxies.split(",")) {
+                    String a = s.trim();
+                    if (!a.isEmpty() && ipLiteral(a)) {
+                        out.add(a);
+                    }
+                }
+            }
+            return out;
+        }
+
+        /** An IPv4 or IPv6 address written as numbers (no host name: it would be looked up). */
+        public static boolean ipLiteral(String a) {
+            return a.matches("\\d{1,3}(\\.\\d{1,3}){3}") && Arrays.stream(a.split("\\.")).allMatch(p -> Integer.parseInt(p) <= 255)
+                    || a.matches("[0-9A-Fa-f:]+") && a.contains(":");
+        }
+
+        public String getTrustedProxies() { return trustedProxies; }
+        public void setTrustedProxies(String trustedProxies) { this.trustedProxies = trustedProxies; }
         public int getPort() { return port; }
         public void setPort(int port) { this.port = port; }
         public String getAddress() { return address; }

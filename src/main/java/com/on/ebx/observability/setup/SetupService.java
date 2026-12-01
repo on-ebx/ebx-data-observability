@@ -1,6 +1,6 @@
 package com.on.ebx.observability.setup;
 
-import com.on.ebx.observability.api.ConfigController;
+import com.on.ebx.observability.api.InstanceForm;
 import com.on.ebx.observability.collect.LocalJvmLocator;
 import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.config.EbxPropertiesReader;
@@ -9,6 +9,7 @@ import com.on.ebx.observability.config.InstanceIds;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretCipher;
 import com.on.ebx.observability.config.SecretResolver;
+import com.on.ebx.observability.config.SecureFiles;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -19,7 +20,6 @@ import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -119,13 +119,13 @@ public class SetupService {
         return out;
     }
 
-    public record Form(String adminPassword, String viewerPassword, String edition, List<ConfigController.InstanceForm> environments,
+    public record Form(String adminPassword, String viewerPassword, String edition, List<InstanceForm> environments,
                        String criticalEmail, String warningEmail, String mailHost, Integer mailPort, String mailFrom,
                        String mailUser, String mailPassword, boolean encrypt, String adminUser) { }
 
     /** Writes the settings: a documented file on the first run, otherwise the changes go into the existing file. */
     public synchronized Map<String, Object> complete(Form f) throws IOException {
-        List<ConfigController.InstanceForm> envs = f.environments() == null ? List.of() : f.environments();
+        List<InstanceForm> envs = f.environments() == null ? List.of() : f.environments();
         if (envs.isEmpty()) {
             throw new IllegalArgumentException("Add at least one EBX environment.");
         }
@@ -141,8 +141,8 @@ public class SetupService {
             config.get().getInstances().forEach(x -> taken.add(x.getId()));
         }
         Set<String> seen = new HashSet<>();
-        List<ConfigController.InstanceForm> named = new ArrayList<>();
-        for (ConfigController.InstanceForm e : envs) {
+        List<InstanceForm> named = new ArrayList<>();
+        for (InstanceForm e : envs) {
             String label = e.label() != null && !e.label().isBlank() ? e.label().trim() : (e.id() == null ? "" : e.id().trim());
             String problem = InstanceIds.labelProblem(label);
             if (problem != null) {
@@ -176,8 +176,7 @@ public class SetupService {
         if (f.encrypt()) {
             Path keyFile = config.get().secretsDir().resolve("master.key");
             if (!Files.exists(keyFile)) {
-                Files.createDirectories(keyFile.getParent());
-                Files.writeString(keyFile, SecretCipher.generateKey() + System.lineSeparator(), StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW);
+                SecureFiles.createOwnerOnly(keyFile, SecretCipher.generateKey() + System.lineSeparator());
             }
             key = Files.readString(keyFile, StandardCharsets.UTF_8).trim();
             values.put("obs.secrets.mode", "encrypted");
@@ -196,7 +195,7 @@ public class SetupService {
 
         // environments: the new ones replace those with the same name; the template's placeholder goes
         List<ObsConfig.Instance> list = new ArrayList<>(fresh ? List.of() : config.get().getInstances());
-        for (ConfigController.InstanceForm e : envs) {
+        for (InstanceForm e : envs) {
             ObsConfig.Instance in = e.toInstance();
             in.setPassword(protect.apply(in.getPassword()));
             in.getJmx().setPassword(protect.apply(in.getJmx().getPassword()));

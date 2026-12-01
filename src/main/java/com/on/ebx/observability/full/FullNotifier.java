@@ -1,15 +1,16 @@
 package com.on.ebx.observability.full;
 
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 import com.on.ebx.observability.alert.Alert;
 import com.on.ebx.observability.alert.AlertEngine;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
 import com.on.ebx.observability.store.ObsStore;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -98,7 +99,7 @@ public class FullNotifier {
         Map<String, String> h = Map.of("Authorization", "GenieKey " + secrets.resolve(oc.getOpsgenieApiKey()));
         String alias = a.key();
         if (kind == AlertEngine.Kind.RESOLVED) {
-            return post(base + "/v2/alerts/" + java.net.URLEncoder.encode(alias, StandardCharsets.UTF_8) + "/close?identifierType=alias",
+            return post(base + "/v2/alerts/" + URLEncoder.encode(alias, StandardCharsets.UTF_8) + "/close?identifierType=alias",
                     Map.of("note", "Resolved by ebx-data-observability"), h);
         }
         return post(base + "/v2/alerts", Map.of("message", trim(subject, 130), "alias", alias, "description", body,

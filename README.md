@@ -117,6 +117,8 @@ The harness lives in `src/test/java/com/on/ebx/observability/harness`:
 
 The tests never touch a real EBX, database or your own `ebx-data-observability.properties`. A coverage report is written to `target/site/jacoco/index.html`. To skip the integration tests, use `-DskipITs`; to skip all tests, use `-DskipTests`.
 
+**On GitHub:** `.github/workflows/build.yml` runs `mvn -B verify` (unit and integration tests, enforcer rules) and the page-module check (`tools/js-check`) on every pull request and on `main`, and keeps the release zip as a build artifact. Dependabot (`.github/dependabot.yml`) opens weekly pull requests for newer Maven libraries and GitHub Actions; H2 stays at the version of the EBX 6.3 server.
+
 Tests in the normal build check behaviour only, never speed, so a busy or slow machine cannot fail it. Speed budgets are tagged `@Tag("performance")` (for example `ObsStorePerformanceIT`) and run only on request:
 
 ```
@@ -157,14 +159,14 @@ Encrypting, the simple way:
 
 The change applies at once, without a restart.
 
-Back up the master key: without it, `ENC(...)` values cannot be read. Moving the configuration to another server means moving the key too (the Passwords screen shows a short fingerprint to compare).
+Back up the master key: without it, `ENC(...)` values cannot be read. Key files made by the service or `encrypt genkey` are readable only by the account that creates them (`rw-------` on Linux and macOS, an owner-only access list on Windows) from the moment they exist; on Linux and macOS the settings file is written `rw-------` too, since it may hold plain passwords. Moving the configuration to another server means moving the key too (the Passwords screen shows a short fingerprint to compare).
 
 The minimum to set before the first start (Windows example):
 
 ```
 set OBS_ADMIN_PASSWORD=choose-one
 set EBX_DEV_OBS_PASSWORD=password-of-obs-reader
-set OBS_MCP_TOKEN_CLAUDE=long-random-token
+set OBS_MCP_TOKEN_CLAUDE=at-least-32-random-characters
 ```
 
 The EBX user is used only by the data health checks of **EBX Data Observability** (`full`): **EBX Observability** (`lite`) makes no call that needs a login, and the user can be left empty. For `full`, create a user in EBX such as `obs-reader` with **read-only** access to the dataspaces you check. The user needs no write rights and no admin role. If EBX refuses it, one "refused the monitoring user" alert is raised for the environment (not one per table).
@@ -179,9 +181,11 @@ The EBX user is used only by the data health checks of **EBX Data Observability*
 3. Give that role read-only access on the monitored dataspaces.
 4. Set the password environment variable named in `obs.instances[n].password`.
 
-HTTP 401 answers in the server's access log mean EBX does not recognise the user or the password. If no admin password is set, the service prints a one-time password in its log.
+HTTP 401 answers in the server's access log mean EBX does not recognise the user or the password. If no admin password is set, the service writes a one-time password to `obs.home/secrets/initial-admin-password.txt`, readable only by the account that runs it (never to the log), and deletes that file once an admin password is set.
 
 The connection is read-only and runs only `SELECT 1`. When `ebx.properties` has no `ebx.persistence.url`, the module reads the `jdbc/EBX_REPOSITORY` datasource from Tomcat's `context.xml` or `server.xml` (including a `ResourceLink` to a global resource and `${...}` from `catalina.properties`); the wizard's **Find EBX on this machine** fills the JDBC URL, user and password from it. If it cannot be read, the wizard marks the JDBC fields to fill in.
+
+**Accepted database addresses.** Only `jdbc:postgresql:`, `jdbc:oracle:`, `jdbc:sqlserver:` and `jdbc:h2:`, without the parameters that load a class, run a script or write a file while connecting (H2 `INIT=`, PostgreSQL `socketFactory`, `sslfactory`, `loggerFile`, SQL Server `trustManagerClass` and the like). This holds wherever the address comes from: the settings, `ebx.properties` or the server's datasource. A refused address shows as an error on the environment and in Configuration, and no connection is made. In the same way, `jmx.client-jar` loads only the JBoss EAP / WildFly client (`jboss-client.jar` or `wildfly-client-all*.jar`).
 
 Database monitoring is on by default. To keep the module away from an environment's repository database, set `obs.instances[n].database.enabled=false`, or untick **Monitor the repository database** in the wizard. The ping and the heartbeat alerts then stop for that environment; everything else keeps working.
 
@@ -387,7 +391,7 @@ Good to know:
 - **Expired sessions:** when a session ends, the page signs in again by itself.
 - **The identity provider must be reachable at start**, once its settings are saved: its OIDC discovery document or SAML metadata is read then. Use **Check settings** first.
 - **SAML needs HTTPS:** the identity provider posts its answer back, so the session cookie is `SameSite=None; Secure`. Turn on HTTPS in **Server and storage**, or put the service behind an HTTPS proxy; plain HTTP works only on `localhost`. OIDC works over HTTP too.
-- **Behind a proxy:** the addresses sent to the identity provider follow the proxy's `X-Forwarded-*` headers.
+- **Behind a proxy:** list the proxy's IP address in `obs.server.trusted-proxies` (and restart): the addresses sent to the identity provider then follow its `X-Forwarded-*` headers. Those headers are never taken from anyone else.
 - **Building without SAML:** the SAML library (OpenSAML) comes from the Shibboleth Maven repository. If your network cannot reach it, build with `mvn clean install -DskipSaml`. OIDC and everything else still work.
 
 ### Web server: ports and HTTPS
@@ -398,6 +402,7 @@ Section 2 of the properties file, or Configuration → **Server and storage**. P
 |---|---|---|
 | `obs.server.port` | `48090` | HTTP port of the report (`port=` in `start-options.properties`, or `--port` at start, wins over it) |
 | `obs.server.address` | all | Address to listen on; `127.0.0.1` = this machine only |
+| `obs.server.trusted-proxies` | | IP addresses of the reverse proxies in front of the service (comma separated). Only from these are `X-Forwarded-For`, `-Proto`, `-Host` and `-Port` used: the client address (password throttle) and the public address (sign-in). Without it, a request relayed by a proxy is never taken as coming from this machine |
 | `obs.server.https.enabled` | `false` | Adds HTTPS |
 | `obs.server.https.port` | `8443` | HTTPS port |
 | `obs.server.https.key-store` | | Certificate file: PKCS12 (`.p12`, `.pfx`) or JKS |
@@ -436,7 +441,7 @@ Everything the service writes is under one folder, `obs.home` (here `C:/on/ebx/o
 C:/on/ebx/observability/
   data/observability.duckdb        monitoring history (DuckDB), plus observability.duckdb.wal
   logs/ebx-data-observability.log  service log (older days: *.log.gz), console.log, failover-*.log
-  secrets/                         master key file, HTTPS certificate
+  secrets/                         master key file, HTTPS certificate, one-time admin password (until one is set)
   ebx-data-observability.pid       process id while the service runs
 ```
 
@@ -546,8 +551,9 @@ Other settings file: `set OBS_CONFIG=C:\path\my.properties` before starting. To 
 | Path | Who | Purpose |
 |---|---|---|
 | `/` | viewer | Live report, alerts, events, known issues, configuration |
-| `/api/v1/...` | viewer (GET) / admin (changes) | Same data as JSON |
-| `/actuator/prometheus` | open (set `obs.metrics.prometheus.public=false` to require admin) | Prometheus scrape; metrics start with `ebx_obs_` |
+| `/api/v1/...` | viewer (GET) / admin (changes) | Same data as JSON. Viewers get `/api/v1/config` without addresses, accounts, folders, secret references or recipients |
+| `POST /api/v1/ai/summary?instance=`, `POST /api/v1/ai/explain/{alertId}` | viewer | AI summary of the fleet or one environment, and explanation of an alert (POST: they spend the daily token budget) |
+| `/actuator/prometheus` | metrics token or viewer (`obs.metrics.prometheus.public=true` opens it) | Prometheus scrape; metrics start with `ebx_obs_` |
 | `/actuator/health` | open | Liveness of the module itself |
 | `/api/v1/admin/diagnostics/{id}/...` | admin | Thread dump, class histogram, garbage collection and flight recording of an environment's EBX JVM |
 | `/api/v1/admin/service/status` | admin | Memory of this service (Java heap, history database, other Java memory), threads and uptime |
@@ -563,9 +569,13 @@ Other settings file: `set OBS_CONFIG=C:\path\my.properties` before starting. To 
 scrape_configs:
   - job_name: ebx-observability
     metrics_path: /actuator/prometheus
+    authorization:
+      credentials_file: /etc/prometheus/ebx-obs.token   # the value of obs.metrics.prometheus.token
     static_configs:
       - targets: ['obs-host:48090']
 ```
+
+The metrics are not open by default. Set `obs.metrics.prometheus.token` (at least 32 random characters, for example `openssl rand -base64 32`, kept as `env:OBS_PROMETHEUS_TOKEN`) and give the same value to the scraper; the token opens the metrics and nothing else. A scraper can also sign in as a viewer with HTTP basic. `obs.metrics.prometheus.public=true` (restart) opens them to anyone who can reach the port. Ten wrong tokens from one address make it wait 15 minutes.
 
 Useful series include:
 
@@ -606,7 +616,7 @@ The MCP server offers these tools:
 
 It also offers one resource per environment and the prompt `daily-health-brief`.
 
-The MCP server is on by default (`obs.ai.mcp.enabled=true`; `false` turns it off). It answers only assistants with a token: each client has its own (`obs.ai.mcp.tokens[n]`), so nothing connects until one is added. Claude Desktop example, using the `mcp-remote` bridge:
+The MCP server is on by default (`obs.ai.mcp.enabled=true`; `false` turns it off). It answers only assistants with a token: each client has its own (`obs.ai.mcp.tokens[n]`), so nothing connects until one is added. A token needs at least 32 random characters (for example `openssl rand -base64 32`); a shorter one is refused and shown as an error in Configuration. Ten wrong tokens from one address make it wait 15 minutes. Claude Desktop example, using the `mcp-remote` bridge:
 
 ```json
 {
@@ -725,7 +735,9 @@ src/main/java/com/on/ebx/observability
   store/    DuckDB store (samples, events, alerts, proposals)
   ai/       AI summaries
   mcp/      MCP server
-  api/      REST API for the screens
+  api/      REST API for the screens: one controller per screen area (Configuration, Environments,
+            Data health, Failover, Known issues, Server and storage, Passwords, Alerting), typed
+            views (ConfigView) and forms, and one error answer for all (ApiErrors: {"error": ...})
   security/ viewer and admin roles, built-in accounts, single sign-on (OIDC, SAML 2.0)
   full/     Full edition: deeper database checks, archive, on-call, failover, companion tools
 src/main/resources/static   live report and configuration screens
@@ -741,6 +753,7 @@ scripts                     developer scripts: build the jar if needed, then run
                             the project folder; cleanup.* empties the logs or the history
 tools/js-check              optional Node check of the page modules (missing imports, name clashes)
 docs                        user guide, design, infographic, overview video
+.github                     build workflow (GitHub Actions) and Dependabot
 ```
 
 Created when you build or run, not in Git: `target/`, `observability-data/`, `ebx-data-observability.properties`.

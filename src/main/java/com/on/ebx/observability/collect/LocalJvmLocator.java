@@ -1,12 +1,10 @@
 package com.on.ebx.observability.collect;
 
+import com.sun.jna.Native;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-import javax.management.remote.JMXConnector;
-import javax.management.remote.JMXConnectorFactory;
-import javax.management.remote.JMXServiceURL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -16,6 +14,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.stream.Stream;
+import javax.management.remote.JMXConnector;
+import javax.management.remote.JMXConnectorFactory;
+import javax.management.remote.JMXServiceURL;
 
 /**
  * Finds Java processes on this machine and opens their local JMX connector,
@@ -326,11 +327,12 @@ public class LocalJvmLocator {
         static ByteBuddyAttacher create() {
             try {
                 Class<? extends net.bytebuddy.agent.VirtualMachine> t = net.bytebuddy.agent.VirtualMachine.Resolver.INSTANCE.run();
-                if (com.sun.jna.Native.POINTER_SIZE <= 0) {   // reading it loads JNA's native library now, not on the first check
+                if (Native.POINTER_SIZE <= 0) {   // reading it loads JNA's native library now, not on the first check
                     throw new IllegalStateException("JNA native library not loaded");
                 }
                 return new ByteBuddyAttacher(t);
-            } catch (Throwable e) {
+            } catch (Exception | LinkageError e) {
+                // a missing or unloadable native library (JNA) is a LinkageError
                 log.warn("Byte Buddy attach fallback not usable: {}", e.toString());
                 return null;
             }

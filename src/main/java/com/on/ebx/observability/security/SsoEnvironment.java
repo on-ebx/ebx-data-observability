@@ -67,8 +67,9 @@ public class SsoEnvironment implements EnvironmentPostProcessor {
         if (crossSiteFrame) {
             crossSiteCookie(p);
         }
-        // addresses sent to the identity provider follow the proxy in front of this service, when there is one
-        put(env, p, "server.forward-headers-strategy", "framework");
+        // addresses sent to the identity provider follow the proxy in front of this service when it is listed in
+        // obs.server.trusted-proxies (WebServerConfig): forwarded headers are never taken from anyone else, since they
+        // would also set the client address that the throttle and "from this machine" rely on
         env.getPropertySources().addFirst(new MapPropertySource("obs-sso", p));
     }
 

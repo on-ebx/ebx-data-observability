@@ -1,11 +1,13 @@
 package com.on.ebx.observability.security;
 
 import com.on.ebx.observability.config.ObsConfig;
+import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContext;
@@ -17,6 +19,7 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
 import java.io.IOException;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
@@ -24,9 +27,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import java.time.Instant;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 
 /**
@@ -87,7 +90,7 @@ public class SsoRoles implements AuthenticationSuccessHandler, AuthenticationFai
     record Decision(String user, List<String> roles, Set<String> groups, String reason) { }
 
     @Override
-    public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response, Authentication auth) throws IOException, jakarta.servlet.ServletException {
+    public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response, Authentication auth) throws IOException, ServletException {
         ObsConfig.Sso sso = live.get();
         Map<String, Object> attrs = attributes(auth.getPrincipal());
         Decision d = decide(auth.getName(), attrs);
@@ -96,7 +99,7 @@ public class SsoRoles implements AuthenticationSuccessHandler, AuthenticationFai
         if (session != null && Boolean.TRUE.equals(session.getAttribute(TEST))) {
             // a test from Configuration > Sign-in: note what came back, and give the administrator their own sign-in back
             state.record(new SsoState.Test(Instant.now(), true, d.user(), email(attrs), List.copyOf(d.groups()), d.roles(), d.reason(),
-                    printable(attrs), null, SsoState.runningFingerprint(), sso.effectiveType()));
+                    printable(attrs), null, state.runningFingerprint(), sso.effectiveType()));
             events.accept("INFO|test sign-in with " + via + ": " + d.user() + " came back"
                     + (d.roles().isEmpty() ? ", and would be refused (" + d.reason() + ")" : " and would be " + (d.roles().contains("ADMIN") ? "an administrator" : "a viewer")));
             endTest(request, response, session);
@@ -131,12 +134,12 @@ public class SsoRoles implements AuthenticationSuccessHandler, AuthenticationFai
     /** The identity provider refused, or its answer did not check out (signature, issuer, clock...). */
     @Override
     public void onAuthenticationFailure(HttpServletRequest request, HttpServletResponse response,
-                                        org.springframework.security.core.AuthenticationException e) throws IOException {
+                                        AuthenticationException e) throws IOException {
         HttpSession session = request.getSession(false);
         String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
         if (session != null && Boolean.TRUE.equals(session.getAttribute(TEST))) {
             state.record(new SsoState.Test(Instant.now(), false, null, null, List.of(), List.of(), null, Map.of(), why,
-                    SsoState.runningFingerprint(), live.get().effectiveType()));
+                    state.runningFingerprint(), live.get().effectiveType()));
             events.accept("WARN|test sign-in failed: " + why);
             endTest(request, response, session);
             return;
@@ -166,7 +169,7 @@ public class SsoRoles implements AuthenticationSuccessHandler, AuthenticationFai
 
     /** Claims or attributes as short text, for the test result (tokens and very long values are left out). */
     static Map<String, String> printable(Map<String, Object> attrs) {
-        Map<String, String> out = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        Map<String, String> out = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         attrs.forEach((k, v) -> {
             String lk = k.toLowerCase(Locale.ROOT);
             if (lk.contains("token") || lk.equals("nonce") || lk.equals("at_hash") || lk.equals("c_hash")) {

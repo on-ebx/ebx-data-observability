@@ -1,5 +1,6 @@
 package com.on.ebx.observability.alert;
 
+import com.on.ebx.observability.collect.Probes;
 import com.on.ebx.observability.collect.Snapshot;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.notify.NotificationService;
@@ -129,7 +130,7 @@ public class AlertEngine {
 
         if (!down) {
             // the EBX user is used by data health only: one alert when EBX refuses it, not one per table
-            if (s.getChecks() != null && s.getChecks().stream().anyMatch(com.on.ebx.observability.collect.Probes::refused)) {
+            if (s.getChecks() != null && s.getChecks().stream().anyMatch(Probes::refused)) {
                 c.add(new Candidate("ebx-auth", Alert.Severity.WARNING, "EBX " + id + " refused the monitoring user",
                         "Check user '" + in.getUser() + "' and its password reference; the data health checks cannot read the tables."));
             }

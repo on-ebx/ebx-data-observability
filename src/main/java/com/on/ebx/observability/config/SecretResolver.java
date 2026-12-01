@@ -1,12 +1,13 @@
 package com.on.ebx.observability.config;
 
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
+import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -211,7 +212,7 @@ public class SecretResolver {
         return value;
     }
 
-    private String readFile(Path p) throws java.io.IOException {
+    private String readFile(Path p) throws IOException {
         String k = p.toString();
         long now = System.currentTimeMillis();
         FileCached c = fileCache.get(k);
@@ -229,7 +230,7 @@ public class SecretResolver {
             return c.value();
         }
         if (size > 64 * 1024) {
-            throw new java.io.IOException("secret file is larger than 64 KB");
+            throw new IOException("secret file is larger than 64 KB");
         }
         String content = Files.readString(p, StandardCharsets.UTF_8);
         int nl = content.indexOf('\n');

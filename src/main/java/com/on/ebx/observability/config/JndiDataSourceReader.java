@@ -2,11 +2,10 @@ package com.on.ebx.observability.config;
 
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
+import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
+import org.xml.sax.helpers.DefaultHandler;
 
-import javax.xml.XMLConstants;
-import javax.xml.parsers.DocumentBuilder;
-import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.InputStream;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
@@ -20,6 +19,9 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilder;
+import javax.xml.parsers.DocumentBuilderFactory;
 
 /**
  * The repository connection of an EBX whose ebx.properties has no ebx.persistence.url: EBX then uses the JNDI
@@ -139,7 +141,7 @@ public final class JndiDataSourceReader {
     }
 
     private static boolean insideGlobals(Element e) {
-        for (org.w3c.dom.Node n = e.getParentNode(); n != null; n = n.getParentNode()) {
+        for (Node n = e.getParentNode(); n != null; n = n.getParentNode()) {
             if ("GlobalNamingResources".equals(n.getNodeName())) {
                 return true;
             }
@@ -238,7 +240,7 @@ public final class JndiDataSourceReader {
             dbf.setXIncludeAware(false);
             dbf.setExpandEntityReferences(false);
             DocumentBuilder b = dbf.newDocumentBuilder();
-            b.setErrorHandler(new org.xml.sax.helpers.DefaultHandler());
+            b.setErrorHandler(new DefaultHandler());
             return b.parse(in);
         } catch (Exception e) {
             return null;

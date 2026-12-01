@@ -9,7 +9,6 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
 
 /**
@@ -66,14 +65,11 @@ public final class SecretsCli {
         if (Files.exists(p)) {
             throw new IllegalArgumentException(p + " already exists; it is never overwritten (every ENC value depends on it).");
         }
-        if (p.getParent() != null) {
-            Files.createDirectories(p.getParent());
-        }
-        Files.writeString(p, key + System.lineSeparator(), StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW);
-        out.println("Master key written to " + p);
+        SecureFiles.createOwnerOnly(p, key + System.lineSeparator());
+        out.println("Master key written to " + p + " (readable by this account only)");
         out.println("Set in ebx-data-observability.properties:");
         out.println("  obs.secrets.master-key=file:" + p.toString().replace('\\', '/'));
-        out.println("Restrict the file to the account that runs the service, and back it up: without it, ENC values cannot be read.");
+        out.println("The service must run as this account to read it. Back it up: without it, ENC values cannot be read.");
         return 0;
     }
 

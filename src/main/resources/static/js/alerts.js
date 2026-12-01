@@ -18,7 +18,7 @@ export function loadAlerts() {
         var out = $('ex-' + b.dataset.explain);
         out.classList.remove('hidden');
         out.textContent = 'Explaining...';
-        api('GET', 'api/v1/ai/explain/' + encodeURIComponent(b.dataset.explain)).then(function (r) { showAiAnswer(out, r); }).catch(function (e) { out.textContent = e.message; });
+        api('POST', 'api/v1/ai/explain/' + encodeURIComponent(b.dataset.explain)).then(function (r) { showAiAnswer(out, r); }).catch(function (e) { out.textContent = e.message; });
       };
     });
   }).catch(function (e) { toast(e.message, true); });

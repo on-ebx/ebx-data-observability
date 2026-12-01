@@ -5,10 +5,8 @@ import com.on.ebx.observability.collect.CollectorService;
 import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.store.ObsStore;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.core.Authentication;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -87,7 +85,7 @@ public class AlertingController {
             alerts.silence(in.getId(), now);
         }
         store.event(in.getId(), "service", "alerting", body.enabled() ? "INFO" : "WARN", text, null, now);
-        org.slf4j.LoggerFactory.getLogger(AlertingController.class).info("ALERTS {} {} {}", body.enabled() ? "ON" : "OFF", in.logTag(), text);
+        LoggerFactory.getLogger(AlertingController.class).info("ALERTS {} {} {}", body.enabled() ? "ON" : "OFF", in.logTag(), text);
         collector.runCycle(false);   // the cards follow at once
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("id", in.getId());
@@ -95,10 +93,5 @@ public class AlertingController {
         out.put("until", al.getOffUntil());
         out.put("message", text);
         return out;
-    }
-
-    @ExceptionHandler(IllegalArgumentException.class)
-    public ResponseEntity<Map<String, Object>> problem(IllegalArgumentException e) {
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", e.getMessage()));
     }
 }

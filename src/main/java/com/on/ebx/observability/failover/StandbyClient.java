@@ -5,6 +5,7 @@ import com.on.ebx.observability.config.SecretResolver;
 import com.on.ebx.observability.ebx.EbxClient;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -199,7 +200,7 @@ public class StandbyClient {
     }
 
     /** How long the activation request may stay open before the service stops waiting for its answer. */
-    static final java.time.Duration ACTIVATION_REQUEST_TIMEOUT = java.time.Duration.ofSeconds(30);
+    static final Duration ACTIVATION_REQUEST_TIMEOUT = Duration.ofSeconds(30);
 
     static boolean isTimeout(String error) {
         String e = error.toLowerCase(Locale.ROOT);

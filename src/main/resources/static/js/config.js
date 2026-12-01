@@ -41,7 +41,8 @@ export function loadConfig() {
   api('GET', 'api/v1/config').then(function (c) {
     state.cfg = c;
     learnNames(c.instances);
-    $('cfgFile').textContent = 'File: ' + c.file + ' · store: ' + c.store;
+    // viewers get the settings without addresses, accounts or folders (empty): nothing to show then
+    $('cfgFile').textContent = c.file ? 'File: ' + c.file + ' · store: ' + c.store : '';
     // environments
     $('cfgEnvs').innerHTML = c.instances.length ? c.instances.map(function (i) {
       var paths = (i.paths || []).map(function (p) {
@@ -52,7 +53,7 @@ export function loadConfig() {
         '</td><td>' + chip(i.environment, 'envtag') + '</td><td><a href="' + safeUrl(i.baseUrl + '/ebx/') + '" target="_blank" rel="noopener noreferrer">' + esc(i.baseUrl) + '</a></td>' +
         '<td>' + esc(i.user || '-') + '<div class="hint">' + esc(i.password) + '</div></td><td>' + (paths || '<span class="muted">none</span>') + '</td>' +
         '<td>' + (i.databaseMonitored ? esc(i.databaseSource) + '<div class="hint">' + esc(i.databaseUrl || i.ebxProperties || '') + '</div>' : chip('not monitored')) + '</td>' +
-        '<td>' + (i.jmxEnabled ? 'JMX ' + (i.jmxLocal ? 'local' + (i.jmxLocalMatch ? ' (' + esc(i.jmxLocalMatch) + (i.jmxLocalHttpPort ? ', http ' + esc(i.jmxLocalHttpPort) : '') + ')' : '') : esc(i.jmxUrl || ((i.jmxHost || 'localhost') + ':' + (i.jmxPort || '')))) : '<span class="muted">JMX off</span>') + '</td>' +
+        '<td>' + (i.jmxEnabled ? 'JMX ' + (i.jmxLocal ? 'local' + (i.jmxLocalMatch ? ' (' + esc(i.jmxLocalMatch) + (i.jmxLocalHttpPort ? ', http ' + esc(i.jmxLocalHttpPort) : '') + ')' : '') : (i.jmxUrl || i.jmxPort ? esc(i.jmxUrl || ((i.jmxHost || 'localhost') + ':' + i.jmxPort)) : 'remote')) : '<span class="muted">JMX off</span>') + '</td>' +
         '<td style="white-space:nowrap">' + (state.me.admin ? alertingButton(i.id, i.label || i.id, i.alertsOn === false, true) + ' <button class="secondary small" data-edit="' + esc(i.id) + '">' + ic('edit', 'sm') + 'Edit</button> <button class="danger small" data-del="' + esc(i.id) + '">' + ic('trash', 'sm') + '</button>' : '') + '</td></tr>';
     }).join('') : '<tr><td colspan="8" class="empty">No environments configured</td></tr>';
     wireAlerting($('cfgEnvs'), function () { loadConfig(); loadFleet(); });

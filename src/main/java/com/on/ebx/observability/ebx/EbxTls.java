@@ -1,18 +1,11 @@
 package com.on.ebx.observability.ebx;
 
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLEngine;
-import javax.net.ssl.SSLSession;
-import javax.net.ssl.SSLSocket;
-import javax.net.ssl.TrustManager;
-import javax.net.ssl.TrustManagerFactory;
-import javax.net.ssl.X509ExtendedTrustManager;
-import javax.net.ssl.X509TrustManager;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.URI;
 import java.security.KeyStore;
 import java.security.MessageDigest;
+import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
@@ -21,6 +14,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLEngine;
+import javax.net.ssl.SSLSession;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.TrustManagerFactory;
+import javax.net.ssl.X509ExtendedTrustManager;
+import javax.net.ssl.X509TrustManager;
 
 /**
  * HTTPS to an EBX whose certificate the Java of the monitor does not trust (self-signed, or signed by a company CA
@@ -196,7 +197,7 @@ public final class EbxTls {
                     SSLSession ses = s.getSession();
                     if (seen[0] == null && ses.getPeerCertificates().length > 0) {
                         List<X509Certificate> l = new ArrayList<>();
-                        for (java.security.cert.Certificate c : ses.getPeerCertificates()) {
+                        for (Certificate c : ses.getPeerCertificates()) {
                             l.add((X509Certificate) c);
                         }
                         seen[0] = l.toArray(new X509Certificate[0]);

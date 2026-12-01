@@ -1,6 +1,7 @@
 package com.on.ebx.observability.web;
 
 import com.on.ebx.observability.config.ConfigService;
+import com.on.ebx.observability.logging.Lifecycle;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
@@ -70,7 +71,7 @@ public class StopFileWatcher {
             // the stop script removes it too
         }
         LOG.info("Stop requested ({}); shutting down.", f);
-        com.on.ebx.observability.logging.Lifecycle.stopReason("stop requested with the stop script (" + f.getFileName() + ")");
+        Lifecycle.stopReason("stop requested with the stop script (" + f.getFileName() + ")");
         timer.shutdown();
         Thread t = new Thread(() -> System.exit(SpringApplication.exit(context, () -> 0)), "obs-shutdown");
         t.setDaemon(false);

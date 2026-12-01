@@ -8,7 +8,6 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
-import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.function.Supplier;
 
@@ -25,14 +24,16 @@ import java.util.function.Supplier;
 public class DirectAccessFilter extends OncePerRequestFilter {
 
     private final Supplier<ObsConfig.Sso> live;
+    private final SsoState state;
 
-    public DirectAccessFilter(Supplier<ObsConfig.Sso> live) {
+    public DirectAccessFilter(Supplier<ObsConfig.Sso> live, SsoState state) {
         this.live = live;
+        this.state = state;
     }
 
     /** Direct sign-in is allowed for this request (single sign-on off, or allowed from where it comes). */
-    static boolean allowed(ObsConfig.Sso sso, HttpServletRequest req) {
-        if (!SsoState.active(sso)) {
+    static boolean allowed(SsoState state, ObsConfig.Sso sso, HttpServletRequest req) {
+        if (!state.active(sso)) {
             return true;
         }
         return switch (sso.effectiveDirectAccess()) {
@@ -43,11 +44,7 @@ public class DirectAccessFilter extends OncePerRequestFilter {
     }
 
     static boolean fromThisMachine(HttpServletRequest req) {
-        try {
-            return InetAddress.getByName(req.getRemoteAddr()).isLoopbackAddress();
-        } catch (Exception e) {
-            return false;
-        }
+        return ClientAddress.fromThisMachine(req);
     }
 
     @Override
@@ -55,7 +52,7 @@ public class DirectAccessFilter extends OncePerRequestFilter {
         String auth = req.getHeader("Authorization");
         boolean direct = "/login/direct".equals(req.getServletPath()) || (auth != null && auth.regionMatches(true, 0, "Basic ", 0, 6));
         ObsConfig.Sso sso = live.get();
-        if (direct && !allowed(sso, req)) {
+        if (direct && !allowed(state, sso, req)) {
             if ("/login/direct".equals(req.getServletPath())) {
                 res.sendRedirect(req.getContextPath() + "/signin.html?error=direct-off");
                 return;

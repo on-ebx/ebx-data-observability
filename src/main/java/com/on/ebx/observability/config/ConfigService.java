@@ -5,7 +5,11 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+import org.springframework.core.env.CommandLinePropertySource;
+import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.Environment;
+import org.springframework.core.env.PropertySource;
+import org.springframework.core.env.StandardEnvironment;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -17,10 +21,16 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 
 /**
  * Owns ebx-data-observability.properties: loads and binds it, reloads it
@@ -39,7 +49,7 @@ public class ConfigService {
     private volatile String loadError;
 
     /** obs.home and obs.server.port given at start (command line, -D, environment): they win over the file */
-    private final java.util.Map<String, String> overrides;
+    private final Map<String, String> overrides;
 
     public ConfigService(Environment env) {
         String configured = env.getProperty("OBS_CONFIG", env.getProperty("obs.config", "./ebx-data-observability.properties"));
@@ -56,8 +66,8 @@ public class ConfigService {
      * (--obs.server.port=9090, --obs.home=D:/obs-data), a Java system property (-Dobs.server.port=9090), or an
      * environment variable (OBS_PORT or OBS_SERVER_PORT, OBS_HOME). The start scripts pass --port and --home this way.
      */
-    static java.util.Map<String, String> overrides(Environment env) {
-        java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
+    static Map<String, String> overrides(Environment env) {
+        Map<String, String> out = new LinkedHashMap<>();
         for (String key : List.of("obs.home", "obs.server.port")) {
             String v = startValue(env, key);
             if (v == null && key.equals("obs.server.port")) {
@@ -72,17 +82,17 @@ public class ConfigService {
             LOG.warn("Ignoring the port given at start, '{}': not a number", port);
             out.remove("obs.server.port");
         }
-        return java.util.Collections.unmodifiableMap(out);
+        return Collections.unmodifiableMap(out);
     }
 
     /** A value from the command line, the Java system properties or the environment: not from the settings file. */
     private static String startValue(Environment env, String key) {
-        if (env instanceof org.springframework.core.env.ConfigurableEnvironment ce) {
-            for (org.springframework.core.env.PropertySource<?> ps : ce.getPropertySources()) {
+        if (env instanceof ConfigurableEnvironment ce) {
+            for (PropertySource<?> ps : ce.getPropertySources()) {
                 String n = ps.getName();
-                if (ps instanceof org.springframework.core.env.CommandLinePropertySource
-                        || org.springframework.core.env.StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME.equals(n)
-                        || org.springframework.core.env.StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME.equals(n)) {
+                if (ps instanceof CommandLinePropertySource
+                        || StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME.equals(n)
+                        || StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME.equals(n)) {
                     Object v = ps.getProperty(key);
                     if (v != null) {
                         return v.toString();
@@ -92,15 +102,15 @@ public class ConfigService {
             return null;
         }
         String v = System.getProperty(key);
-        return v != null ? v : System.getenv(key.toUpperCase(java.util.Locale.ROOT).replace('.', '_'));
+        return v != null ? v : System.getenv(key.toUpperCase(Locale.ROOT).replace('.', '_'));
     }
 
     private volatile String fileHome;
     private volatile int filePort;
 
     /** What was set at start and differs from the settings file (obs.home, obs.server.port). */
-    public java.util.Map<String, String> overrides() {
-        java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
+    public Map<String, String> overrides() {
+        Map<String, String> out = new LinkedHashMap<>();
         String home = overrides.get("obs.home");
         if (home != null && !samePath(home, fileHome)) {
             out.put("obs.home", home);
@@ -246,12 +256,12 @@ public class ConfigService {
     }
 
     /** Sets several keys in one write; a null or blank value removes the key. Validates before saving. */
-    public synchronized void setValues(java.util.Map<String, String> values) throws IOException {
+    public synchronized void setValues(Map<String, String> values) throws IOException {
         List<String> lines = new ArrayList<>(List.of(readRaw().split("\\R", -1)));
         if (!lines.isEmpty() && lines.get(lines.size() - 1).isEmpty()) {
             lines.remove(lines.size() - 1);
         }
-        for (java.util.Map.Entry<String, String> e : values.entrySet()) {
+        for (Map.Entry<String, String> e : values.entrySet()) {
             String v = e.getValue() == null || e.getValue().isBlank() ? null : e.getValue().trim();
             lines = PropertiesFileEditor.setValue(lines, e.getKey(), v);
         }
@@ -264,8 +274,8 @@ public class ConfigService {
      * Rewrites every plain-text secret of the file as ENC(...), keeping comments, order and
      * everything else as written. Returns how many values were encrypted.
      */
-    public synchronized int encryptPlainSecrets(java.util.function.Predicate<String> isSecretKey,
-                                                java.util.function.UnaryOperator<String> encrypt) throws IOException {
+    public synchronized int encryptPlainSecrets(Predicate<String> isSecretKey,
+                                                UnaryOperator<String> encrypt) throws IOException {
         List<String> lines = new ArrayList<>(List.of(readRaw().split("\\R", -1)));
         if (!lines.isEmpty() && lines.get(lines.size() - 1).isEmpty()) {
             lines.remove(lines.size() - 1);
@@ -331,8 +341,8 @@ public class ConfigService {
 
     private void save(String text) throws IOException {
         Files.createDirectories(file.getParent());
-        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-        Files.writeString(tmp, text, StandardCharsets.UTF_8);
+        // owner-only on Linux and macOS: the file may hold plain passwords
+        Path tmp = SecureFiles.writeTemporary(file.resolveSibling(file.getFileName() + ".tmp"), text);
         try {
             Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException atomicNotSupported) {

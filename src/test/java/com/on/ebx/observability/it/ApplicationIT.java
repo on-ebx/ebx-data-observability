@@ -36,7 +36,8 @@ class ApplicationIT {
 
     static final String ADMIN_PWD = "admin-secret";
     static final String VIEWER_PWD = "viewer-secret";
-    static final String MCP_TOKEN = "mcp-test-token-0123456789";
+    static final String MCP_TOKEN = "mcp-test-token-0123456789-abcdefghij";
+    static final String METRICS_TOKEN = "metrics-test-token-0123456789-abcdefgh";
 
     static FakeEbx ebx;
     static Path dir;
@@ -57,6 +58,7 @@ class ApplicationIT {
         Files.writeString(dir.resolve("admin.txt"), ADMIN_PWD);
         Files.writeString(dir.resolve("viewer.txt"), VIEWER_PWD);
         Files.writeString(dir.resolve("mcp.txt"), MCP_TOKEN);
+        Files.writeString(dir.resolve("metrics.txt"), METRICS_TOKEN);
         String d = dir.toString().replace('\\', '/');
         Path file = dir.resolve("ebx-data-observability.properties");
         Files.writeString(file, String.join("\n",
@@ -82,6 +84,7 @@ class ApplicationIT {
                 "obs.ai.mcp.tokens[0].client=it-client",
                 "obs.ai.mcp.tokens[0].token=file:" + d + "/mcp.txt",
                 "obs.ai.mcp.write-tools=true",
+                "obs.metrics.prometheus.token=file:" + d + "/metrics.txt",
                 ""));
         registry.add("OBS_CONFIG", file::toString);
     }
@@ -169,6 +172,16 @@ class ApplicationIT {
     }
 
     @Test
+    void askingTheAiIsAPostThatViewersMayMake() throws Exception {
+        Res summary = viewer().postForEntity("/api/v1/ai/summary", null);
+        assertThat(summary.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(mapper.readTree(summary.getBody()).path("fallbackReason").asString()).isEqualTo("not-configured");
+        // a link or an image on another site cannot ask any more
+        assertThat(viewer().getForEntity("/api/v1/ai/summary").getStatusCode().is2xxSuccessful()).isFalse();
+        assertThat(anonymous().postForEntity("/api/v1/ai/summary", null).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
     void checkNowFillsTheReportAndPrometheus() throws Exception {
         assertThat(admin().postForEntity("/api/v1/collect", null).getStatusCode()).isEqualTo(HttpStatus.OK);
         JsonNode fleet = mapper.readTree(viewer().getForObject("/api/v1/fleet"));
@@ -177,8 +190,34 @@ class ApplicationIT {
         assertThat(it.path("health").path("status").asString()).isEqualTo("UP");
         assertThat(it.path("checks").get(0).path("rows").asLong()).isEqualTo(1250L);
         assertThat(it.path("overall").asString()).isEqualTo("OK");
-        String prometheus = anonymous().getForObject("/actuator/prometheus");
+        String prometheus = new As(h -> h.setBearerAuth(METRICS_TOKEN)).getForObject("/actuator/prometheus");
         assertThat(prometheus).contains("ebx_obs_up").contains("instance=\"it\"");
+    }
+
+    @Test
+    void prometheusNeedsTheMetricsTokenOrAViewer() {
+        assertThat(anonymous().getForEntity("/actuator/prometheus").getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(new As(h -> h.setBearerAuth("not-the-metrics-token-0123456789-xyz")).getForEntity("/actuator/prometheus").getStatusCode())
+                .isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(viewer().getForEntity("/actuator/prometheus").getStatusCode()).isEqualTo(HttpStatus.OK);
+        // the token opens the metrics only
+        assertThat(new As(h -> h.setBearerAuth(METRICS_TOKEN)).getForEntity("/api/v1/fleet").getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void viewersSeeTheSettingsWithoutAddressesOrAccounts() throws Exception {
+        JsonNode admin = mapper.readTree(admin().getForObject("/api/v1/config"));
+        JsonNode viewer = mapper.readTree(viewer().getForObject("/api/v1/config"));
+        assertThat(admin.path("file").asString()).endsWith("ebx-data-observability.properties");
+        assertThat(admin.path("instances").get(0).path("user").asString()).isEqualTo(FakeEbx.USER);
+        assertThat(viewer.path("file").isNull()).isTrue();
+        assertThat(viewer.path("instances").get(0).path("user").isNull()).isTrue();
+        assertThat(viewer.path("instances").get(0).path("password").isNull()).isTrue();
+        assertThat(viewer.path("instances").get(0).path("label").asString()).isEqualTo(admin.path("instances").get(0).path("label").asString());
+        assertThat(viewer.path("ai").path("mcpClients")).isEmpty();
+        assertThat(viewer.toString()).doesNotContain(FakeEbx.USER).doesNotContain(dir.toString().replace('\\', '/'));
+        // listing the Java processes of this machine attaches to each one: administrators only
+        assertThat(viewer().getForEntity("/api/v1/jmx/local").getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
     }
 
     @Test

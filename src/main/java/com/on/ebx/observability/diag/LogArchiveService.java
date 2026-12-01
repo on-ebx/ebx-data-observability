@@ -14,6 +14,7 @@ import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -41,6 +42,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
@@ -153,7 +155,7 @@ public class LogArchiveService {
         this.store = store;
     }
 
-    private static java.util.concurrent.ThreadFactory daemon(String name) {
+    private static ThreadFactory daemon(String name) {
         return r -> {
             Thread t = new Thread(r, name);
             t.setDaemon(true);
@@ -476,7 +478,7 @@ public class LogArchiveService {
         } catch (CancelledException e) {
             deleteQuietly(part);
             finish(j, State.CANCELLED, null);
-        } catch (Throwable e) {
+        } catch (Exception | LinkageError e) {
             deleteQuietly(part);
             String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             finish(j, State.FAILED, "The archive could not be made: " + msg);
@@ -679,7 +681,7 @@ public class LogArchiveService {
     }
 
     private static String urlPart(String s) {
-        return java.net.URLEncoder.encode(s, StandardCharsets.UTF_8).replace("+", "%20");
+        return URLEncoder.encode(s, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
     static String mb(long bytes) {

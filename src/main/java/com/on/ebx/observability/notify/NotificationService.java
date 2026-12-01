@@ -1,6 +1,5 @@
 package com.on.ebx.observability.notify;
 
-import tools.jackson.databind.ObjectMapper;
 import com.on.ebx.observability.alert.Alert;
 import com.on.ebx.observability.alert.AlertEngine;
 import com.on.ebx.observability.config.ConfigService;
@@ -14,6 +13,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.ObjectMapper;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -25,13 +25,17 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -51,8 +55,8 @@ public class NotificationService {
     private final FullNotifier full;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     /** One sender thread, bounded queue: an alert storm never grows memory; the oldest pending message gives way. */
-    private final ExecutorService sender = new java.util.concurrent.ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
-            new java.util.concurrent.LinkedBlockingQueue<>(2000), r -> {
+    private final ExecutorService sender = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
+            new LinkedBlockingQueue<>(2000), r -> {
                 Thread t = new Thread(r, "obs-notify");
                 t.setDaemon(true);
                 return t;
@@ -137,7 +141,7 @@ public class NotificationService {
     public List<String> test() {
         ObsConfig cfg = config.get();
         List<String> out = new ArrayList<>();
-        java.util.Set<String> targets = new java.util.LinkedHashSet<>();
+        Set<String> targets = new LinkedHashSet<>();
         String global = recipients(cfg, Alert.Severity.CRITICAL);
         if (global != null && !global.isBlank()) {
             targets.add(global);

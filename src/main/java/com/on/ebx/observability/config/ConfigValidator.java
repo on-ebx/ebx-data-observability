@@ -1,15 +1,25 @@
 package com.on.ebx.observability.config;
 
+import com.on.ebx.observability.ebx.EbxTls;
+import com.on.ebx.observability.logging.ServiceLog;
+import com.on.ebx.observability.security.SsoState;
+import com.on.ebx.observability.web.WebServerConfig;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
@@ -28,9 +38,17 @@ public class ConfigValidator {
     private static final Set<String> ENVIRONMENTS = Set.of("dev", "test", "stage", "uat", "prod", "custom");
 
     private final SecretResolver secrets;
+    private final SsoState sso;
 
+    /** Outside the running service (the setup, tests): no identity provider loaded yet. */
     public ConfigValidator(SecretResolver secrets) {
+        this(secrets, new SsoState());
+    }
+
+    @Autowired
+    public ConfigValidator(SecretResolver secrets, SsoState sso) {
         this.secrets = secrets;
+        this.sso = sso;
     }
 
     private record Memo(ObsConfig cfg, String loadError, long at, List<Warning> warnings) { }
@@ -45,7 +63,7 @@ public class ConfigValidator {
     public List<Warning> validateCached(ObsConfig c, String loadError) {
         Memo m = memo;
         long now = System.currentTimeMillis();
-        if (m != null && m.cfg() == c && java.util.Objects.equals(m.loadError(), loadError) && now - m.at() < 10_000) {
+        if (m != null && m.cfg() == c && Objects.equals(m.loadError(), loadError) && now - m.at() < 10_000) {
             return m.warnings();
         }
         List<Warning> w = List.copyOf(validate(c, loadError));
@@ -77,7 +95,7 @@ public class ConfigValidator {
         if (loadError != null) {
             w.add(new Warning(Level.ERROR, "file", loadError));
         }
-        if (!com.on.ebx.observability.logging.ServiceLog.known(c.getLogging().getLevel())) {
+        if (!ServiceLog.known(c.getLogging().getLevel())) {
             w.add(new Warning(Level.WARNING, "obs.logging.level", "Unknown service log level '" + c.getLogging().getLevel()
                     + "': use off (errors only), info or debug. Errors only until it is fixed."));
         }
@@ -111,7 +129,7 @@ public class ConfigValidator {
                 w.add(new Warning(Level.INFO, p + ".enabled", "Environment '" + in.getId() + "' is disabled and not checked."));
                 continue;
             }
-            if (!in.getAlerting().active(java.time.Instant.now())) {
+            if (!in.getAlerting().active(Instant.now())) {
                 ObsConfig.Alerting al = in.getAlerting();
                 w.add(new Warning(Level.INFO, p + ".alerting.enabled", "Alerts of '" + in.displayName() + "' are switched off"
                         + (al.getOffBy() == null ? "" : " by " + al.getOffBy())
@@ -147,6 +165,9 @@ public class ConfigValidator {
                     }
                 }
             }
+            if (db != null && !blank(db.getUrl()) && ConnectionRules.jdbcProblem(db.getUrl()) != null) {
+                w.add(new Warning(Level.ERROR, p + ".database.url", ConnectionRules.jdbcProblem(db.getUrl())));
+            }
             if (in.getServer() != null && in.getServer().getLogDir() != null && !Files.isDirectory(Path.of(in.getServer().getLogDir()))) {
                 w.add(new Warning(Level.WARNING, p + ".server.log-dir", "Application server log folder not found: " + in.getServer().getLogDir() + "."));
             }
@@ -163,8 +184,8 @@ public class ConfigValidator {
                 if (jmxUrl != null && jmxUrl.startsWith("service:jmx:remote") && (jmx.getClientJar() == null || jmx.getClientJar().isBlank())) {
                     w.add(new Warning(Level.ERROR, p + ".jmx.client-jar", "A JBoss EAP / WildFly JMX URL (" + jmxUrl.substring(0, jmxUrl.indexOf("://") < 0 ? jmxUrl.length() : jmxUrl.indexOf("://"))
                             + ") needs jmx.client-jar: the server's bin/client/jboss-client.jar."));
-                } else if (jmx.getClientJar() != null && !jmx.getClientJar().isBlank() && !Files.isRegularFile(Path.of(jmx.getClientJar().trim()))) {
-                    w.add(new Warning(Level.ERROR, p + ".jmx.client-jar", "JMX client jar not found: " + jmx.getClientJar() + "."));
+                } else if (ConnectionRules.clientJarProblem(jmx.getClientJar()) != null) {
+                    w.add(new Warning(Level.ERROR, p + ".jmx.client-jar", ConnectionRules.clientJarProblem(jmx.getClientJar())));
                 }
                 if (jmx.getPassword() != null) {
                     checkSecret(w, p + ".jmx.password", jmx.getPassword(), false);
@@ -274,8 +295,16 @@ public class ConfigValidator {
                         + " .token to let one connect (see AI assistants in the README)."));
             }
             for (int i = 0; i < mcp.getTokens().size(); i++) {
-                String t = mcp.getTokens().get(i).getToken();
-                checkSecret(w, "obs.ai.mcp.tokens[" + i + "].token", t, true);
+                checkToken(w, "obs.ai.mcp.tokens[" + i + "].token", mcp.getTokens().get(i).getToken(), "this assistant cannot connect");
+            }
+        }
+        ObsConfig.Prometheus prom = c.getMetrics().getPrometheus();
+        if (prom.isEnabled() && !prom.isPublic()) {
+            if (blank(prom.getToken())) {
+                w.add(new Warning(Level.INFO, "obs.metrics.prometheus.token", "Prometheus scraping needs a sign-in: set obs.metrics.prometheus.token "
+                        + "(sent by the scraper as Authorization: Bearer), or let it sign in as a viewer."));
+            } else {
+                checkToken(w, "obs.metrics.prometheus.token", prom.getToken(), "Prometheus cannot scrape with it");
             }
         }
         ObsConfig.Llm llm = c.getAi().getLlm();
@@ -296,7 +325,7 @@ public class ConfigValidator {
                 w.add(new Warning(Level.ERROR, "obs.ai.llm.reasoning-effort", "Unknown reasoning effort '" + llm.getReasoningEffort()
                         + "': use none, minimal, low, medium or high, or leave it empty."));
             }
-            for (java.util.Map.Entry<String, String> h : llm.getHeaders().entrySet()) {
+            for (Map.Entry<String, String> h : llm.getHeaders().entrySet()) {
                 if (SecretResolver.isReference(h.getValue()) && !secrets.canResolve(h.getValue())) {
                     w.add(new Warning(Level.WARNING, "obs.ai.llm.headers." + h.getKey(), "Cannot resolve " + h.getValue() + "."));
                 }
@@ -327,7 +356,7 @@ public class ConfigValidator {
         if (!c.isFullEdition() && !c.getChecks().isEmpty()) {
             w.add(new Warning(Level.INFO, "obs.checks", "Business-critical data checks run only in EBX Data Observability (obs.edition=full)."));
         }
-        for (java.util.Map.Entry<String, ObsConfig.EnvironmentPolicy> e : c.getEnvironments().entrySet()) {
+        for (Map.Entry<String, ObsConfig.EnvironmentPolicy> e : c.getEnvironments().entrySet()) {
             ObsConfig.Channels ch = e.getValue().getAlerts();
             for (String[] r : new String[][] {{"critical-email", ch.getCriticalEmail()}, {"warning-email", ch.getWarningEmail()}}) {
                 if (!blank(r[1])) {
@@ -364,7 +393,7 @@ public class ConfigValidator {
     private void validateSso(ObsConfig c, List<Warning> w) {
         ObsConfig.Sso s = c.getSecurity().getSso();
         String p = "obs.security.sso";
-        String t = s.getType() == null ? "" : s.getType().trim().toLowerCase(java.util.Locale.ROOT);
+        String t = s.getType() == null ? "" : s.getType().trim().toLowerCase(Locale.ROOT);
         if (!t.isEmpty() && "none".equals(s.effectiveType()) && !t.equals("none")) {
             w.add(new Warning(Level.ERROR, p + ".type", "Unknown single sign-on '" + s.getType() + "': use none, oidc or saml2."));
             return;
@@ -393,7 +422,7 @@ public class ConfigValidator {
                         + "downloaded XML file. The service does not start without it."));
             } else if (!sa.getIdpMetadataUri().trim().matches("(?i)(https?|classpath):.*")) {
                 String path = sa.getIdpMetadataUri().trim().replaceFirst("(?i)^file:", "");
-                if (!java.nio.file.Files.isRegularFile(java.nio.file.Path.of(path))) {
+                if (!Files.isRegularFile(Path.of(path))) {
                     w.add(new Warning(Level.ERROR, p + ".saml2.idp-metadata-uri", "The identity provider metadata file was not found: " + path));
                 }
             }
@@ -415,10 +444,10 @@ public class ConfigValidator {
             w.add(new Warning(Level.WARNING, p + ".viewer-users", "No login id is mapped to the admin or viewer role: everyone who signs in "
                     + "with single sign-on is told they are not authorized. List login ids in admin-users or viewer-users (* = everyone may view)."));
         }
-        if (!com.on.ebx.observability.security.SsoState.loaded(s)) {
+        if (!sso.loaded(s)) {
             w.add(new Warning(Level.INFO, p + ".type", "The identity provider settings changed: restart the service to load them, then test a sign-in "
                     + "(Configuration > Sign-in) before switching single sign-on on."));
-        } else if (s.isEnabled() && !com.on.ebx.observability.security.SsoState.tested()) {
+        } else if (s.isEnabled() && !sso.tested()) {
             w.add(new Warning(Level.INFO, p + ".enabled", "Single sign-on is on without a test sign-in since this start."));
         }
     }
@@ -432,7 +461,7 @@ public class ConfigValidator {
             if (sb == null || sb.getMode() == null || sb.getMode().isBlank()) {
                 continue;
             }
-            if (!ObsConfig.Standby.MODES.contains(sb.getMode().trim().toLowerCase(java.util.Locale.ROOT))) {
+            if (!ObsConfig.Standby.MODES.contains(sb.getMode().trim().toLowerCase(Locale.ROOT))) {
                 w.add(new Warning(Level.ERROR, p + ".mode", "Unknown standby mode '" + sb.getMode() + "' for " + in.getId() + ": use none or activate."));
                 continue;
             }
@@ -440,14 +469,14 @@ public class ConfigValidator {
                 continue;
             }
             checkStandby(w, p, in.getId(), sb.getUrl(), sb.getActivationKey());
-            if (com.on.ebx.observability.ebx.EbxTls.ANY.equalsIgnoreCase(String.valueOf(sb.getTlsCertificate()))) {
+            if (EbxTls.ANY.equalsIgnoreCase(String.valueOf(sb.getTlsCertificate()))) {
                 w.add(new Warning(Level.WARNING, p + ".tls-certificate", "The standby of " + in.getId() + " is called over HTTPS without checking its certificate"
                         + " (tls-certificate=any): the activation key could reach whoever answers at that address. Trust its certificate instead"
                         + " (Failover > Test > Trust this certificate), or add it to Java's trust store."));
-            } else if (sb.getTlsCertificate() != null && com.on.ebx.observability.ebx.EbxTls.normalise(sb.getTlsCertificate()) == null) {
+            } else if (sb.getTlsCertificate() != null && EbxTls.normalise(sb.getTlsCertificate()) == null) {
                 w.add(new Warning(Level.ERROR, p + ".tls-certificate", "Standby of " + in.getId() + ": tls-certificate must be a SHA-256 fingerprint or any."));
             }
-            String trig = sb.getTrigger() == null ? "" : sb.getTrigger().trim().toLowerCase(java.util.Locale.ROOT);
+            String trig = sb.getTrigger() == null ? "" : sb.getTrigger().trim().toLowerCase(Locale.ROOT);
             if (!trig.isEmpty() && !trig.equals("auto") && !ObsConfig.Standby.TRIGGERS.contains(trig)) {
                 w.add(new Warning(Level.ERROR, p + ".trigger", "Unknown failover trigger '" + sb.getTrigger() + "' for " + in.getId() + ": use manual or automatic."));
             }
@@ -487,6 +516,8 @@ public class ConfigValidator {
                 w.add(new Warning(Level.ERROR, "obs.full.archive.url", "Archive is on but obs.full.archive.url is not a JDBC URL."));
             } else if (a.getUrl().toLowerCase().contains("sap")) {
                 w.add(new Warning(Level.ERROR, "obs.full.archive.url", "SAP HANA is not supported."));
+            } else if (ConnectionRules.jdbcProblem(a.getUrl()) != null) {
+                w.add(new Warning(Level.ERROR, "obs.full.archive.url", ConnectionRules.jdbcProblem(a.getUrl())));
             }
             if (a.getPassword() != null) {
                 checkSecret(w, "obs.full.archive.password", a.getPassword(), false);
@@ -522,6 +553,20 @@ public class ConfigValidator {
         }
     }
 
+    /** A bearer token: set, resolvable and long enough ({@link ObsConfig#MIN_TOKEN_LENGTH}); a shorter one is not accepted. */
+    private void checkToken(List<Warning> w, String key, String value, String effect) {
+        if (blank(value)) {
+            w.add(new Warning(Level.WARNING, key, "No token is set: " + effect + "."));
+            return;
+        }
+        checkSecret(w, key, value, false);
+        String t = secrets.resolve(value);
+        if (t != null && t.trim().length() < ObsConfig.MIN_TOKEN_LENGTH) {
+            w.add(new Warning(Level.ERROR, key, "Too short (" + t.trim().length() + " characters): a token needs at least " + ObsConfig.MIN_TOKEN_LENGTH
+                    + " random characters, so " + effect + ". Make one with: openssl rand -base64 32"));
+        }
+    }
+
     private void checkSecret(List<Warning> w, String key, String value, boolean required) {
         if (value == null || value.isBlank()) {
             if (required) {
@@ -546,6 +591,14 @@ public class ConfigValidator {
     private void validateServer(ObsConfig c, List<Warning> w) {
         ObsConfig.Server srv = c.getServer();
         ObsConfig.Https https = srv.getHttps();
+        if (srv.getTrustedProxies() != null) {
+            for (String a : srv.getTrustedProxies().split(",")) {
+                if (!a.isBlank() && !ObsConfig.Server.ipLiteral(a.trim())) {
+                    w.add(new Warning(Level.ERROR, "obs.server.trusted-proxies", "'" + a.trim() + "' is not an IP address (for example 10.0.0.5 or "
+                            + "::1); it is ignored. Host names are not accepted."));
+                }
+            }
+        }
         if (srv.getPort() < 1 || srv.getPort() > 65535) {
             w.add(new Warning(Level.ERROR, "obs.server.port", "Port " + srv.getPort() + " is not between 1 and 65535."));
         }
@@ -560,7 +613,7 @@ public class ConfigValidator {
         } else if (srv.getHttp().isEnabled() && https.getPort() == srv.getPort()) {
             w.add(new Warning(Level.ERROR, "obs.server.https.port", "HTTP and HTTPS cannot share port " + srv.getPort() + "."));
         }
-        String problem = com.on.ebx.observability.web.WebServerConfig.checkKeyStore(https, secrets);
+        String problem = WebServerConfig.checkKeyStore(https, secrets);
         if (problem != null) {
             w.add(new Warning(Level.ERROR, "obs.server.https.key-store", problem + " HTTPS stays off until this is fixed and the service is restarted."));
         }
@@ -568,8 +621,8 @@ public class ConfigValidator {
     }
 
     /** Every secret value in the configuration, by key (for counting and for the Passwords screen). */
-    public static java.util.Map<String, String> secretValues(ObsConfig c) {
-        java.util.Map<String, String> m = new java.util.LinkedHashMap<>();
+    public static Map<String, String> secretValues(ObsConfig c) {
+        Map<String, String> m = new LinkedHashMap<>();
         for (int i = 0; i < c.getInstances().size(); i++) {
             ObsConfig.Instance in = c.getInstances().get(i);
             String p = "obs.instances[" + i + "]";
@@ -609,7 +662,7 @@ public class ConfigValidator {
         if (!mode.equals("plain") && !mode.equals("encrypted")) {
             w.add(new Warning(Level.ERROR, "obs.secrets.mode", "Unknown mode '" + s.getMode() + "'; use plain or encrypted."));
         }
-        java.util.Map<String, String> all = secretValues(c);
+        Map<String, String> all = secretValues(c);
         long plain = all.entrySet().stream().filter(e -> !e.getKey().equals("obs.alerts.webhook.url") && SecretResolver.isPlain(e.getValue())).count();
         long enc = all.values().stream().filter(SecretResolver::isEncrypted).count();
         String keyRef = s.getMasterKey();

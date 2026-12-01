@@ -3,6 +3,7 @@ package com.on.ebx.observability.security;
 import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
+import com.on.ebx.observability.config.SecureFiles;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.core.userdetails.User;
@@ -12,6 +13,7 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.Map;
@@ -49,6 +51,8 @@ public class ConfigUsers implements UserDetailsService {
             String pwd = secrets.resolve(sec.getAdmin().getPassword());
             if (pwd == null || pwd.isBlank()) {
                 pwd = oneTimePassword(adminUser);
+            } else if (oneTime != null) {
+                forgetOneTimePassword();
             }
             return User.withUsername(adminUser).password(encode(pwd)).roles("ADMIN", "VIEWER").build();
         }
@@ -76,11 +80,43 @@ public class ConfigUsers implements UserDetailsService {
                     new SecureRandom().nextBytes(b);
                     oneTime = Base64.getUrlEncoder().withoutPadding().encodeToString(b);
                     if (Files.exists(config.file())) {
-                        LOG.warn("No obs.security.admin.password configured. One-time admin password for user '{}': {}", user, oneTime);
+                        tellOneTimePassword(user, oneTime);
                     }
                 }
             }
         }
         return oneTime;
+    }
+
+    /**
+     * Where the one-time password is: a file only this account can read (obs.home/secrets/initial-admin-password.txt),
+     * never the log, which is kept for days and can be downloaded. Only when that file cannot be written is the password
+     * printed in the log, as the last way in.
+     */
+    private void tellOneTimePassword(String user, String pwd) {
+        Path f = oneTimeFile();
+        try {
+            Files.deleteIfExists(f);
+            SecureFiles.createOwnerOnly(f, "user=" + user + System.lineSeparator() + "password=" + pwd + System.lineSeparator());
+            LOG.warn("No obs.security.admin.password configured. A one-time admin password for user '{}' is in {} (readable by this account "
+                    + "only); set a password in Configuration, and the file is deleted.", user, f);
+        } catch (Exception e) {
+            LOG.warn("No obs.security.admin.password configured, and {} cannot be written ({}). One-time admin password for user '{}': {}",
+                    f, e.getMessage(), user, pwd);
+        }
+    }
+
+    /** A real admin password is set: the one-time password and its file go. */
+    private synchronized void forgetOneTimePassword() {
+        oneTime = null;
+        try {
+            Files.deleteIfExists(oneTimeFile());
+        } catch (Exception e) {
+            LOG.warn("Cannot delete {}: {}", oneTimeFile(), e.getMessage());
+        }
+    }
+
+    Path oneTimeFile() {
+        return config.get().secretsDir().resolve("initial-admin-password.txt");
     }
 }

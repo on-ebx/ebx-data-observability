@@ -3,6 +3,7 @@ package com.on.ebx.observability.collect;
 import tools.jackson.databind.JsonNode;
 import com.on.ebx.observability.config.EbxPropertiesReader;
 import com.on.ebx.observability.config.JndiDataSourceReader;
+import com.on.ebx.observability.config.ConnectionRules;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
 import com.on.ebx.observability.ebx.EbxClient;
@@ -11,7 +12,6 @@ import com.on.ebx.observability.store.ObsStore;
 import org.springframework.stereotype.Component;
 
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.time.Duration;
@@ -203,6 +203,10 @@ public class Probes {
         if (t.problem() != null) {
             return new Snapshot.Database("ERROR", t.product(), 0, t.problem());
         }
+        String refused = ConnectionRules.jdbcProblem(t.url());
+        if (refused != null) {
+            return new Snapshot.Database("ERROR", t.product(), 0, refused);
+        }
         long t0 = System.nanoTime();
         Properties p = new Properties();
         if (t.user() != null) {
@@ -212,8 +216,7 @@ public class Probes {
             p.setProperty("password", t.password());
         }
         loadDriver(t.url());
-        DriverManager.setLoginTimeout((int) Math.max(1, in.getTimeout().getSeconds()));
-        try (Connection c = DriverManager.getConnection(t.url(), p); Statement s = readOnly(c).createStatement()) {
+        try (Connection c = ConnectionRules.connect(t.url(), p, in.getTimeout()); Statement s = readOnly(c).createStatement()) {
             s.setQueryTimeout((int) Math.max(1, in.getTimeout().getSeconds()));
             try (ResultSet rs = s.executeQuery(EbxPropertiesReader.validationQuery(t.url()))) {
                 rs.next();

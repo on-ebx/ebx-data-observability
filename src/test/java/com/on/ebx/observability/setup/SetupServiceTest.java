@@ -1,7 +1,7 @@
 package com.on.ebx.observability.setup;
 
 import tools.jackson.databind.ObjectMapper;
-import com.on.ebx.observability.api.ConfigController;
+import com.on.ebx.observability.api.InstanceForm;
 import com.on.ebx.observability.collect.LocalJvmLocator;
 import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.config.SecretResolver;
@@ -22,8 +22,8 @@ class SetupServiceTest {
     @TempDir
     Path dir;
 
-    private static ConfigController.InstanceForm env(String id, String url) {
-        return new ConfigController.InstanceForm(id, "dev", url, "admin", "ebx-pass", null, null, null, null, true, null,
+    private static InstanceForm env(String id, String url) {
+        return new InstanceForm(id, "dev", url, "admin", "ebx-pass", null, null, null, null, true, null,
                 null, null, null, null, false, false, null, null, null, null, null, null, null, null, null, null, null);
     }
 

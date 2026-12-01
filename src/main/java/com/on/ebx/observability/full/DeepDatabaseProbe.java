@@ -2,11 +2,11 @@ package com.on.ebx.observability.full;
 
 import com.on.ebx.observability.collect.Probes;
 import com.on.ebx.observability.collect.Snapshot;
+import com.on.ebx.observability.config.ConnectionRules;
 import com.on.ebx.observability.config.ObsConfig;
 import org.springframework.stereotype.Component;
 
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.util.Properties;
@@ -94,7 +94,7 @@ public class DeepDatabaseProbe {
         }
         long longSec = cfg.getFull().getDatabase().getLongQuery().getSeconds();
         Probes.loadDriver(t.url());
-        try (Connection c = DriverManager.getConnection(t.url(), p)) {
+        try (Connection c = ConnectionRules.connect(t.url(), p, in.getTimeout())) {
             c.setReadOnly(true);
             Integer conns = intValue(c, d.connections(), null);
             Integer max = intValue(c, d.maxConnections(), null);

@@ -1,5 +1,6 @@
 package com.on.ebx.observability.collect;
 
+import com.on.ebx.observability.config.ConnectionRules;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
 import jakarta.annotation.PreDestroy;
@@ -7,21 +8,37 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import java.net.MalformedURLException;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Properties;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import javax.management.MBeanServerConnection;
 import javax.management.ObjectName;
 import javax.management.openmbean.CompositeData;
+import javax.management.openmbean.TabularData;
 import javax.management.remote.JMXConnector;
 import javax.management.remote.JMXConnectorFactory;
 import javax.management.remote.JMXServiceURL;
-import java.time.Duration;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 
 /**
  * Reads the JVM and application server (Tomcat, JBoss EAP / WildFly or WebSphere Liberty) of an EBX environment over JMX:
@@ -48,11 +65,18 @@ public class JmxProbe {
     private final Map<String, AppServer> detected = new ConcurrentHashMap<>();
     /** client jar path -> class loader, for JMX protocols Java does not include (JBoss's remote+http) */
     private final Map<String, ClassLoader> clientLoaders = new ConcurrentHashMap<>();
-    private final ExecutorService connectPool = Executors.newCachedThreadPool(r -> {
-        Thread t = new Thread(r, "obs-jmx-connect");
-        t.setDaemon(true);
-        return t;
-    });
+    /**
+     * Connections being made, at most {@link #MAX_CONNECTING} at a time: a connect that never returns (an RMI stub with an
+     * old address, a server that accepts but does not answer) keeps its thread after the timeout, so the pool is bounded
+     * and a new connect is refused at once while it is full, instead of adding threads without end.
+     */
+    static final int MAX_CONNECTING = 16;
+    private final ExecutorService connectPool = new ThreadPoolExecutor(0, MAX_CONNECTING, 60, TimeUnit.SECONDS,
+            new SynchronousQueue<>(), r -> {
+                Thread t = new Thread(r, "obs-jmx-connect");
+                t.setDaemon(true);
+                return t;
+            });
 
     public JmxProbe(SecretResolver secrets, LocalJvmLocator locator) {
         this.secrets = secrets;
@@ -229,7 +253,7 @@ public class JmxProbe {
                 }
             }
             case JBOSS -> {
-                Set<String> workers = new java.util.LinkedHashSet<>();
+                Set<String> workers = new LinkedHashSet<>();
                 for (String kind : new String[] {"http-listener", "https-listener", "ajp-listener"}) {
                     for (ObjectName l : AppServer.query(c, "jboss.as:subsystem=undertow,server=*," + kind + "=*")) {
                         Object w = AppServer.attr(c, l, "worker");
@@ -328,7 +352,7 @@ public class JmxProbe {
                 start = st instanceof Long l ? l : null;
                 String name = str(attr(c, rt, "Name"));
                 pid = name != null && name.contains("@") ? name.substring(0, name.indexOf('@')) : null;
-                java.util.Properties sys = systemProperties(c);
+                Properties sys = systemProperties(c);
                 if (sys.getProperty("ebx.home") != null) {
                     ebxHome = sys.getProperty("ebx.home");
                 }
@@ -365,11 +389,11 @@ public class JmxProbe {
     }
 
     /** The JVM's system properties, read from the Runtime MBean (empty when they cannot be read). */
-    static java.util.Properties systemProperties(MBeanServerConnection c) {
-        java.util.Properties p = new java.util.Properties();
+    static Properties systemProperties(MBeanServerConnection c) {
+        Properties p = new Properties();
         try {
             Object props = c.getAttribute(new ObjectName("java.lang:type=Runtime"), "SystemProperties");
-            if (props instanceof javax.management.openmbean.TabularData td) {
+            if (props instanceof TabularData td) {
                 for (Object row : td.values()) {
                     if (row instanceof CompositeData cd && cd.get("key") != null && cd.get("value") != null) {
                         p.setProperty(String.valueOf(cd.get("key")), String.valueOf(cd.get("value")));
@@ -418,7 +442,7 @@ public class JmxProbe {
         }
         try {
             MBeanServerConnection c = conn.getMBeanServerConnection();
-            java.util.List<Snapshot.MemoryPool> pools = new java.util.ArrayList<>();
+            List<Snapshot.MemoryPool> pools = new ArrayList<>();
             for (ObjectName n : c.queryNames(new ObjectName("java.lang:type=MemoryPool,*"), null)) {
                 Object u = attr(c, n, "Usage");
                 if (u instanceof CompositeData cd) {
@@ -428,7 +452,7 @@ public class JmxProbe {
                             max > 0 ? max / MB : null, max > 0 ? 100d * used / max : null));
                 }
             }
-            java.util.List<Snapshot.Collector> gcs = new java.util.ArrayList<>();
+            List<Snapshot.Collector> gcs = new ArrayList<>();
             for (ObjectName n : c.queryNames(new ObjectName("java.lang:type=GarbageCollector,*"), null)) {
                 Object cnt = attr(c, n, "CollectionCount");
                 Object t = attr(c, n, "CollectionTime");
@@ -440,9 +464,9 @@ public class JmxProbe {
             Object open = attr(c, "java.lang:type=OperatingSystem", "OpenFileDescriptorCount");
             Object maxFd = attr(c, "java.lang:type=OperatingSystem", "MaxFileDescriptorCount");
             AppServer server = server(in);
-            java.util.List<Snapshot.RequestStats> reqs = requests(c, server);
+            List<Snapshot.RequestStats> reqs = requests(c, server);
             Integer sessions = sessions(c, server);
-            java.util.List<Snapshot.ConnectionPool> dsPools = connectionPools(c, server);
+            List<Snapshot.ConnectionPool> dsPools = connectionPools(c, server);
             return new Snapshot.JvmDetail(pools, gcs, classes instanceof Integer i ? i.longValue() : lng(classes),
                     peak instanceof Integer p ? p : null, daemon instanceof Integer d ? d : null, lng(open), lng(maxFd), reqs,
                     sessions, dsPools);
@@ -456,8 +480,8 @@ public class JmxProbe {
      * (times in ns, and only with statistics-enabled=true on the undertow subsystem). Liberty: the servlets of each
      * application, added up per application (monitor-1.0 feature; average response time in ns).
      */
-    static java.util.List<Snapshot.RequestStats> requests(MBeanServerConnection c, AppServer server) {
-        java.util.List<Snapshot.RequestStats> out = new java.util.ArrayList<>();
+    static List<Snapshot.RequestStats> requests(MBeanServerConnection c, AppServer server) {
+        List<Snapshot.RequestStats> out = new ArrayList<>();
         switch (server) {
             case TOMCAT -> {
                 for (ObjectName n : safeQuery(c, "Catalina:type=GlobalRequestProcessor,*")) {
@@ -478,7 +502,7 @@ public class JmxProbe {
                 }
             }
             case LIBERTY -> {
-                Map<String, long[]> byApp = new java.util.TreeMap<>();
+                Map<String, long[]> byApp = new TreeMap<>();
                 Map<String, Double> totalNs = new HashMap<>();
                 for (ObjectName n : safeQuery(c, "WebSphere:type=ServletStats,*")) {
                     Long count = lng(attr(c, n, "RequestCount"));
@@ -530,8 +554,8 @@ public class JmxProbe {
      * Database connection pools: in use, idle and maximum. Tomcat: its DataSource MBeans. JBoss: the datasources
      * subsystem's pool statistics (statistics-enabled=true). Liberty: ConnectionPoolStats (monitor-1.0; no maximum).
      */
-    static java.util.List<Snapshot.ConnectionPool> connectionPools(MBeanServerConnection c, AppServer server) {
-        java.util.List<Snapshot.ConnectionPool> out = new java.util.ArrayList<>();
+    static List<Snapshot.ConnectionPool> connectionPools(MBeanServerConnection c, AppServer server) {
+        List<Snapshot.ConnectionPool> out = new ArrayList<>();
         switch (server) {
             case TOMCAT -> {
                 for (ObjectName n : safeQuery(c, "Catalina:type=DataSource,*")) {
@@ -691,15 +715,15 @@ public class JmxProbe {
         if (set != null && set != AppServer.LIBERTY) {
             return null;
         }
-        java.util.List<java.nio.file.Path> candidates = new java.util.ArrayList<>();
+        List<Path> candidates = new ArrayList<>();
         String logDir = in.getServer() == null ? null : in.getServer().getLogDir();
         String match = in.getJmx() == null ? null : in.getJmx().getLocalMatch();
         try {
             if (logDir != null && !logDir.isBlank()) {
-                candidates.add(java.nio.file.Path.of(logDir.trim(), "state", "com.ibm.ws.jmx.local.address"));
+                candidates.add(Path.of(logDir.trim(), "state", "com.ibm.ws.jmx.local.address"));
             }
             if (match != null && !match.isBlank() && !match.trim().chars().allMatch(Character::isDigit)) {
-                java.nio.file.Path m = java.nio.file.Path.of(match.trim());
+                Path m = Path.of(match.trim());
                 candidates.add(m.resolve("logs").resolve("state").resolve("com.ibm.ws.jmx.local.address"));
                 candidates.add(m.resolve("state").resolve("com.ibm.ws.jmx.local.address"));
                 candidates.add(m);
@@ -707,10 +731,10 @@ public class JmxProbe {
         } catch (Exception badPath) {
             return null;
         }
-        for (java.nio.file.Path f : candidates) {
+        for (Path f : candidates) {
             try {
-                if (java.nio.file.Files.isRegularFile(f) && f.getFileName().toString().equals("com.ibm.ws.jmx.local.address")) {
-                    String address = java.nio.file.Files.readString(f).trim();
+                if (Files.isRegularFile(f) && f.getFileName().toString().equals("com.ibm.ws.jmx.local.address")) {
+                    String address = Files.readString(f).trim();
                     if (address.startsWith("service:jmx:")) {
                         return address;
                     }
@@ -755,14 +779,16 @@ public class JmxProbe {
             return null;
         }
         String path = jar.trim();
+        // only the JBoss / WildFly client is loaded into this service (ConnectionRules)
+        String refused = ConnectionRules.clientJarProblem(path);
+        if (refused != null) {
+            throw new IllegalStateException(refused);
+        }
         return clientLoaders.computeIfAbsent(path, p -> {
-            java.nio.file.Path f = java.nio.file.Path.of(p);
-            if (!java.nio.file.Files.isRegularFile(f)) {
-                throw new IllegalStateException("JMX client jar not found: " + p);
-            }
+            Path f = Path.of(p);
             try {
-                return new java.net.URLClassLoader(new java.net.URL[] {f.toUri().toURL()}, JmxProbe.class.getClassLoader());
-            } catch (java.net.MalformedURLException e) {
+                return new URLClassLoader(new URL[] {f.toUri().toURL()}, JmxProbe.class.getClassLoader());
+            } catch (MalformedURLException e) {
                 throw new IllegalStateException("JMX client jar: " + e.getMessage());
             }
         });
@@ -776,27 +802,33 @@ public class JmxProbe {
      * Connects within the timeout. The address is found inside it too: for local attach that means attaching to the
      * Java processes of this machine, which can block when one of them does not answer (stopping, suspended).
      */
-    private JMXConnector connect(java.util.concurrent.Callable<String> address, Map<String, ?> env, Duration timeout) throws Exception {
+    private JMXConnector connect(Callable<String> address, Map<String, ?> env, Duration timeout) throws Exception {
         Object loader = env.get(JMXConnectorFactory.PROTOCOL_PROVIDER_CLASS_LOADER);
-        Future<JMXConnector> f = connectPool.submit(() -> {
-            JMXServiceURL url = new JMXServiceURL(address.call());
-            Thread t = Thread.currentThread();
-            ClassLoader before = t.getContextClassLoader();
-            if (loader instanceof ClassLoader cl) {
-                t.setContextClassLoader(cl);   // the client's own classes are found through it while connecting
-            }
-            try {
-                return JMXConnectorFactory.connect(url, env);
-            } finally {
-                t.setContextClassLoader(before);
-            }
-        });
+        Future<JMXConnector> f;
+        try {
+            f = connectPool.submit(() -> {
+                JMXServiceURL url = new JMXServiceURL(address.call());
+                Thread t = Thread.currentThread();
+                ClassLoader before = t.getContextClassLoader();
+                if (loader instanceof ClassLoader cl) {
+                    t.setContextClassLoader(cl);   // the client's own classes are found through it while connecting
+                }
+                try {
+                    return JMXConnectorFactory.connect(url, env);
+                } finally {
+                    t.setContextClassLoader(before);
+                }
+            });
+        } catch (RejectedExecutionException full) {
+            throw new IllegalStateException(MAX_CONNECTING + " JMX connections are still waiting for an answer; not trying another one now "
+                    + "(restart the EBX servers that stopped answering, or this service)");
+        }
         try {
             return f.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
-        } catch (java.util.concurrent.TimeoutException e) {
+        } catch (TimeoutException e) {
             f.cancel(true);
             throw new IllegalStateException("no answer within " + timeout.toSeconds() + " s (JMX connection or local attach)");
-        } catch (java.util.concurrent.ExecutionException e) {
+        } catch (ExecutionException e) {
             throw e.getCause() instanceof Exception ex ? ex : e;
         }
     }

@@ -7,10 +7,7 @@ import com.on.ebx.observability.store.ObsStore;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -21,6 +18,7 @@ import java.io.IOException;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -40,8 +38,10 @@ public class SsoController {
     private final ConfigService config;
     private final SecretResolver secrets;
     private final ObsStore store;
+    private final SsoState state;
 
-    public SsoController(ConfigService config, SecretResolver secrets, ObsStore store) {
+    public SsoController(ConfigService config, SecretResolver secrets, ObsStore store, SsoState state) {
+        this.state = state;
         this.config = config;
         this.secrets = secrets;
         this.store = store;
@@ -55,13 +55,13 @@ public class SsoController {
     @GetMapping("/api/v1/signin-info")
     public Map<String, Object> signinInfo(HttpServletRequest req) {
         ObsConfig.Sso s = sso();
-        boolean on = SsoState.active(s);
+        boolean on = state.active(s);
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("appName", config.get().appName());
         m.put("sso", on);
         m.put("label", on ? SsoEnvironment.label(s) : null);
         m.put("start", on ? SecurityConfig.startPath(s).substring(1) : null);
-        m.put("direct", DirectAccessFilter.allowed(s, req));
+        m.put("direct", DirectAccessFilter.allowed(state, s, req));
         return m;
     }
 
@@ -71,13 +71,13 @@ public class SsoController {
         ObsConfig.Sso s = sso();
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("saved", s.effectiveType());
-        m.put("running", SsoState.runningType());
-        m.put("loaded", s.configured() && SsoState.loaded(s));
+        m.put("running", state.running());
+        m.put("loaded", s.configured() && state.loaded(s));
         m.put("enabled", s.isEnabled());
-        m.put("active", SsoState.active(s));
+        m.put("active", state.active(s));
         m.put("directAccess", s.effectiveDirectAccess());
-        m.put("tested", SsoState.tested());
-        m.put("test", SsoState.lastTest());
+        m.put("tested", state.tested());
+        m.put("test", state.last());
         return m;
     }
 
@@ -107,7 +107,7 @@ public class SsoController {
     @GetMapping("/sso/test")
     public void test(HttpServletRequest req, HttpServletResponse res, Authentication who) throws IOException {
         ObsConfig.Sso s = sso();
-        if (!s.configured() || !SsoState.loaded(s) || "none".equals(SsoState.runningType())) {
+        if (!s.configured() || !state.loaded(s) || "none".equals(state.running())) {
             res.setContentType("text/html;charset=UTF-8");
             res.getWriter().write("<!doctype html><html><head><title>Restart first</title><link rel=\"stylesheet\" href=\"app.css\"></head>"
                     + "<body class=\"setup\"><main class=\"setup-main\"><div class=\"panel\"><h2>Restart first</h2><p>The identity provider settings "
@@ -117,7 +117,7 @@ public class SsoController {
         HttpSession session = req.getSession(true);
         session.setAttribute(SsoRoles.TEST, Boolean.TRUE);
         session.setAttribute(SsoRoles.TESTER, who);
-        store.event("service", "security", "sign-in", "INFO", "test sign-in with " + s.effectiveType().toUpperCase(java.util.Locale.ROOT)
+        store.event("service", "security", "sign-in", "INFO", "test sign-in with " + s.effectiveType().toUpperCase(Locale.ROOT)
                 + " started by " + (who == null ? "an administrator" : who.getName()), null, Instant.now());
         res.sendRedirect(req.getContextPath() + SecurityConfig.startPath(s));
     }
@@ -130,25 +130,25 @@ public class SsoController {
         ObsConfig.Sso s = sso();
         Map<String, String> values = new LinkedHashMap<>();
         if (body.directAccess() != null) {
-            String d = body.directAccess().trim().toLowerCase(java.util.Locale.ROOT);
+            String d = body.directAccess().trim().toLowerCase(Locale.ROOT);
             if (!ObsConfig.Sso.DIRECT.contains(d)) {
                 throw new IllegalArgumentException("Direct sign-in: choose any, local or off.");
             }
             values.put("obs.security.sso.direct-access", d);
         }
-        String direct = body.directAccess() != null ? body.directAccess().trim().toLowerCase(java.util.Locale.ROOT) : s.effectiveDirectAccess();
+        String direct = body.directAccess() != null ? body.directAccess().trim().toLowerCase(Locale.ROOT) : s.effectiveDirectAccess();
         boolean on = Boolean.TRUE.equals(body.enabled());
         if (on) {
             if (!s.configured()) {
                 throw new IllegalStateException("Choose and save an identity provider first.");
             }
-            if (!SsoState.loaded(s)) {
+            if (!state.loaded(s)) {
                 throw new IllegalStateException("The identity provider settings changed since the start: restart, then test a sign-in.");
             }
-            if (!SsoState.tested()) {
+            if (!state.tested()) {
                 throw new IllegalStateException("Test a sign-in first (Test sign-in): single sign-on is switched on only once a sign-in went through.");
             }
-            SsoState.Test t = SsoState.lastTest();
+            SsoState.Test t = state.last();
             if ("off".equals(direct) && (t == null || !t.roles().contains("ADMIN"))) {
                 throw new IllegalStateException("With direct sign-in off, the tested login id must be an administrator, or nobody could change settings. "
                         + "Map it to the admin role, or keep direct sign-in.");
@@ -169,11 +169,5 @@ public class SsoController {
     private static String v(Map<String, String> form, String key, String dflt) {
         String x = form == null ? null : form.get(key);
         return x == null || x.isBlank() ? dflt : x.trim();
-    }
-
-    @ExceptionHandler({IllegalStateException.class, IllegalArgumentException.class})
-    public ResponseEntity<Map<String, Object>> problem(RuntimeException e) {
-        return ResponseEntity.status(e instanceof IllegalArgumentException ? HttpStatus.BAD_REQUEST : HttpStatus.CONFLICT)
-                .body(Map.of("error", e.getMessage()));
     }
 }

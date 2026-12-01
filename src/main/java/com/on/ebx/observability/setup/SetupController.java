@@ -1,8 +1,12 @@
 package com.on.ebx.observability.setup;
 
-import com.on.ebx.observability.api.ConfigController;
+import com.on.ebx.observability.api.EnvironmentForms;
+import com.on.ebx.observability.api.EnvironmentsController;
+import com.on.ebx.observability.api.InstanceForm;
+import com.on.ebx.observability.collect.EnvironmentCheck;
 import com.on.ebx.observability.collect.LocalJvmLocator;
 import com.on.ebx.observability.config.ConfigService;
+import com.on.ebx.observability.security.ClientAddress;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -10,10 +14,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.Ordered;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -22,10 +24,11 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * The first-run setup screens' API. Open without a login, but only while setup is needed
@@ -42,25 +45,33 @@ import java.util.Set;
 @RequestMapping("/api/v1/setup")
 public class SetupController {
 
-    private static final Set<String> LOCAL = Set.of("127.0.0.1", "0:0:0:0:0:0:0:1", "::1");
-
     private final SetupService setup;
-    private final ConfigController configController;
+    private final EnvironmentForms forms;
+    private final EnvironmentCheck check;
     private final ConfigService config;
     private final LocalJvmLocator locator;
 
-    public SetupController(SetupService setup, ConfigController configController, ConfigService config, LocalJvmLocator locator) {
+    public SetupController(SetupService setup, EnvironmentForms forms, EnvironmentCheck check, ConfigService config, LocalJvmLocator locator) {
         this.setup = setup;
-        this.configController = configController;
+        this.forms = forms;
+        this.check = check;
         this.config = config;
         this.locator = locator;
     }
 
+    /**
+     * Whether the setup is needed and may be used from here. Open without a login, so someone who may not use it learns
+     * nothing more: not where the settings file is, nor how many environments there are.
+     */
     @GetMapping("/status")
     public Map<String, Object> status(HttpServletRequest req) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("needed", setup.needed());
-        m.put("allowed", allowed(req));
+        boolean allowed = allowed(req);
+        m.put("allowed", allowed);
+        if (!allowed) {
+            return m;
+        }
         m.put("local", local(req));
         m.put("admin", admin());
         m.put("adminConfigured", setup.adminConfigured());
@@ -77,15 +88,15 @@ public class SetupController {
     }
 
     @PostMapping("/test")
-    public Map<String, Object> test(HttpServletRequest req, @RequestBody ConfigController.InstanceForm form) {
+    public EnvironmentCheck.Result test(HttpServletRequest req, @RequestBody InstanceForm form) {
         require(req, true);
-        return configController.testInstance(form);
+        return check.run(forms.forTest(form));
     }
 
     @PostMapping("/certificate")
     public Map<String, Object> certificate(HttpServletRequest req, @RequestBody Map<String, String> body) {
         require(req, true);
-        return configController.certificate(body);
+        return EnvironmentsController.peekCertificate(body);
     }
 
     @PostMapping("/complete")
@@ -108,8 +119,8 @@ public class SetupController {
         if (want == null || want.isBlank() || want.trim().length() < 16 || got == null) {
             return false;
         }
-        return java.security.MessageDigest.isEqual(want.trim().getBytes(java.nio.charset.StandardCharsets.UTF_8),
-                got.trim().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return MessageDigest.isEqual(want.trim().getBytes(StandardCharsets.UTF_8),
+                got.trim().getBytes(StandardCharsets.UTF_8));
     }
 
     private void require(HttpServletRequest req, boolean write) {
@@ -123,23 +134,14 @@ public class SetupController {
         }
     }
 
+    /** This machine itself; never a request relayed by a reverse proxy running here. */
     private static boolean local(HttpServletRequest req) {
-        return LOCAL.contains(req.getRemoteAddr());
+        return ClientAddress.fromThisMachine(req);
     }
 
     private static boolean admin() {
         Authentication a = SecurityContextHolder.getContext().getAuthentication();
         return a != null && a.isAuthenticated() && a.getAuthorities().stream().anyMatch(g -> "ROLE_ADMIN".equals(g.getAuthority()));
-    }
-
-    @ExceptionHandler(SecurityException.class)
-    public ResponseEntity<Map<String, Object>> forbidden(SecurityException e) {
-        return ResponseEntity.status(403).body(Map.of("error", e.getMessage()));
-    }
-
-    @ExceptionHandler(IllegalArgumentException.class)
-    public ResponseEntity<Map<String, Object>> bad(IllegalArgumentException e) {
-        return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
     }
 
     /** While setup is needed, the report's address opens the setup instead. */

@@ -2,7 +2,9 @@ package com.on.ebx.observability.collect;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Latest collected state of one EBX environment. */
 public class Snapshot {
@@ -111,7 +113,7 @@ public class Snapshot {
     private String edition = "lite";
     private Platform platform;
     private JvmDetail jvmDetail;
-    private java.util.Map<String, Long> timings = new java.util.LinkedHashMap<>();
+    private Map<String, Long> timings = new LinkedHashMap<>();
     private List<Advice> advice = new ArrayList<>();
     private Instant dataCollectedAt;
     private String ebxUrl;
@@ -128,8 +130,8 @@ public class Snapshot {
     public void setPlatform(Platform platform) { this.platform = platform; }
     public JvmDetail getJvmDetail() { return jvmDetail; }
     public void setJvmDetail(JvmDetail jvmDetail) { this.jvmDetail = jvmDetail; }
-    public java.util.Map<String, Long> getTimings() { return timings; }
-    public void setTimings(java.util.Map<String, Long> timings) { this.timings = timings; }
+    public Map<String, Long> getTimings() { return timings; }
+    public void setTimings(Map<String, Long> timings) { this.timings = timings; }
     public List<Advice> getAdvice() { return advice; }
     public void setAdvice(List<Advice> advice) { this.advice = advice; }
     public Instant getDataCollectedAt() { return dataCollectedAt; }

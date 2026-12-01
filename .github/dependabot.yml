@@ -1,0 +1,19 @@
+# Weekly pull requests for newer library and build-action versions (security fixes included).
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    ignore:
+      # matches the H2 server shipped with EBX 6.3: the TCP client must talk to it (see pom.xml)
+      - dependency-name: com.h2database:h2
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /tools/js-check
+    schedule:
+      interval: monthly

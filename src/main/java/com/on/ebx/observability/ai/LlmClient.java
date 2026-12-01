@@ -1,15 +1,19 @@
 package com.on.ebx.observability.ai;
 
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.ProxySelector;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -101,10 +105,10 @@ public class LlmClient {
         HttpResponse<String> rsp;
         try {
             rsp = client(llm).send(req, HttpResponse.BodyHandlers.ofString());
-        } catch (java.net.http.HttpTimeoutException e) {
+        } catch (HttpTimeoutException e) {
             throw new IllegalStateException("The AI service at " + req.uri().getHost() + " did not answer within "
                     + req.timeout().map(Duration::toSeconds).orElse(60L) + " s.");
-        } catch (java.io.IOException e) {
+        } catch (IOException e) {
             // a refused connection or unknown host often carries no message of its own
             throw new IllegalStateException("Cannot reach the AI service at " + req.uri().getHost() + ": "
                     + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()) + ".");
@@ -183,7 +187,7 @@ public class LlmClient {
         String hostPort = proxy.replaceFirst("^https?://", "");
         int colon = hostPort.lastIndexOf(':');
         return HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10))
-                .proxy(java.net.ProxySelector.of(new java.net.InetSocketAddress(hostPort.substring(0, colon),
+                .proxy(ProxySelector.of(new InetSocketAddress(hostPort.substring(0, colon),
                         Integer.parseInt(hostPort.substring(colon + 1).replaceAll("/.*", "")))))
                 .build();
     }

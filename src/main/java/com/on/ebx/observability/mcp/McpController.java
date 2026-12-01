@@ -7,6 +7,7 @@ import tools.jackson.databind.node.ObjectNode;
 import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
+import com.on.ebx.observability.security.LoginThrottle;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,12 +42,14 @@ public class McpController {
     private final SecretResolver secrets;
     private final McpTools tools;
     private final ObjectMapper mapper;
+    private final LoginThrottle throttle;
 
-    public McpController(ConfigService config, SecretResolver secrets, McpTools tools, ObjectMapper mapper) {
+    public McpController(ConfigService config, SecretResolver secrets, McpTools tools, ObjectMapper mapper, LoginThrottle throttle) {
         this.config = config;
         this.secrets = secrets;
         this.tools = tools;
         this.mapper = mapper;
+        this.throttle = throttle;
     }
 
     @GetMapping
@@ -60,8 +63,15 @@ public class McpController {
         if (!mcp.isEnabled()) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
         }
+        // wrong tokens count like wrong passwords: after 10 from one address, it waits 15 minutes
+        String ip = request.getRemoteAddr();
+        if (throttle.blocked(ip)) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).header("Retry-After", "900")
+                    .body(Map.of("error", "Too many wrong tokens from this address; try again in 15 minutes."));
+        }
         String client = authenticate(request.getHeader("Authorization"), mcp);
         if (client == null) {
+            throttle.recordFailure(ip);
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .header("WWW-Authenticate", "Bearer")
                     .body(Map.of("error", "A valid MCP client token is required"));
@@ -158,8 +168,9 @@ public class McpController {
         byte[] presented = header.substring(7).trim().getBytes(StandardCharsets.UTF_8);
         for (ObsConfig.McpToken t : mcp.getTokens()) {
             String expected = secrets.resolve(t.getToken());
-            if (expected != null && !expected.isBlank()
-                    && MessageDigest.isEqual(presented, expected.getBytes(StandardCharsets.UTF_8))) {
+            // a token shorter than the minimum is never accepted (Configuration shows it as an error)
+            if (expected != null && expected.trim().length() >= ObsConfig.MIN_TOKEN_LENGTH
+                    && MessageDigest.isEqual(presented, expected.trim().getBytes(StandardCharsets.UTF_8))) {
                 return t.getClient() == null ? "mcp-client" : t.getClient();
             }
         }

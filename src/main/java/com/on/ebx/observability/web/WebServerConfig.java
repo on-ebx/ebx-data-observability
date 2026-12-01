@@ -8,12 +8,14 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.apache.catalina.connector.Connector;
+import org.apache.catalina.valves.RemoteIpValve;
 import org.apache.coyote.http11.AbstractHttp11Protocol;
 import org.apache.tomcat.util.net.SSLHostConfig;
 import org.apache.tomcat.util.net.SSLHostConfigCertificate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
+import org.springframework.boot.web.server.MimeMappings;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
@@ -27,6 +29,9 @@ import java.net.InetAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
+import java.util.List;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * Ports of the report, from ebx-data-observability.properties (read at start):
@@ -67,7 +72,7 @@ public class WebServerConfig {
     @Bean
     WebServerFactoryCustomizer<TomcatServletWebServerFactory> obsMimeTypes() {
         return factory -> {
-            org.springframework.boot.web.server.MimeMappings m = new org.springframework.boot.web.server.MimeMappings();
+            MimeMappings m = new MimeMappings();
             m.add("properties", "text/plain;charset=UTF-8");
             factory.addMimeMappings(m);
         };
@@ -85,6 +90,7 @@ public class WebServerConfig {
                     LOG.error("obs.server.address '{}' is not a valid address; listening on all addresses.", srv.getAddress());
                 }
             }
+            trustProxies(factory, srv.trustedProxyList());
             int httpPort = srv.getPort();
             if (!https.isEnabled()) {
                 factory.setPort(httpPort);
@@ -114,6 +120,27 @@ public class WebServerConfig {
                 LOG.info("Report on https port {} only", https.getPort());
             }
         };
+    }
+
+    /**
+     * Behind the reverse proxies of obs.server.trusted-proxies, the client's address (X-Forwarded-For), scheme
+     * (X-Forwarded-Proto), host and port (X-Forwarded-Host, -Port) replace the proxy's. Only those exact addresses are trusted: Tomcat's default list (every
+     * private network) would let anyone on the network claim to be 127.0.0.1.
+     */
+    static void trustProxies(TomcatServletWebServerFactory factory, List<String> proxies) {
+        if (proxies.isEmpty()) {
+            return;
+        }
+        RemoteIpValve v = new RemoteIpValve();
+        v.setInternalProxies(proxies.stream().map(Pattern::quote).collect(Collectors.joining("|")));
+        v.setTrustedProxies("");
+        v.setRemoteIpHeader("X-Forwarded-For");
+        v.setProtocolHeader("X-Forwarded-Proto");
+        // the public address (sign-in redirects, single sign-on) as the browser sees it
+        v.setHostHeader("X-Forwarded-Host");
+        v.setPortHeader("X-Forwarded-Port");
+        factory.addEngineValves(v);
+        LOG.info("Client addresses taken from X-Forwarded-For when sent by {}", proxies);
     }
 
     /** Sends plain-HTTP browsers to HTTPS when obs.server.https.redirect-http=true (health probes excepted). */

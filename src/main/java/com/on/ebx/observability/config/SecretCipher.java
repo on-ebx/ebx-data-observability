@@ -1,10 +1,5 @@
 package com.on.ebx.observability.config;
 
-import javax.crypto.Cipher;
-import javax.crypto.SecretKeyFactory;
-import javax.crypto.spec.GCMParameterSpec;
-import javax.crypto.spec.PBEKeySpec;
-import javax.crypto.spec.SecretKeySpec;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -13,6 +8,12 @@ import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
+import javax.crypto.AEADBadTagException;
+import javax.crypto.Cipher;
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.PBEKeySpec;
+import javax.crypto.spec.SecretKeySpec;
 
 /**
  * Encrypts and decrypts passwords written as {@code ENC(...)} in the properties file.
@@ -108,7 +109,7 @@ public final class SecretCipher {
             c.init(Cipher.DECRYPT_MODE, key(masterKey, salt), new GCMParameterSpec(TAG_BITS, iv));
             c.updateAAD(VERSION.getBytes(StandardCharsets.US_ASCII));
             return new String(c.doFinal(all, SALT + IV, all.length - SALT - IV), StandardCharsets.UTF_8);
-        } catch (javax.crypto.AEADBadTagException e) {
+        } catch (AEADBadTagException e) {
             throw new IllegalArgumentException("Cannot decrypt: wrong master key, or the ENC value was changed.");
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException("Decryption failed: " + e.getMessage(), e);

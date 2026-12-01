@@ -1,6 +1,9 @@
 package com.on.ebx.observability.failover;
 
 import com.on.ebx.observability.config.ObsConfig;
+import com.on.ebx.observability.ebx.EbxTls;
+
+import java.util.Locale;
 
 /**
  * The hot standby of one environment: its address, the main EBX's activation key, and whether it is activated
@@ -11,7 +14,7 @@ public record FailoverPlan(String mainId, String address, String activationKey, 
 
     /** True when an administrator chose to accept any HTTPS certificate from this standby (not checked). */
     public boolean anyCertificate() {
-        return com.on.ebx.observability.ebx.EbxTls.ANY.equalsIgnoreCase(tlsCertificate);
+        return EbxTls.ANY.equalsIgnoreCase(tlsCertificate);
     }
 
     /** The standby of one environment, or null when it has none. */
@@ -23,7 +26,7 @@ public record FailoverPlan(String mainId, String address, String activationKey, 
         ObsConfig.Standby s = in.getStandby();
         if (s != null && s.configured()) {
             String addr = toAddress(s.getUrl());
-            boolean https = addr != null && addr.toLowerCase(java.util.Locale.ROOT).startsWith("https:");
+            boolean https = addr != null && addr.toLowerCase(Locale.ROOT).startsWith("https:");
             return new FailoverPlan(in.getId(), addr, s.getActivationKey(), s.automatic(), https ? s.getTlsCertificate() : null);
         }
         return null;

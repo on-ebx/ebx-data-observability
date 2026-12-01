@@ -12,12 +12,17 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -45,11 +50,11 @@ public class LogTailer {
     static final Pattern LIBERTY_LINE = Pattern.compile("^\\[([^\\]]+)]\\s+([0-9A-Fa-f]{8})\\s+(\\S*)\\s+([AIWEFORDZ])\\s(.*)$");
     /** Liberty messages.log in JSON (com.ibm.ws.logging.message.format=json): one object per line */
     static final Pattern JSON_FIELD = Pattern.compile("\"(loglevel|message|module|ibm_datetime|ibm_threadId)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
-    private static final DateTimeFormatter LIBERTY_TS = DateTimeFormatter.ofPattern("M/d/yy, H:mm:ss:SSS z", java.util.Locale.US);
+    private static final DateTimeFormatter LIBERTY_TS = DateTimeFormatter.ofPattern("M/d/yy, H:mm:ss:SSS z", Locale.US);
     private static final DateTimeFormatter LIBERTY_ISO = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSZ");
     /** Access log, common pattern: 127.0.0.1 - - [06/Nov/2026:20:43:44 -0500] "GET /path HTTP/1.1" 401 64 [optional %D or %T] */
     static final Pattern ACCESS_LINE = Pattern.compile("\"[A-Z]+ [^\"]*\" (\\d{3}) (\\S+)(?: (\\d+(?:\\.\\d+)?))?");
-    private static final DateTimeFormatter TOMCAT_TS = DateTimeFormatter.ofPattern("dd-MMM-yyyy HH:mm:ss.SSS", java.util.Locale.ENGLISH);
+    private static final DateTimeFormatter TOMCAT_TS = DateTimeFormatter.ofPattern("dd-MMM-yyyy HH:mm:ss.SSS", Locale.ENGLISH);
     static final Pattern GENERIC_LEVEL = Pattern.compile("\\b(WARN|WARNING|ERROR|FATAL|SEVERE)\\b");
     static final Pattern HEARTBEAT = Pattern.compile("Long heartbeat update of (\\d+) ms");
     private static final DateTimeFormatter TS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss,SSS");
@@ -119,8 +124,8 @@ public class LogTailer {
         return in.getTimezone() != null ? ZoneId.of(in.getTimezone()) : ZoneId.systemDefault();
     }
 
-    private Result tailDir(String key, Path dir, ZoneId zone, boolean withAccess, java.util.function.Predicate<String> include,
-                           java.util.function.Predicate<String> isAccessLog, java.util.function.UnaryOperator<String> sourceName,
+    private Result tailDir(String key, Path dir, ZoneId zone, boolean withAccess, Predicate<String> include,
+                           Predicate<String> isAccessLog, UnaryOperator<String> sourceName,
                            double accessMsPerUnit) {
         List<Entry> entries = new ArrayList<>();
         List<String> notes = new ArrayList<>();
@@ -349,18 +354,18 @@ public class LogTailer {
     static Instant libertyTime(String ts, ZoneId zone) {
         String t = ts.trim();
         try {
-            return java.time.ZonedDateTime.parse(t, LIBERTY_ISO).toInstant();
+            return ZonedDateTime.parse(t, LIBERTY_ISO).toInstant();
         } catch (Exception ignored) {
             // not ISO
         }
         try {
-            return java.time.ZonedDateTime.parse(t, LIBERTY_TS).toInstant();
+            return ZonedDateTime.parse(t, LIBERTY_TS).toInstant();
         } catch (Exception ignored) {
             // the zone name may be unknown: read the date and time in the environment's zone
         }
         try {
             int sp = t.lastIndexOf(' ');
-            return LocalDateTime.parse(t.substring(0, sp), DateTimeFormatter.ofPattern("M/d/yy, H:mm:ss:SSS", java.util.Locale.US))
+            return LocalDateTime.parse(t.substring(0, sp), DateTimeFormatter.ofPattern("M/d/yy, H:mm:ss:SSS", Locale.US))
                     .atZone(zone).toInstant();
         } catch (Exception e) {
             return Instant.now();
@@ -369,12 +374,12 @@ public class LogTailer {
 
     /** One Liberty JSON log line: kept when its loglevel is WARNING, ERROR or FATAL. */
     static Entry libertyJson(String line, String file, ZoneId zone) {
-        Map<String, String> f = new java.util.HashMap<>();
+        Map<String, String> f = new HashMap<>();
         Matcher m = JSON_FIELD.matcher(line);
         while (m.find()) {
             f.putIfAbsent(m.group(1), m.group(2).replace("\\n", "\n").replace("\\t", "\t").replace("\\\"", "\"").replace("\\\\", "\\"));
         }
-        String level = switch (f.getOrDefault("loglevel", "").toUpperCase(java.util.Locale.ROOT)) {
+        String level = switch (f.getOrDefault("loglevel", "").toUpperCase(Locale.ROOT)) {
             case "WARNING", "WARN" -> "WARN";
             case "ERROR" -> "ERROR";
             case "FATAL", "SEVERE" -> "FATAL";

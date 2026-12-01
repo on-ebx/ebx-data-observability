@@ -4,6 +4,7 @@ import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
 import org.springframework.stereotype.Component;
 
+import java.io.InputStream;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -12,6 +13,8 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.Locale;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Small HTTP client for the EBX REST services. Read-only: it never
@@ -44,7 +47,7 @@ public class EbxClient {
             .followRedirects(HttpClient.Redirect.NEVER)
             .build();
     /** One client per trusted certificate (obs.instances[n].tls-certificate): Java's trust store plus that certificate. */
-    private final java.util.concurrent.ConcurrentHashMap<String, HttpClient> pinned = new java.util.concurrent.ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, HttpClient> pinned = new ConcurrentHashMap<>();
 
     HttpClient client(ObsConfig.Instance in) {
         String fp = EbxTls.ANY.equalsIgnoreCase(String.valueOf(in.getTlsCertificate())) ? EbxTls.ANY : EbxTls.normalise(in.getTlsCertificate());
@@ -81,9 +84,9 @@ public class EbxClient {
                         (user + ":" + (pwd == null ? "" : pwd)).getBytes(StandardCharsets.UTF_8));
                 b.header("Authorization", "Basic " + token);
             }
-            HttpResponse<java.io.InputStream> rsp = client(in).send(b.build(), HttpResponse.BodyHandlers.ofInputStream());
+            HttpResponse<InputStream> rsp = client(in).send(b.build(), HttpResponse.BodyHandlers.ofInputStream());
             String body;
-            try (java.io.InputStream in2 = rsp.body()) {
+            try (InputStream in2 = rsp.body()) {
                 byte[] bytes = in2.readNBytes(MAX_BODY + 1);
                 if (bytes.length > MAX_BODY) {
                     return new Result(rsp.statusCode(), null, elapsed(t0), "Response larger than " + (MAX_BODY / 1024 / 1024) + " MB; not read");
@@ -118,7 +121,7 @@ public class EbxClient {
 
     /** For an HTTPS address whose certificate Java does not trust, or an HTTP address on an HTTPS port: what to do. */
     static String tlsHint(Throwable e, String baseUrl) {
-        boolean https = baseUrl != null && baseUrl.trim().toLowerCase(java.util.Locale.ROOT).startsWith("https:");
+        boolean https = baseUrl != null && baseUrl.trim().toLowerCase(Locale.ROOT).startsWith("https:");
         for (Throwable t = e; t != null; t = t.getCause()) {
             String n = t.getClass().getName();
             String m = String.valueOf(t.getMessage());

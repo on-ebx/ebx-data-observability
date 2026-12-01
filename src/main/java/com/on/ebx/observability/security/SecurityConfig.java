@@ -1,32 +1,35 @@
 package com.on.ebx.observability.security;
 
 import com.on.ebx.observability.config.ConfigService;
+import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
+import com.on.ebx.observability.store.ObsStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
-import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
-import com.on.ebx.observability.config.ObsConfig;
-import com.on.ebx.observability.store.ObsStore;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.web.AuthenticationEntryPoint;
+import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.authentication.www.BasicAuthenticationEntryPoint;
+import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.util.ClassUtils;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.function.Supplier;
 
 
@@ -45,13 +48,6 @@ import java.util.function.Supplier;
 public class SecurityConfig {
 
     private static final Logger LOG = LoggerFactory.getLogger(SecurityConfig.class);
-    /** the single sign-on this run started with (none, oidc or saml2): changes apply at the next start */
-    private static volatile String runningSso = "none";
-
-    public static String runningSso() {
-        return runningSso;
-    }
-
     @Bean
     PasswordEncoder passwordEncoder() {
         return PasswordEncoderFactories.createDelegatingPasswordEncoder();
@@ -64,13 +60,14 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain filterChain(HttpSecurity http, Environment env, LoginThrottle throttle, ConfigService config, ObsStore store,
-                                    SsoState ssoState) throws Exception {
+                                    SsoState ssoState, SecretResolver secrets) throws Exception {
         ObsConfig.Sso sso = config.get().getSecurity().getSso();
-        runningSso = sso.effectiveType();
-        SsoState.started(sso);
+        ssoState.started(sso);
         Supplier<ObsConfig.Sso> live = () -> config.get().getSecurity().getSso();
         String mcpPath = env.getProperty("obs.ai.mcp.path", "/mcp");
-        boolean openPrometheus = Boolean.parseBoolean(env.getProperty("obs.metrics.prometheus.public", "true"));
+        // open to anyone only when asked for (obs.metrics.prometheus.public=true, read at start); otherwise a scraper sends
+        // the metrics token, or signs in as a viewer
+        boolean openPrometheus = config.get().getMetrics().getPrometheus().isPublic();
         http
                 .csrf(c -> c.disable())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
@@ -79,6 +76,8 @@ public class SecurityConfig {
                     a.requestMatchers("/actuator/health", "/actuator/health/**").permitAll();
                     if (openPrometheus) {
                         a.requestMatchers("/actuator/prometheus").permitAll();
+                    } else {
+                        a.requestMatchers("/actuator/prometheus").hasAnyRole("METRICS", "VIEWER");
                     }
                     a.requestMatchers(HttpMethod.GET, "/api/v1/theme", "/api/v1/signin-info").permitAll();
                     a.requestMatchers(HttpMethod.GET, "/favicon.ico", "/favicon.svg", "/images/**", "/app.css", "/setup.html", "/setup.js", "/fields.js", "/i18n/**",
@@ -86,8 +85,12 @@ public class SecurityConfig {
                     // first-run setup: the controller itself allows it only while needed, from this machine or for an admin
                     a.requestMatchers("/api/v1/setup/**").permitAll();
                     a.requestMatchers("/api/v1/admin/**", "/sso/test").hasRole("ADMIN");
+                    // the Java processes of this machine (the environment wizard): listing them attaches to each one
+                    a.requestMatchers("/api/v1/jmx/**").hasRole("ADMIN");
                     // a user's own screen preferences: viewers may change them too
                     a.requestMatchers("/api/v1/me/**").hasRole("VIEWER");
+                    // asking the AI for a summary (POST: it spends the token budget); viewers may
+                    a.requestMatchers(HttpMethod.POST, "/api/v1/ai/summary", "/api/v1/ai/explain/*").hasRole("VIEWER");
                     a.requestMatchers(HttpMethod.GET, "/api/**").hasRole("VIEWER");
                     a.requestMatchers("/api/**").hasRole("ADMIN");
                     a.requestMatchers("/actuator/**").hasRole("ADMIN");
@@ -96,7 +99,8 @@ public class SecurityConfig {
                 // the screens' changing calls (POST, PUT, DELETE) only from this site's own pages: no cross-site request forgery
                 .addFilterBefore(new SameOriginFilter(), BasicAuthenticationFilter.class)
                 .addFilterBefore(throttle.filter(), BasicAuthenticationFilter.class)
-                .addFilterBefore(new DirectAccessFilter(live), BasicAuthenticationFilter.class)
+                .addFilterBefore(new MetricsTokenFilter(() -> config.get().getMetrics().getPrometheus(), secrets, throttle), BasicAuthenticationFilter.class)
+                .addFilterBefore(new DirectAccessFilter(live, ssoState), BasicAuthenticationFilter.class)
                 // direct sign-in: HTTP basic for scripts and tools, and the form of the sign-in page for people
                 .httpBasic(Customizer.withDefaults())
                 .formLogin(f -> f.loginPage("/signin.html").loginProcessingUrl("/login/direct").failureUrl("/signin.html?error=direct").permitAll())
@@ -109,7 +113,7 @@ public class SecurityConfig {
         if (sso.configured()) {
             singleSignOn(http, sso, live, ssoState, store);
         }
-        http.exceptionHandling(e -> e.authenticationEntryPoint(entryPoint(live)));
+        http.exceptionHandling(e -> e.authenticationEntryPoint(entryPoint(live, ssoState)));
         return http.build();
     }
 
@@ -119,7 +123,7 @@ public class SecurityConfig {
      * page when direct sign-in is allowed for them (choice of single sign-on or a built-in account), else straight to
      * the identity provider; with it off, the browser asks for a built-in account (HTTP basic) as before.
      */
-    private static AuthenticationEntryPoint entryPoint(Supplier<ObsConfig.Sso> live) {
+    private static AuthenticationEntryPoint entryPoint(Supplier<ObsConfig.Sso> live, SsoState state) {
         BasicAuthenticationEntryPoint basic = new BasicAuthenticationEntryPoint();
         basic.setRealmName("EBX Observability");
         basic.afterPropertiesSet();
@@ -128,14 +132,14 @@ public class SecurityConfig {
         return (req, res, ex) -> {
             ObsConfig.Sso sso = live.get();
             boolean xhr = "XMLHttpRequest".equals(req.getHeader("X-Requested-With"));
-            boolean ssoOn = SsoState.active(sso);
+            boolean ssoOn = state.active(sso);
             if (xhr) {
                 status.commence(req, res, ex);
             } else if (!ssoOn) {
                 basic.commence(req, res, ex);
             } else if (req.getServletPath().startsWith("/api/") || req.getServletPath().startsWith("/actuator/")) {
                 // scripts and tools: a built-in account over HTTP basic, when direct sign-in is allowed for them
-                if (DirectAccessFilter.allowed(sso, req)) {
+                if (DirectAccessFilter.allowed(state, sso, req)) {
                     basic.commence(req, res, ex);
                 } else {
                     status.commence(req, res, ex);
@@ -144,8 +148,8 @@ public class SecurityConfig {
                 // inside a frame (EBX): identity providers refuse to show their page there, so the sign-in page offers it in a
                 // new window, then comes back to the framed address
                 String back = req.getRequestURI().substring(req.getContextPath().length()) + (req.getQueryString() == null ? "" : "?" + req.getQueryString());
-                res.sendRedirect(req.getContextPath() + "/signin.html?then=" + java.net.URLEncoder.encode(back, java.nio.charset.StandardCharsets.UTF_8));
-            } else if (DirectAccessFilter.allowed(sso, req)) {
+                res.sendRedirect(req.getContextPath() + "/signin.html?then=" + URLEncoder.encode(back, StandardCharsets.UTF_8));
+            } else if (DirectAccessFilter.allowed(state, sso, req)) {
                 signinPage.commence(req, res, ex);
             } else {
                 new LoginUrlAuthenticationEntryPoint(startPath(sso)).commence(req, res, ex);
@@ -187,7 +191,7 @@ public class SecurityConfig {
             // this service's SAML metadata, to give to the identity provider: /saml2/service-provider-metadata/sso
             http.saml2Metadata(Customizer.withDefaults());
         }
-        LOG.info("Single sign-on: {} ({}) loaded; {}; direct sign-in with the built-in accounts: {}", type.toUpperCase(java.util.Locale.ROOT),
+        LOG.info("Single sign-on: {} ({}) loaded; {}; direct sign-in with the built-in accounts: {}", type.toUpperCase(Locale.ROOT),
                 SsoEnvironment.label(sso), sso.active() ? "switched on" : "switched off (test sign-ins only)", sso.effectiveDirectAccess());
     }
 }

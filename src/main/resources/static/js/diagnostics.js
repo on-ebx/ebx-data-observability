@@ -8,11 +8,25 @@ import { tipAttr } from './tips.js';
 // Thread dump, flight recording (JFR), class histogram and garbage collection, over the JMX connection.
 var diag = {}; // environment id -> { rec: recording status, msg: last result, busy: action running }
 function diagState(id) { return diag[id] || (diag[id] = { rec: null, msg: '', busy: '' }); }
+// one tool: title and what it does on top, its controls at the bottom
+function diagTool(title, hint, actions, cls) {
+  return '<div class="dtool' + (cls ? ' ' + cls : '') + '"><div class="dtext"><b>' + title + '</b><div class="hint">' + hint + '</div></div>' +
+    '<div class="dact">' + actions + '</div></div>';
+}
+// a framed group: what it acts on, then its tools
+function diagGroup(cls, icon, title, name, hint, body) {
+  return '<section class="dgroup ' + cls + '"><header class="dghead">' + ic(icon, 'sm') + '<b>' + title + '</b>' +
+    (name ? '<span class="dgname" translate="no">' + esc(name) + '</span>' : '') + '<span class="hint">' + hint + '</span></header>' + body + '</section>';
+}
+function ebxGroup(s, tools, after) {
+  return diagGroup('dg-ebx', 'server', 'EBX environment', nm(s.id), 'Acts on the EBX Java process and reads its log files.',
+    '<div class="dtools">' + tools + logsRow(s) + '</div>' + (after || ''));
+}
 export function diagBody(s) {
   var j = s.jvm || {};
   if (!j.status || j.status === 'OFF') {
-    return '<div class="diag">' + logsRow(s) +
-      '<div class="hint">Turn on memory and threads monitoring (JMX) for this environment to use the other diagnostics (thread dump, flight recording, class histogram).</div>' +
+    return '<div class="diag">' + ebxGroup(s, '',
+      '<div class="hint">Turn on memory and threads monitoring (JMX) for this environment to use the other diagnostics (thread dump, flight recording, class histogram).</div>') +
       serviceRows() + '</div>';
   }
   var d = diagState(s.id), rec = d.rec || { state: 'none' }, busy = d.busy;
@@ -30,18 +44,16 @@ export function diagBody(s) {
       return '<option value="' + o[0] + '"' + (o[0] === secs ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
       '<button class="secondary small" type="button" data-diag="record"' + dis + '>' + ic('zap', 'sm') + 'Start recording</button>';
   }
-  return '<div class="diag">' +
-    '<div class="drow"><div><b>Thread dump</b><div class="hint">Every thread and what it waits for, like jstack. Safe at any time: take two or three, a few seconds apart, when EBX is slow or stuck.</div></div>' +
-      '<button class="secondary small" type="button" data-diag="threads"' + dis + '>' + ic('file', 'sm') + 'Download (.txt)</button></div>' +
-    '<div class="drow"><div><b>Flight recording (JFR)</b><div class="hint">What EBX spends its time and memory on, with low overhead. Open it in JDK Mission Control.</div></div>' +
-      '<span class="dact">' + recHtml + '</span></div>' +
-    '<div class="drow"><div><b>Class histogram</b><div class="hint">Which classes fill the memory. Runs a full garbage collection first: EBX pauses briefly.</div></div>' +
-      '<button class="secondary small" type="button" data-diag="histogram"' + dis + '>' + ic('file', 'sm') + 'Download (.txt)</button></div>' +
-    '<div class="drow"><div><b>Garbage collection</b><div class="hint">Asks Java to free unused memory now. EBX pauses while it runs, and it rarely helps: Java does this by itself.</div></div>' +
-      '<button class="danger small" type="button" data-diag="gc"' + dis + '>' + ic('refresh', 'sm') + 'Run now</button></div>' +
-    logsRow(s) +
-    (busy ? '<div class="hint diagmsg">' + esc(busy) + '...</div>' : d.msg ? '<div class="diagmsg ' + (d.err ? 'pathbad' : 'pathok') + '">' + esc(d.msg) + '</div>' : '') +
-    serviceRows() +
+  var tools =
+    diagTool('Thread dump', 'Every thread and what it waits for, like jstack. Safe at any time: take two or three, a few seconds apart, when EBX is slow or stuck.',
+      '<button class="secondary small" type="button" data-diag="threads"' + dis + '>' + ic('file', 'sm') + 'Download (.txt)</button>') +
+    diagTool('Flight recording (JFR)', 'What EBX spends its time and memory on, with low overhead. Open it in JDK Mission Control.', recHtml) +
+    diagTool('Class histogram', 'Which classes fill the memory. Runs a full garbage collection first: EBX pauses briefly.',
+      '<button class="secondary small" type="button" data-diag="histogram"' + dis + '>' + ic('file', 'sm') + 'Download (.txt)</button>') +
+    diagTool('Garbage collection', 'Asks Java to free unused memory now. EBX pauses while it runs, and it rarely helps: Java does this by itself.',
+      '<button class="danger small" type="button" data-diag="gc"' + dis + '>' + ic('refresh', 'sm') + 'Run now</button>');
+  var msg = busy ? '<div class="hint diagmsg">' + esc(busy) + '...</div>' : d.msg ? '<div class="diagmsg ' + (d.err ? 'pathbad' : 'pathok') + '">' + esc(d.msg) + '</div>' : '';
+  return '<div class="diag">' + ebxGroup(s, tools, msg) + serviceRows() +
     '<div class="hint">Administrators only. Each action is recorded in Events.</div></div>';
 }
 // ---- log files: a zip of the EBX and application-server logs for a period, made in the background
@@ -49,15 +61,17 @@ function isoDay(dt) { return dt.getFullYear() + '-' + ('0' + (dt.getMonth() + 1)
 function logsRow(s) {
   var d = diagState(s.id), today = isoDay(new Date());
   var from = d.lFrom || today, to = d.lTo || from, scope = d.lScope || 'critical';
-  var srv = esc(srvName(s));
-  return '<div class="drow logarch"><div><b>Log files</b><div class="hint">EBX and ' + srv + ' logs as one zip · link kept 24 h</div></div>' +
-    '<span class="dact"><label class="plain">From <input type="date" id="lgFrom" value="' + esc(from) + '" max="' + today + '"></label>' +
-      '<label class="plain">to <input type="date" id="lgTo" value="' + esc(to) + '" max="' + today + '"></label>' +
-      '<select id="lgScope" title="Critical: EBX kernel and persistence logs + ' + srv + ' logs. Full: all EBX logs + ' + srv + ' logs.">' +
-        '<option value="critical"' + (scope === 'critical' ? ' selected' : '') + ' title="EBX kernel and persistence logs + ' + srv + ' logs">Critical</option>' +
-        '<option value="full"' + (scope === 'full' ? ' selected' : '') + ' title="All EBX logs + ' + srv + ' logs">Full</option></select>' +
-      '<button class="secondary small" type="button" data-logs="create"' + (d.lBusy ? ' disabled' : '') + '>' + ic('box', 'sm') + 'Create zip</button></span></div>' +
-    '<div id="lgJobs">' + logJobsHtml(s.id) + '</div>';
+  // each text whole and the same for every application server, so it is translated as one
+  return '<div class="dtool wide logarch"><div class="dtext"><b>Log files</b><div class="hint">' +
+      '<span>The EBX and application-server logs of a period as one zip. The download link is kept 24 hours.</span>' +
+      ' <span class="muted" translate="no">(EBX + ' + esc(srvName(s)) + ')</span></div></div>' +
+    '<div class="dact"><label class="plain"><span>Between</span> <input type="date" id="lgFrom" value="' + esc(from) + '" max="' + today + '"></label>' +
+      '<label class="plain"><span>and</span> <input type="date" id="lgTo" value="' + esc(to) + '" max="' + today + '"></label>' +
+      '<select id="lgScope" title="Critical: the EBX kernel and persistence logs, with the application-server logs. Full: all EBX logs, with the application-server logs.">' +
+        '<option value="critical"' + (scope === 'critical' ? ' selected' : '') + ' title="The EBX kernel and persistence logs, with the application-server logs">Critical</option>' +
+        '<option value="full"' + (scope === 'full' ? ' selected' : '') + ' title="All EBX logs, with the application-server logs">Full</option></select>' +
+      '<button class="secondary small" type="button" data-logs="create"' + (d.lBusy ? ' disabled' : '') + '>' + ic('box', 'sm') + 'Create zip</button></div>' +
+    '<div id="lgJobs">' + logJobsHtml(s.id) + '</div></div>';
 }
 function logJobsHtml(id) {
   var d = diagState(id), jobs = d.logs || [];
@@ -206,15 +220,16 @@ var svc = { status: null, at: 0, loading: false, days: 1, info: null };
 var SVC_DAYS = [[1, 'Last 24 hours'], [7, 'Last 7 days'], [30, 'Last 30 days'], [0, 'All']];
 function svcUrl(path) { return 'api/v1/admin/service/' + path; }
 function serviceRows() {
-  return '<div class="dsep">' + ic('cpu', 'sm') + '<span>EBX Observability (this service)</span></div>' +
-    '<div class="drow svc"><div><b>Memory</b>' +
-      '<div class="hint">Memory used by this monitoring service. Its history database is kept outside the Java heap.</div>' +
-      '<div id="svcMem" class="svcmem"></div></div></div>' +
-    '<div class="drow"><div><b>Service logs</b><div class="hint">The log files of this monitoring service as one zip, for a support request.</div>' +
-      '<div class="hint" id="svcLogInfo"></div></div>' +
-      '<span class="dact"><select id="svcDays">' + SVC_DAYS.map(function (o) {
+  return diagGroup('dg-svc', 'cpu', 'EBX Observability (this service)', '', 'The monitoring service itself: its memory and its own log files.',
+    '<div class="dtools">' +
+    '<div class="dtool wide svc"><div class="dtext"><b>Memory</b>' +
+      '<div class="hint">Memory used by this monitoring service. Its history database is kept outside the Java heap.</div></div>' +
+      '<div id="svcMem" class="svcmem"></div></div>' +
+    diagTool('Service logs', 'The log files of this monitoring service as one zip, for a support request.<div class="svcinfo" id="svcLogInfo"></div>',
+      '<select id="svcDays">' + SVC_DAYS.map(function (o) {
         return '<option value="' + o[0] + '"' + (o[0] === svc.days ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
-      '<button class="secondary small" type="button" id="svcLogs">' + ic('box', 'sm') + 'Download (.zip)</button></span></div>';
+      '<button class="secondary small" type="button" id="svcLogs">' + ic('box', 'sm') + 'Download (.zip)</button>') +
+    '</div>');
 }
 function svcBar(label, tip, used, max) {
   var p = max ? 100 * used / max : null;

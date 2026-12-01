@@ -5,6 +5,7 @@ import { fact } from './detail.js';
 import { pickerInit, renderChecks } from './datahealth.js';
 import { renderStandbys } from './failover.js';
 import { renderSso } from './sso.js';
+import { aiPresetShow } from './aisetup.js';
 import { loadServer } from './server.js';
 import { loadSecrets } from './secrets.js';
 import { openWizard } from './wizard.js';
@@ -100,6 +101,7 @@ export function loadConfig() {
     $('aiProv').value = ai.provider || 'none'; $('aiModel').value = ai.model || ''; $('aiEndpoint').value = ai.endpoint || '';
     $('aiKey').value = ''; $('aiKey').placeholder = ai.apiKey && ai.apiKey !== '(not set)' ? 'keep ' + ai.apiKey : 'not set';
     $('aiProxy').value = ai.proxy || ''; $('aiVer').value = ai.apiVersion || ''; $('aiTimeout').value = ai.timeout || ''; $('aiBudget').value = ai.dailyTokenBudget || '';
+    $('aiEffort').value = ai.reasoningEffort || ''; aiPresetShow();
     $('aiLogs').checked = ai.allowLogText !== false; $('aiHeaders').value = ''; $('aiHeaders').placeholder = (ai.headers || []).length ? 'configured: ' + ai.headers.join(', ') + ' (type to replace)' : $('aiHeaders').placeholder;
     $('cfgMcp').innerHTML = '<div class="facts">' + fact('plug', 'MCP server', ai.mcpEnabled ? location.origin + (ai.mcpPath || '/mcp') : 'off') + fact('server', 'Clients', (ai.mcpClients || []).join(', ') || 'none') +
       fact('edit', 'Assistants may propose known issues', ai.writeTools ? 'yes (admin approves)' : 'no') + '</div>';

@@ -74,7 +74,22 @@ Alerts are on for every environment by default. An administrator can turn them o
 
 ### Enterprise LLM
 
-`obs.ai.llm.provider=openai-compatible` with `endpoint`, `api-key`, optional `proxy`, `headers.<name>`, `timeout` and `allow-log-text=false` to keep log text out of prompts. **Configuration → AI → Test** checks the connection.
+`obs.ai.llm.provider=openai-compatible` with `endpoint`, `api-key`, optional `proxy`, `headers.<name>`, `timeout`, `reasoning-effort` and `allow-log-text=false` to keep log text out of prompts. **Configuration → AI → Test connection** checks the connection; an error answer says what it means (key refused, model not found, quota reached) with the provider's own message.
+
+### Free AI to try summaries
+
+No company AI yet? **Configuration → AI → Quick setup** fills in a free service. Pick one, paste the key, **Save**, then **Test connection**.
+
+| Quick setup | Provider and endpoint | Suggested model | Key |
+|---|---|---|---|
+| Google Gemini (free tier) | `openai-compatible`, `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-3.8-flash`, reasoning effort `low` | [Google AI Studio](https://aistudio.google.com/apikey) |
+| Groq (free tier) | `openai-compatible`, `https://api.groq.com/openai/v1` | `llama-3.3-70b-versatile` | [GroqCloud console](https://console.groq.com/keys) |
+| Ollama (on your own server) | `ollama`, `http://<server>:11434` | `llama3.1` (`ollama pull llama3.1`) | none |
+
+- **Privacy:** free cloud tiers may use what is sent to improve their models. Quick setup turns **Allow log and alert text to be sent** off for them; only alert titles, statuses and figures go out. Ollama keeps everything on your network.
+- **Limits:** free tiers allow a few requests a minute and a day. When one is reached, or the service is busy, the summary falls back to the built-in text with a note saying why (for example *HTTP 503: the service is overloaded*), and **Test connection** says the same.
+- **Model names change:** if a model is refused, pick another from the provider's model list (linked next to Quick setup).
+- **Reasoning effort** (`obs.ai.llm.reasoning-effort`: `none`, `minimal`, `low`, `medium`, `high`): thinking models such as Gemini can otherwise spend all of `obs.ai.llm.max-tokens` (600) thinking and answer nothing. Leave it empty for models without thinking.
 
 ## Build
 
@@ -605,7 +620,7 @@ The MCP server is on by default (`obs.ai.mcp.enabled=true`; `false` turns it off
 }
 ```
 
-AI summaries (`obs.ai.llm.provider=anthropic|openai|azure-openai|ollama`) send only alert and event text, with emails and secrets masked. They are limited by `obs.ai.summary.daily-token-budget`. With `none`, a built-in summary is used.
+AI summaries (`obs.ai.llm.provider=anthropic|openai|azure-openai|openai-compatible|ollama`; see [Free AI to try summaries](#free-ai-to-try-summaries)) send only alert and event text, with emails and secrets masked. They are limited by `obs.ai.summary.daily-token-budget`. With `none`, a built-in summary is used.
 
 ## Overview layout
 

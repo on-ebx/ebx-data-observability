@@ -619,6 +619,8 @@ public class ObsConfig {
     }
 
     public static class Llm {
+        /** The reasoning_effort values OpenAI-style APIs accept. */
+        public static final java.util.Set<String> EFFORTS = java.util.Set.of("none", "minimal", "low", "medium", "high");
         /** anthropic | openai | azure-openai | openai-compatible (enterprise gateway) | ollama | none */
         private String provider = "none";
         private String model;
@@ -634,7 +636,14 @@ public class ObsConfig {
         private Duration timeout = Duration.ofSeconds(60);
         /** false = never send log or alert text to the provider (summaries use the built-in text) */
         private boolean allowLogText = true;
+        /**
+         * Optional reasoning_effort sent to OpenAI-style APIs (none, minimal, low, medium, high): thinking models such as
+         * Gemini otherwise may spend the whole max-tokens on thinking. Empty: not sent, the model's own default.
+         */
+        private String reasoningEffort;
 
+        public String getReasoningEffort() { return reasoningEffort; }
+        public void setReasoningEffort(String reasoningEffort) { this.reasoningEffort = reasoningEffort; }
         public String getApiVersion() { return apiVersion; }
         public void setApiVersion(String apiVersion) { this.apiVersion = apiVersion; }
         public Map<String, String> getHeaders() { return headers; }

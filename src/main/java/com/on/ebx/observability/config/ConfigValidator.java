@@ -292,6 +292,10 @@ public class ConfigValidator {
             if ((provider.equals("azure-openai") || provider.equals("openai-compatible")) && blank(llm.getEndpoint())) {
                 w.add(new Warning(Level.WARNING, "obs.ai.llm.endpoint", "This AI provider needs an endpoint (the enterprise gateway or Azure resource URL)."));
             }
+            if (!blank(llm.getReasoningEffort()) && !ObsConfig.Llm.EFFORTS.contains(llm.getReasoningEffort().trim().toLowerCase())) {
+                w.add(new Warning(Level.ERROR, "obs.ai.llm.reasoning-effort", "Unknown reasoning effort '" + llm.getReasoningEffort()
+                        + "': use none, minimal, low, medium or high, or leave it empty."));
+            }
             for (java.util.Map.Entry<String, String> h : llm.getHeaders().entrySet()) {
                 if (SecretResolver.isReference(h.getValue()) && !secrets.canResolve(h.getValue())) {
                     w.add(new Warning(Level.WARNING, "obs.ai.llm.headers." + h.getKey(), "Cannot resolve " + h.getValue() + "."));

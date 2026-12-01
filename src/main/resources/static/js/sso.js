@@ -116,7 +116,8 @@ export function init() {
   $('ssoOff').onclick = function () { ssoSwitch(false); };
   $('saveAi').onclick = function () {
     var v = { 'obs.ai.llm.provider': $('aiProv').value, 'obs.ai.llm.model': val('aiModel'), 'obs.ai.llm.endpoint': val('aiEndpoint'), 'obs.ai.llm.proxy': val('aiProxy'),
-      'obs.ai.llm.api-version': val('aiVer'), 'obs.ai.llm.timeout': val('aiTimeout'), 'obs.ai.summary.daily-token-budget': val('aiBudget'), 'obs.ai.llm.allow-log-text': String($('aiLogs').checked) };
+      'obs.ai.llm.api-version': val('aiVer'), 'obs.ai.llm.timeout': val('aiTimeout'), 'obs.ai.summary.daily-token-budget': val('aiBudget'), 'obs.ai.llm.allow-log-text': String($('aiLogs').checked),
+      'obs.ai.llm.reasoning-effort': $('aiEffort').value };
     if (val('aiKey')) v['obs.ai.llm.api-key'] = val('aiKey');
     $('aiHeaders').value.split('\n').forEach(function (l) { var i = l.indexOf('='); if (i > 0) v['obs.ai.llm.headers.' + l.substring(0, i).trim()] = l.substring(i + 1).trim(); });
     saveValues(v, 'AI settings saved');

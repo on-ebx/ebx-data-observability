@@ -19,6 +19,7 @@ import { init as init_secrets } from './secrets.js';
 import { init as init_wizard } from './wizard.js';
 import { init as init_rawfile } from './rawfile.js';
 import { init as init_tips } from './tips.js';
+import { init as init_aisetup } from './aisetup.js';
 import './minicharts.js';
 import { renderDetail } from './detail.js';
 import './diagnostics.js';
@@ -49,6 +50,7 @@ init_server();
 init_secrets();
 init_wizard();
 init_rawfile();
+init_aisetup();
 
 // ------------------------------------------------------------------ start
 loadLayoutFromServer().then(function () {

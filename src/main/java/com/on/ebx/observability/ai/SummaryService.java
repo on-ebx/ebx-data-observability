@@ -94,9 +94,12 @@ public class SummaryService {
         f.append("Detail: ").append(a.getDetail()).append('\n');
         f.append("First seen: ").append(a.getFirstSeen()).append(", last seen: ").append(a.getLastSeen())
                 .append(", occurrences: ").append(a.getOccurrences()).append('\n');
-        f.append("\nRecent errors on the same environment:\n");
-        for (StoredEvent e : store.searchEvents(null, a.getInstance(), "ERROR", 2, 10, false)) {
-            f.append("- ").append(e.ts()).append(' ').append(e.source()).append(": ").append(firstLine(e.message())).append('\n');
+        // log lines only when allowed (obs.ai.llm.allow-log-text), as for the fleet summary
+        if (config.get().getAi().getLlm().isAllowLogText()) {
+            f.append("\nRecent errors on the same environment:\n");
+            for (StoredEvent e : store.searchEvents(null, a.getInstance(), "ERROR", 2, 10, false)) {
+                f.append("- ").append(e.ts()).append(' ').append(e.source()).append(": ").append(firstLine(e.message())).append('\n');
+            }
         }
         Snapshot s = collector.latest(a.getInstance());
         if (s != null) {
@@ -112,8 +115,11 @@ public class SummaryService {
         Map<String, Object> out = new LinkedHashMap<>();
         resetBudgetIfNewDay();
         long budget = cfg.getAi().getSummary().getDailyTokenBudget();
-        boolean useAi = cfg.getAi().getSummary().isEnabled() && llm.configured(cfg.getAi().getLlm()) && tokensToday.get() < budget;
-        if (useAi) {
+        // why the built-in summary is shown, for the screen: off, not-configured, budget or error (with aiError)
+        String why = !cfg.getAi().getSummary().isEnabled() ? "off"
+                : !llm.configured(cfg.getAi().getLlm()) ? "not-configured"
+                : tokensToday.get() >= budget ? "budget" : null;
+        if (why == null) {
             try {
                 LlmClient.Reply r = llm.chat(cfg.getAi().getLlm(), SYSTEM, facts);
                 tokensToday.addAndGet(r.tokens());
@@ -124,11 +130,13 @@ public class SummaryService {
                 return out;
             } catch (Exception e) {
                 LOG.warn("AI summary failed, using the built-in summary: {}", e.getMessage());
-                out.put("aiError", e.getMessage());
+                out.put("aiError", e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+                why = "error";
             }
         }
         out.put("summary", fallback);
         out.put("source", "built-in");
+        out.put("fallbackReason", why);
         out.put("facts", facts);
         return out;
     }

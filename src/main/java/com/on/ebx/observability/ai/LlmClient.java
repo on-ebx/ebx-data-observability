@@ -11,6 +11,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -59,22 +60,20 @@ public class LlmClient {
             }
             case "openai" -> {
                 String base = llm.getEndpoint() != null && !llm.getEndpoint().isBlank() ? strip(llm.getEndpoint()) : "https://api.openai.com";
-                body = Map.of("model", llm.getModel(), "max_tokens", max,
-                        "messages", List.of(Map.of("role", "system", "content", system), Map.of("role", "user", "content", user)));
+                body = chatBody(llm, max, system, user, true);
                 b = HttpRequest.newBuilder(URI.create(base + "/v1/chat/completions"))
                         .header("Authorization", "Bearer " + key);
             }
             case "azure-openai" -> {
-                body = Map.of("max_tokens", max,
-                        "messages", List.of(Map.of("role", "system", "content", system), Map.of("role", "user", "content", user)));
+                body = chatBody(llm, max, system, user, false);
                 b = HttpRequest.newBuilder(URI.create(strip(llm.getEndpoint()) + "/openai/deployments/" + llm.getModel()
                                 + "/chat/completions?api-version=" + (llm.getApiVersion() == null ? "2024-10-21" : llm.getApiVersion())))
                         .header("api-key", key);
             }
             case "openai-compatible" -> {
-                // enterprise AI gateways (LiteLLM, Kong, Apigee, Portkey, a company proxy...) that speak the OpenAI chat API
-                body = Map.of("model", llm.getModel(), "max_tokens", max,
-                        "messages", List.of(Map.of("role", "system", "content", system), Map.of("role", "user", "content", user)));
+                // enterprise AI gateways (LiteLLM, Kong, Apigee, Portkey, a company proxy...) and the services that speak the
+                // OpenAI chat API (Google Gemini, Groq...)
+                body = chatBody(llm, max, system, user, true);
                 String base = strip(llm.getEndpoint());
                 b = HttpRequest.newBuilder(URI.create(base.endsWith("/chat/completions") ? base : base + "/chat/completions"));
                 if (key != null && !key.isBlank()) {
@@ -99,12 +98,22 @@ public class LlmClient {
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body)))
                 .build();
-        HttpResponse<String> rsp = client(llm).send(req, HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> rsp;
+        try {
+            rsp = client(llm).send(req, HttpResponse.BodyHandlers.ofString());
+        } catch (java.net.http.HttpTimeoutException e) {
+            throw new IllegalStateException("The AI service at " + req.uri().getHost() + " did not answer within "
+                    + req.timeout().map(Duration::toSeconds).orElse(60L) + " s.");
+        } catch (java.io.IOException e) {
+            // a refused connection or unknown host often carries no message of its own
+            throw new IllegalStateException("Cannot reach the AI service at " + req.uri().getHost() + ": "
+                    + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()) + ".");
+        }
         if (rsp.statusCode() / 100 != 2) {
-            throw new IllegalStateException("AI provider returned HTTP " + rsp.statusCode());
+            throw new IllegalStateException(httpProblem(rsp.statusCode(), rsp.body()));
         }
         JsonNode n = mapper.readTree(rsp.body());
-        return switch (p) {
+        Reply r = switch (p) {
             case "anthropic" -> new Reply(n.path("content").path(0).path("text").asString(""),
                     n.path("usage").path("input_tokens").asLong() + n.path("usage").path("output_tokens").asLong());
             case "ollama" -> new Reply(n.path("message").path("content").asString(""),
@@ -112,6 +121,57 @@ public class LlmClient {
             default -> new Reply(n.path("choices").path(0).path("message").path("content").asString(""),
                     n.path("usage").path("total_tokens").asLong());
         };
+        if (r.text().isBlank()) {
+            String stop = n.path("choices").path(0).path("finish_reason").asString(n.path("stop_reason").asString(""));
+            throw new IllegalStateException(stop.equals("length") || stop.equals("max_tokens")
+                    ? "The model used all of its " + max + " tokens before answering (thinking models do this): set the reasoning effort to low,"
+                            + " or raise obs.ai.llm.max-tokens."
+                    : "The AI provider answered with no text.");
+        }
+        return r;
+    }
+
+    /** The OpenAI chat body; reasoning_effort only when one is set, as models without thinking refuse it. */
+    private static Map<String, Object> chatBody(ObsConfig.Llm llm, int max, String system, String user, boolean model) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        if (model) {
+            body.put("model", llm.getModel());
+        }
+        body.put("max_tokens", max);
+        String effort = llm.getReasoningEffort();
+        if (effort != null && !effort.isBlank()) {
+            body.put("reasoning_effort", effort.trim().toLowerCase(Locale.ROOT));
+        }
+        body.put("messages", List.of(Map.of("role", "system", "content", system), Map.of("role", "user", "content", user)));
+        return body;
+    }
+
+    /**
+     * What an error answer means, with the provider's own message (they name the bad model or the exhausted quota); a
+     * provider never echoes the key back, and the message is cut short.
+     */
+    String httpProblem(int status, String body) {
+        String what = switch (status) {
+            case 400 -> "the request was refused (check the model name and the settings)";
+            case 401, 403 -> "the API key or gateway headers were refused";
+            case 404 -> "not found (check the endpoint and the model name)";
+            case 429 -> "rate limit or quota reached (free tiers allow only a few requests a minute or a day)";
+            case 503, 529 -> "the service is overloaded or down for a moment; try again in a few minutes";
+            default -> status >= 500 ? "the provider had a problem; try again later" : "unexpected answer";
+        };
+        String detail = "";
+        try {
+            JsonNode n = mapper.readTree(body == null || body.isBlank() ? "{}" : body);
+            JsonNode e = n.isArray() ? n.path(0).path("error") : n.path("error");
+            detail = e.isString() ? e.asString() : e.path("message").asString("");
+        } catch (RuntimeException notJson) {
+            // a proxy or gateway page: the status says enough
+        }
+        detail = detail.replaceAll("\\s+", " ").trim();
+        if (detail.length() > 300) {
+            detail = detail.substring(0, 300) + "...";
+        }
+        return "AI provider returned HTTP " + status + ": " + what + (detail.isEmpty() ? "." : ". " + detail);
     }
 
     /** Uses the configured outbound proxy (host:port) when one is set. */

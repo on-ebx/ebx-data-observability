@@ -754,6 +754,8 @@ scripts                     developer scripts: build the jar if needed, then run
 tools/js-check              optional Node check of the page modules (missing imports, name clashes)
 docs                        user guide, design, infographic, overview video
 .github                     build workflow (GitHub Actions) and Dependabot
+AGENTS.md, CLAUDE.md        how to change this code base (rules for people and AI coding assistants)
+.claude/skills              step-by-step recipes for Claude Code (ebx-observability-dev)
 ```
 
 Created when you build or run, not in Git: `target/`, `observability-data/`, `ebx-data-observability.properties`.

@@ -9,6 +9,8 @@ observability-data/
 .idea/
 *.iml
 .vscode/
+# personal assistant settings (the project ones in .claude/ are shared)
+.claude/settings.local.json
 .DS_Store
 
 # local secret files referenced as file: in the properties

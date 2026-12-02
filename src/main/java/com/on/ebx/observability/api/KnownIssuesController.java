@@ -1,6 +1,7 @@
 package com.on.ebx.observability.api;
 
 import com.on.ebx.observability.alert.IgnoreRuleService;
+import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.store.ObsStore;
 import org.springframework.security.core.Authentication;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.io.IOException;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -29,11 +31,13 @@ public class KnownIssuesController {
     private final IgnoreRuleService ignore;
     private final ObsStore store;
     private final ObjectMapper mapper;
+    private final ConfigService config;
 
-    public KnownIssuesController(IgnoreRuleService ignore, ObsStore store, ObjectMapper mapper) {
+    public KnownIssuesController(IgnoreRuleService ignore, ObsStore store, ObjectMapper mapper, ConfigService config) {
         this.ignore = ignore;
         this.store = store;
         this.mapper = mapper;
+        this.config = config;
     }
 
     // ---------------------------------------------------------------- known issues
@@ -42,12 +46,36 @@ public class KnownIssuesController {
         return Map.of("rules", ignore.list(q), "absorbed24h", store.ignoredCounts(24));
     }
 
+    /**
+     * Test: does the rule being written (not saved yet) match the message, and which saved rules already match it.
+     * "matched" / "rule" / "action" keep the earlier answer: the first active saved rule that would act on it.
+     */
     @PostMapping("/ignore-rules/test")
-    public Map<String, Object> testRule(@RequestBody Map<String, String> body) {
-        IgnoreRuleService.Match m = ignore.match(body.get("instance"), body.get("environment"), body.get("source"),
-                body.get("category"), body.getOrDefault("text", ""));
-        return m == null ? Map.of("matched", false) : Map.of("matched", true, "rule", m.ruleId(), "action", m.action());
+    public Map<String, Object> testRule(@RequestBody TryForm form) {
+        String message = form.text() == null ? "" : form.text();
+        String instance = Forms.trim(form.instance());
+        String environment = Forms.trim(form.environment());
+        if (instance != null && environment == null) {
+            ObsConfig.Instance in = config.get().findInstance(instance);
+            environment = in == null ? null : in.getEnvironment();
+        }
+        IgnoreRuleService.TryResult t = ignore.tryMessage(form.rule() == null ? null : form.rule().toRule(), instance, environment,
+                Forms.trim(form.source()), message);
+        IgnoreRuleService.Match m = ignore.match(instance, environment, form.source(), form.category(), message);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("matched", m != null);
+        if (m != null) {
+            out.put("rule", m.ruleId());
+            out.put("action", m.action());
+        }
+        out.put("draftMatches", t.draftMatches());
+        out.put("draftProblem", t.draftProblem());
+        out.put("existing", t.existing());
+        return out;
     }
+
+    /** The Test button: the message tried, where it would come from, and the rule being written (optional). */
+    public record TryForm(String text, String instance, String environment, String source, String category, IgnoreForm rule) { }
 
     @PostMapping("/ignore-rules")
     public Map<String, Object> addRule(@RequestBody IgnoreForm form, Authentication auth) throws IOException {

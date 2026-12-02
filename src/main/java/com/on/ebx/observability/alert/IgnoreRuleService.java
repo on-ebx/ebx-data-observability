@@ -141,6 +141,60 @@ public class IgnoreRuleService {
         }
     }
 
+    // ---------------------------------------------------------------- trying a message
+    /** An existing rule that matches the message tried; state is active or expired (an expired one no longer acts). */
+    public record Hit(String id, String text, String type, String scope, String source, String action, String state) { }
+
+    /**
+     * What the Test button shows. draftMatches: does the rule being written (not saved yet) match the message, null when
+     * no text to match was typed; draftProblem: why it cannot be tried (a regular expression that does not compile).
+     * existing: the saved rules that already match the same message.
+     */
+    public record TryResult(Boolean draftMatches, String draftProblem, List<Hit> existing) { }
+
+    /**
+     * Tries a message against a rule being written and against every saved rule. A blank instance or source means
+     * "any": the saved rules are then compared on their text only, so an overlap is shown whatever their scope.
+     */
+    public TryResult tryMessage(ObsConfig.IgnoreRule draft, String instanceId, String environment, String source, String text) {
+        String message = text == null ? "" : text;
+        Boolean draftMatches = null;
+        String problem = null;
+        String needle = draft == null || draft.getMatch() == null ? null : draft.getMatch().getText();
+        if (needle != null && !needle.isBlank()) {
+            String type = draft.getMatch().getType() == null ? "contains" : draft.getMatch().getType().toLowerCase(Locale.ROOT);
+            if ("regex".equals(type)) {
+                try {
+                    draftMatches = Pattern.compile(needle).matcher(message).find();
+                } catch (PatternSyntaxException e) {
+                    problem = "Invalid regular expression: " + e.getDescription();
+                }
+            } else {
+                draftMatches = textMatches(draft.getMatch(), message);
+            }
+        }
+        boolean anyScope = instanceId == null || instanceId.isBlank();
+        boolean anySource = source == null || source.isBlank() || source.trim().equals("*");
+        LocalDate today = LocalDate.now();
+        List<Hit> hits = new ArrayList<>();
+        for (ObsConfig.IgnoreRule r : config.get().getIgnore()) {
+            if (r.getMatch() == null || r.getMatch().getText() == null || r.getMatch().getText().isBlank()) {
+                continue;
+            }
+            if (!anyScope && !scopeMatches(r.getScope(), instanceId, environment)) {
+                continue;
+            }
+            if (!anySource && !sourceMatches(r.getSource(), source.trim(), null)) {
+                continue;
+            }
+            if (textMatches(r.getMatch(), message)) {
+                hits.add(new Hit(idOf(r), r.getMatch().getText(), r.getMatch().getType(), r.getScope(), r.getSource(),
+                        r.getAction() == null ? "ignore" : r.getAction(), active(r, today) ? "active" : "expired"));
+            }
+        }
+        return new TryResult(draftMatches, problem, hits);
+    }
+
     // ---------------------------------------------------------------- screens and MCP
     public List<RuleView> list(String query) {
         List<RuleView> out = new ArrayList<>();

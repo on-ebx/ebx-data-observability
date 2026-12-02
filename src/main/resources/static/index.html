@@ -68,7 +68,7 @@
         </div>
         <div id="aiFleetOut" class="ai hidden" style="margin-top:12px"></div>
       </div>
-      <div class="panel"><table><thead><tr><th>Severity</th><th>Environment</th><th>Alert</th><th>Since</th><th>Last seen</th><th>Checks</th><th></th></tr></thead><tbody id="alertRows"></tbody></table></div>
+      <div class="panel"><div class="scrollx"><table><thead><tr><th>Severity</th><th>Environment</th><th>Alert</th><th>Since</th><th>Last seen</th><th>Checks</th><th></th></tr></thead><tbody id="alertRows"></tbody></table></div></div>
     </section>
 
     <!-- Events ---------------------------------------------------------->
@@ -94,7 +94,7 @@
           </span></span>
           <button class="secondary small admin-only" type="button" id="evDelAll"><svg class="i sm"><use href="#i-trash"/></svg>Delete all matching</button>
         </div>
-        <table class="evtable"><thead><tr><th class="admin-only evck"><input type="checkbox" id="evAll" title="Select this page"></th><th>Time</th><th>Env</th><th>Level</th><th>Source</th><th>Message</th><th></th></tr></thead><tbody id="evRows"></tbody></table>
+        <div class="scrollx"><table class="evtable"><thead><tr><th class="admin-only evck"><input type="checkbox" id="evAll" title="Select this page"></th><th>Time</th><th>Env</th><th>Level</th><th>Source</th><th>Message</th><th></th></tr></thead><tbody id="evRows"></tbody></table></div>
         <div class="pager">
           <label class="plain">Rows per page <select id="evSize"><option>10</option><option selected>50</option><option>100</option></select></label>
           <span class="evgap"></span>
@@ -113,7 +113,7 @@
         <h2><svg class="i"><use href="#i-mute"/></svg>Known issues</h2>
         <p class="muted" style="margin-top:-8px">Messages and alerts that match a rule are still recorded and counted, but do not alert. Every rule needs an owner, a reason and an expiry date.</p>
         <div class="row"><div><input id="kSearch" placeholder="Search rules by text, scope, owner or reason"></div></div>
-        <table style="margin-top:12px"><thead><tr><th>State</th><th>Match</th><th>Scope / source</th><th>Action</th><th>Owner / reason</th><th>Expires</th><th>Absorbed 24 h</th><th></th></tr></thead><tbody id="kRows"></tbody></table>
+        <div class="scrollx"><table style="margin-top:12px"><thead><tr><th>State</th><th>Match</th><th>Scope / source</th><th>Action</th><th>Owner / reason</th><th>Expires</th><th>Absorbed 24 h</th><th></th></tr></thead><tbody id="kRows"></tbody></table></div>
       </div>
       <div class="panel admin-only">
         <h3>Add a known issue</h3>
@@ -130,7 +130,7 @@
         </div>
         <div class="field"><label>Reason</label><input id="kReason" placeholder="Why this is known and when it will be fixed"></div>
         <div class="row">
-          <div style="flex:3 1 320px" class="field"><label>Try it on a message</label><input id="kTry" placeholder="Paste a log line to see whether a rule matches"></div>
+          <div style="flex:3 1 320px" class="field"><label>Try it on a message</label><input id="kTry" placeholder="Paste a log line: Test tries your rule and the saved ones"></div>
           <div class="auto field"><button class="secondary" id="kTryBtn">Test</button></div>
           <div class="auto field"><button id="kAdd"><svg class="i sm"><use href="#i-plus"/></svg>Add rule</button></div>
         </div>
@@ -138,7 +138,7 @@
       </div>
       <div class="panel admin-only">
         <h3><svg class="i sm"><use href="#i-spark"/></svg>Proposed by AI assistants</h3>
-        <table><thead><tr><th>When</th><th>Client</th><th>Proposal</th><th></th></tr></thead><tbody id="pRows"></tbody></table>
+        <div class="scrollx"><table><thead><tr><th>When</th><th>Client</th><th>Proposal</th><th></th></tr></thead><tbody id="pRows"></tbody></table></div>
       </div>
     </section>
 
@@ -165,7 +165,7 @@
             <div class="auto admin-only"><a class="btn secondary-link" href="setup.html" title="Finds EBX running on this machine and fills everything in"><svg class="i sm"><use href="#i-search"/></svg>Guided setup</a></div>
             <div class="auto admin-only"><button id="addEnv"><svg class="i sm"><use href="#i-plus"/></svg>Add environment</button></div>
           </div>
-          <table style="margin-top:12px"><thead><tr><th>Id</th><th>Type</th><th>EBX URL</th><th>User / password</th><th>Folders</th><th>Database</th><th>JVM / server</th><th></th></tr></thead><tbody id="cfgEnvs"></tbody></table>
+          <div class="scrollx"><table style="margin-top:12px"><thead><tr><th>Id</th><th>Type</th><th>EBX URL</th><th>User / password</th><th>Folders</th><th>Database</th><th>JVM / server</th><th></th></tr></thead><tbody id="cfgEnvs"></tbody></table></div>
         </div>
 
         <div class="panel hidden" id="wizard">
@@ -267,7 +267,7 @@
             <div id="wTest" class="muted">Testing...</div>
             <div id="wCert" class="certbox hidden"></div>
             <div id="wGaps" class="gaps hidden"></div>
-            <div class="row" style="margin-top:12px"><div></div><div class="auto"><button class="secondary" id="wBack2">Back</button></div><div class="auto"><button class="secondary" id="wRetest">Test again</button></div><div class="auto"><button id="wNext2">Save</button></div></div>
+            <div class="row" style="margin-top:12px"><div></div><div class="auto"><button class="secondary" id="wBack2">Back</button></div><div class="auto"><button class="secondary" id="wRetest">Test again</button></div><div class="auto"><button id="wNext2" disabled title="Save is available once the test has finished.">Save</button></div></div>
           </div>
           <div data-pane="3" class="hidden">
             <p>Saved. The environment is checked from the next cycle. <span class="full-only">Add its business-critical data under <b>Data health</b>.</span></p>
@@ -287,7 +287,7 @@
             <div class="row" style="align-items:center">
               <div><h2 style="margin:0"><svg class="i"><use href="#i-shield"/></svg>Business-critical data</h2><div class="hint">Checked every <b id="dataEvery">-</b>. Alerts when data stops changing (freshness) or its record count moves unexpectedly.</div></div>
             </div>
-            <table style="margin-top:10px"><thead><tr><th>Data</th><th data-help-key="h:instances">Environments</th><th data-help-key="h:freshness">No change for longer than</th><th data-help-key="h:volumeDeviation">Change vs 24 h average</th><th data-help-key="h:minRows">Min records</th><th data-help-key="h:maxRows">Max records</th><th></th></tr></thead><tbody id="cfgChecks"></tbody></table>
+            <div class="scrollx"><table style="margin-top:10px"><thead><tr><th>Data</th><th data-help-key="h:instances">Environments</th><th data-help-key="h:freshness">No change for longer than</th><th data-help-key="h:volumeDeviation">Change vs 24 h average</th><th data-help-key="h:minRows">Min records</th><th data-help-key="h:maxRows">Max records</th><th></th></tr></thead><tbody id="cfgChecks"></tbody></table></div>
             <div id="chkBar" class="savebar hidden" role="status"><svg class="i sm"><use href="#i-edit"/></svg><span id="chkBarText"></span><span style="flex:1"></span>
               <button class="secondary small" id="chkUndo">Undo changes</button> <button class="small" id="chkSaveAll"><svg class="i sm"><use href="#i-check"/></svg>Save all changes</button></div>
           </div>
@@ -315,7 +315,7 @@
         <div class="panel">
           <h2><svg class="i"><use href="#i-mail"/></svg>Who gets alerts</h2>
           <p class="hint" style="margin-top:-8px">Critical alerts (for example EBX or its database down) go out at once; warnings are grouped into a digest. Leave an address empty to use the defaults below.</p>
-          <table><thead><tr><th>Environment type</th><th>Environments</th><th>Critical alerts</th><th>Critical to</th><th>Warnings</th><th>Warnings to</th></tr></thead><tbody id="cfgRouting"></tbody></table>
+          <div class="scrollx"><table><thead><tr><th>Environment type</th><th>Environments</th><th>Critical alerts</th><th>Critical to</th><th>Warnings</th><th>Warnings to</th></tr></thead><tbody id="cfgRouting"></tbody></table></div>
           <div class="row admin-only" style="margin-top:10px"><div></div><div class="auto"><button class="secondary" id="testNotify"><svg class="i sm"><use href="#i-send"/></svg>Send test message</button></div><div class="auto"><button id="saveRouting"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
         </div>
         <div class="panel">
@@ -508,7 +508,7 @@
         <div class="panel">
           <h3><svg class="i sm"><use href="#i-list"/></svg>Every password in the configuration</h3>
           <p class="hint" style="margin-top:-4px">Fix or Change sets a password here directly: what you type is stored encrypted in Encrypted mode (as typed in Plain text mode). You can also enter a reference instead: <code>env:NAME</code>, <code>file:C:/path.txt</code> or <code>vault:path#field</code>. It applies at once.</p>
-          <table><thead><tr><th>Setting</th><th>Stored as</th><th>Usable here</th><th></th></tr></thead><tbody id="secRows"></tbody></table>
+          <div class="scrollx"><table><thead><tr><th>Setting</th><th>Stored as</th><th>Usable here</th><th></th></tr></thead><tbody id="secRows"></tbody></table></div>
         </div>
       </div>
 

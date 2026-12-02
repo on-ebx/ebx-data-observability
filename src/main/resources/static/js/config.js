@@ -48,13 +48,13 @@ export function loadConfig() {
       var paths = (i.paths || []).map(function (p) {
         return '<div class="' + (p.reachable ? 'pathok' : 'pathbad') + '" title="' + esc(p.path) + '">' + ic(p.reachable ? 'check' : 'warn', 'sm') + esc(p.what) + (p.reachable ? '' : ': not reachable') + '</div>';
       }).join('');
-      return '<tr><td><b translate="no">' + esc(i.label || i.id) + '</b>' + (i.label && i.label !== i.id ? '<div class="hint" translate="no">id ' + esc(i.id) + '</div>' : '') + (i.enabled ? '' : ' ' + chip('disabled')) +
+      return '<tr><td><b translate="no">' + esc(i.label || i.id) + '</b>' + (i.label && i.label !== i.id ? '<div class="hint" translate="no" style="white-space:nowrap">id ' + esc(i.id) + '</div>' : '') + (i.enabled ? '' : ' ' + chip('disabled')) +
         (i.alertsOn === false ? '<div><span class="chip mutechip" title="' + esc(alertsOffText({ by: i.alerting.offBy, until: i.alerting.offUntil, reason: i.alerting.offReason })) + '">' + ic('mute', 'sm') + 'Alerts off</span></div>' : '') +
         '</td><td>' + chip(i.environment, 'envtag') + '</td><td><a href="' + safeUrl(i.baseUrl + '/ebx/') + '" target="_blank" rel="noopener noreferrer">' + esc(i.baseUrl) + '</a></td>' +
         '<td>' + esc(i.user || '-') + '<div class="hint">' + esc(i.password) + '</div></td><td>' + (paths || '<span class="muted">none</span>') + '</td>' +
         '<td>' + (i.databaseMonitored ? esc(i.databaseSource) + '<div class="hint">' + esc(i.databaseUrl || i.ebxProperties || '') + '</div>' : chip('not monitored')) + '</td>' +
         '<td>' + (i.jmxEnabled ? 'JMX ' + (i.jmxLocal ? 'local' + (i.jmxLocalMatch ? ' (' + esc(i.jmxLocalMatch) + (i.jmxLocalHttpPort ? ', http ' + esc(i.jmxLocalHttpPort) : '') + ')' : '') : (i.jmxUrl || i.jmxPort ? esc(i.jmxUrl || ((i.jmxHost || 'localhost') + ':' + i.jmxPort)) : 'remote')) : '<span class="muted">JMX off</span>') + '</td>' +
-        '<td style="white-space:nowrap">' + (state.me.admin ? alertingButton(i.id, i.label || i.id, i.alertsOn === false, true) + ' <button class="secondary small" data-edit="' + esc(i.id) + '">' + ic('edit', 'sm') + 'Edit</button> <button class="danger small" data-del="' + esc(i.id) + '">' + ic('trash', 'sm') + '</button>' : '') + '</td></tr>';
+        '<td>' + (state.me.admin ? '<div class="rowacts">' + alertingButton(i.id, i.label || i.id, i.alertsOn === false, true) + '<button class="secondary small" data-edit="' + esc(i.id) + '">' + ic('edit', 'sm') + 'Edit</button><button class="danger small" data-del="' + esc(i.id) + '" title="Remove this environment" aria-label="Remove this environment">' + ic('trash', 'sm') + '</button></div>' : '') + '</td></tr>';
     }).join('') : '<tr><td colspan="8" class="empty">No environments configured</td></tr>';
     wireAlerting($('cfgEnvs'), function () { loadConfig(); loadFleet(); });
     document.querySelectorAll('[data-edit]').forEach(function (b) { b.onclick = function () { openWizard(c.instances.filter(function (i) { return i.id === b.dataset.edit; })[0]); }; });

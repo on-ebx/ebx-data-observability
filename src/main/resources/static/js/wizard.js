@@ -123,11 +123,21 @@ function showCert(h) {
     certificateBox(box, url, tlsPin, null, function () { tlsPin = null; runTest(); });
   } else box.className = 'certbox hidden';
 }
+// Save is offered only once a test of what will be saved has finished; a newer test replaces an older one.
+var testRun = 0;
+function testState(running, done) {
+  $('wRetest').disabled = running;
+  $('wNext2').disabled = !done;
+  $('wNext2').title = done ? '' : running ? 'Save is available once the test has finished.' : 'The test could not run: fix the settings, then test again.';
+}
 function runTest() {
+  var mine = ++testRun;
+  testState(true, false);
   showGaps();
   $('wCert').className = 'certbox hidden';
   $('wTest').innerHTML = '<span class="muted">Testing ' + esc(val('wUrl')) + '...</span>';
   api('POST', 'api/v1/config/instances/test', instanceForm()).then(function (r) {
+    if (mine !== testRun) return;
     function line(name, v, extra) { return '<tr><td>' + esc(name) + '</td><td>' + (v ? chip(v.status) : chip('skipped')) + '</td><td>' + esc(extra || (v && v.error) || '') + '</td></tr>'; }
     $('wTest').innerHTML = '<table><tbody>' +
       line('EBX health check (no login needed)', r.health, r.health && r.health.status === 'UP' ? r.health.latencyMs + ' ms' : null) +
@@ -138,7 +148,12 @@ function runTest() {
       line('JVM over JMX', r.jmx, r.jmx && r.jmx.status === 'OK' ? 'heap ' + pct(r.jmx.heapPercent) + ' of ' + gb(r.jmx.heapMaxMb) + ', ' + r.jmx.threads + ' threads' : null) +
       '<tr><td>EBX log folder</td><td colspan="2">' + esc(r.logs) + '</td></tr><tr><td>' + esc((r.serverName || 'Application server') + ' log folder') + '</td><td colspan="2">' + esc(r.serverLogs) + '</td></tr></tbody></table>';
     showCert(r.health);
-  }).catch(function (e) { $('wTest').textContent = e.message; });
+    testState(false, true);
+  }).catch(function (e) {
+    if (mine !== testRun) return;
+    $('wTest').textContent = e.message;
+    testState(false, false);
+  });
 }
 var SERVER_NAMES = { tomcat: 'Tomcat', jboss: 'JBoss', liberty: 'Liberty' };
 function jmxMode() { var r = document.querySelector('input[name="wJmx"]:checked'); return r ? r.value : 'off'; }
@@ -302,7 +317,8 @@ function configuredAs(f) {
 function renderFound() {
   // EBX already configured as an environment are left out (the one being edited stays)
   var skipped = [];
-  var fresh = finder.ebx.filter(function (f) { var c = configuredAs(f); if (c) skipped.push(c.label || c.id); return !c; });
+  // one EBX can be found twice (HTTP and HTTPS, or two processes): each configured one is named once
+  var fresh = finder.ebx.filter(function (f) { var c = configuredAs(f); if (c && skipped.indexOf(c.label || c.id) < 0) skipped.push(c.label || c.id); return !c; });
   finder.fresh = fresh;
   var html = fresh.map(function (f, n) {
     var meta = [f.folder || f.ebxHome, f.serverType ? (SERVER_NAMES[f.serverType] || f.serverType) : null, f.javaVersion ? 'Java ' + f.javaVersion : null,
@@ -410,12 +426,14 @@ export function init() {
   $('wBack2').onclick = function () { step(1); };
   $('wRetest').onclick = runTest;
   $('wNext2').onclick = function () {
+    if ($('wNext2').disabled) return;
     var known = ((state.fleet && state.fleet.instances) || []).map(function (i) { return i.id; });
+    $('wNext2').disabled = true;
     api('POST', 'api/v1/config/instances', instanceForm()).then(function (r) {
       // a new environment (not an edit) is highlighted on the Overview until its card is clicked
       if (r.id && known.indexOf(r.id) < 0) markNewEnv(r.id);
       toast('Environment ' + r.saved + ' saved'); step(3); loadConfig(); loadFleet();
-    }).catch(function (e) { toast(e.message, true); });
+    }).catch(function (e) { $('wNext2').disabled = false; toast(e.message, true); });
   };
   $('wDone').onclick = function () { $('wizard').classList.add('hidden'); };
 }

@@ -291,6 +291,25 @@ public class CollectorService {
     }
 
     /**
+     * The checks slower than {@code slow}. While EBX is starting its health request waits until it gives up: that is
+     * expected, so it is not reported as a slow check.
+     */
+    static Map<String, Long> slowChecks(Map<String, Long> timings, Duration slow, boolean starting) {
+        Map<String, Long> out = new LinkedHashMap<>();
+        timings.forEach((k, v) -> {
+            if (v > slow.toMillis() && !(starting && HEALTH_CHECK.equals(k))) {
+                out.put(k, v);
+            }
+        });
+        return out;
+    }
+
+    /** Name of the EBX health check in the timings (and in "slow check" warnings). */
+    static final String HEALTH_CHECK = "EBX health";
+    /** How long the health request waits for an EBX that was starting at the last check. */
+    static final Duration STARTING_HEALTH_TIMEOUT = Duration.ofSeconds(3);
+
+    /**
      * EBX does not answer but its JVM started less than {@code grace} ago: STARTING instead of down. Only an EBX that
      * cannot be reached, or answers 404 / 503 while its web applications deploy; an EBX that answered "stopped" or
      * "standby" keeps that status. After the grace time, the "down" text says EBX did not finish starting.
@@ -343,7 +362,10 @@ public class CollectorService {
         s.setEdition(fullEdition ? "full" : "lite");
 
         List<AlertEngine.Candidate> extra = new ArrayList<>();
-        Snapshot.Health h = timed(s, "EBX health", () -> probes.health(in));
+        // EBX was starting at the last check: a short wait is enough (it accepts the connection but answers only once
+        // deployed), so the card refreshes at the usual pace instead of once per timeout
+        boolean wasStarting = prev != null && prev.getHealth() != null && Probes.STARTING.equals(prev.getHealth().status());
+        Snapshot.Health h = timed(s, HEALTH_CHECK, () -> wasStarting ? probes.health(in, STARTING_HEALTH_TIMEOUT) : probes.health(in));
         s.setHealth(h);
         if ("UP".equals(h.status()) && prev != null && prev.getHealth() != null && !"UP".equals(prev.getHealth().status())) {
             // EBX is back: it may have been upgraded, so ask again which REST services it has
@@ -454,12 +476,10 @@ public class CollectorService {
         // report any single check that took longer than the configured limit (default 10 s)
         Duration slow = cfg.getThresholds().getSlowCheck();
         if (slow != null) {
-            for (Map.Entry<String, Long> t : s.getTimings().entrySet()) {
-                if (t.getValue() > slow.toMillis()) {
-                    extra.add(new AlertEngine.Candidate("slow-check:" + t.getKey(), Alert.Severity.WARNING,
-                            t.getKey() + " check on " + in.getId() + " took " + String.format("%.1f", t.getValue() / 1000d) + " s",
-                            "Limit " + slow.toSeconds() + " s (obs.thresholds.slow-check). The check gives up after the environment timeout, so EBX is never kept busy."));
-                }
+            for (Map.Entry<String, Long> t : slowChecks(s.getTimings(), slow, Probes.STARTING.equals(s.getHealth().status())).entrySet()) {
+                extra.add(new AlertEngine.Candidate("slow-check:" + t.getKey(), Alert.Severity.WARNING,
+                        t.getKey() + " check on " + in.getId() + " took " + String.format("%.1f", t.getValue() / 1000d) + " s",
+                        "Limit " + slow.toSeconds() + " s (obs.thresholds.slow-check). The check gives up after the environment timeout, so EBX is never kept busy."));
             }
         }
 

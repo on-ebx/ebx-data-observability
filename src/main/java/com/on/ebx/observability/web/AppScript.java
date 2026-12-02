@@ -69,17 +69,39 @@ public class AppScript {
             }
         }
         this.body = js;
-        this.etag = "\"" + sha(js) + "\"";
+        // a weak validator: Tomcat does not compress a response with a strong ETag (it could not keep it byte-exact),
+        // and this script is the largest file of the page (about 250 KB, 70 KB compressed)
+        this.etag = "W/\"" + sha(js) + "\"";
     }
 
     @GetMapping(value = "/app.js", produces = "text/javascript")
     public ResponseEntity<String> script(@RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch) {
         // like the other files of the page: asked again each time, answered "not modified" while unchanged
-        if (etag.equals(ifNoneMatch)) {
+        if (matches(ifNoneMatch)) {
             return ResponseEntity.status(304).eTag(etag).cacheControl(CacheControl.noCache()).build();
         }
         return ResponseEntity.ok().eTag(etag).cacheControl(CacheControl.noCache())
                 .contentType(new MediaType("text", "javascript", StandardCharsets.UTF_8)).body(body);
+    }
+
+    /** If-None-Match names this script (weak or strong form, in a list, or "*"). */
+    boolean matches(String ifNoneMatch) {
+        if (ifNoneMatch == null) {
+            return false;
+        }
+        String bare = etag.substring(2);
+        for (String tag : ifNoneMatch.split(",")) {
+            String t = tag.trim();
+            if (t.equals("*") || t.equals(etag) || t.equals(bare) || t.equals("W/" + bare)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The ETag of the script as sent (tests). */
+    String etag() {
+        return etag;
     }
 
     private static String loader(String why) {

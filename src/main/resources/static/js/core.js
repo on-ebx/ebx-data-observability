@@ -23,7 +23,10 @@ var NAMES = {};
 export function learnNames(list) { (list || []).forEach(function (x) { if (x && x.id) NAMES[x.id] = x.label || x.id; }); }
 export function nm(id) { return NAMES[id] || id; }
 export function envOpt(i) { return '<option value="' + esc(i.id) + '" translate="no">' + esc(i.label || i.id) + '</option>'; }
-export function ic(name, cls) { return '<svg class="i ' + (cls || '') + '"><use href="#i-' + name + '"/></svg>'; }
+// each icon also gets the class i-<name>: app.css colours icons by what they stand for (memory, CPU, database...)
+export function ic(name, cls) { return '<svg class="i i-' + name + (cls ? ' ' + cls : '') + '"><use href="#i-' + name + '"/></svg>'; }
+/** The Hide button of a tile, chart or frame: layout.js takes it off the screen (Show all brings it back). */
+export function hider(title) { return '<span class="hider" role="button" tabindex="0" data-hide data-hide-title="' + esc(title) + '" title="Hide" aria-label="Hide">' + ic('eyeoff', 'sm') + '</span>'; }
 export function grip() { return '<span class="grip" role="button" tabindex="0" title="Drag to move (or focus and use the arrow keys)" aria-label="Move">' + ic('grip', 'sm') + '</span>'; }
 export function chip(v, cls) { return '<span class="chip ' + esc(cls || v) + '">' + esc(v) + '</span>'; }
 export function ago(ts) {

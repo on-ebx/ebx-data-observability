@@ -109,7 +109,7 @@ This produces `target/ebx-data-observability.jar` and runs the unit tests.
 | Phase | Tests | What they cover |
 |---|---|---|
 | `test` (surefire, `*Test`) | `ConfigBindTest`, `ConfigValidatorTest`, `PropertiesFileEditorTest`, `IgnoreRuleServiceTest`, `AlertEngineTest`, `EbxJsonTest`, `LogTailerTest`, `AppServerTest`, `StartupStatusTest`, `RedactionTest`, `NotificationFormatTest` | Properties binding (Lite and `obs.full.*`), configuration warnings, file editing that keeps comments, known-issue rules, the alert life cycle and the JVM / Tomcat / database alerts, EBX response parsing, EBX / Tomcat / JBoss / Liberty / access log parsing, recognizing each application server and reading its JMX figures, the STARTING status of an EBX that is starting, AI redaction |
-| `integration-test` + `verify` (failsafe, `*IT`) | `CollectorIT`, `JmxIT`, `ApplicationIT` | Full collection cycles against a fake EBX: Lite checks, Tomcat and JBoss logs and HTTP 5xx; deeper database checks and archive on H2, failover. Also remote JMX against a test JMX port, and the whole service on a random port (roles, report API, edition switch, known-issue API, Prometheus, MCP) |
+| `integration-test` + `verify` (failsafe, `*IT`) | `CollectorIT`, `JmxIT`, `ApplicationIT` | Full collection cycles against a fake EBX: Lite checks, Tomcat and JBoss logs and HTTP 5xx; deeper database checks and archive on H2, failover. Also remote JMX against a test JMX port, and the whole service on a random port (roles, report API, edition switch, known-issue API, saved views and the series of several environments, Prometheus, MCP) |
 
 The harness lives in `src/test/java/com/on/ebx/observability/harness`:
 
@@ -250,6 +250,7 @@ There are two ways to connect, as in VisualVM:
 
 - no "EBX is down" alert and no email; an alert opened before the restart stays open until EBX answers, so nobody gets "resolved" too early;
 - automatic failover does not act on a starting EBX;
+- while it starts, the server already accepts connections but EBX answers only once deployed, so the health request gives up after 3 s instead of the environment's `timeout`: the card keeps refreshing at the usual pace, and the wait is not reported as a slow check;
 - the **EBX environments up** tile says "1 starting", and the status chart has a **Starting** slice;
 - when EBX answers, an event says how long it took ("EBX FT is up, 3 min 12 s after its JVM started");
 - if EBX still does not answer after the grace time, the usual critical alert is raised, saying "EBX did not finish starting"; look at kernel.log for the first ERROR.
@@ -568,6 +569,8 @@ Other settings file: `set OBS_CONFIG=C:\path\my.properties` before starting. To 
 | `/` | viewer | Live report, alerts, events, known issues, configuration |
 | `/api/v1/...` | viewer (GET) / admin (changes) | Same data as JSON. Viewers get `/api/v1/config` without addresses, accounts, folders, secret references or recipients |
 | `POST /api/v1/ai/summary?instance=`, `POST /api/v1/ai/explain/{alertId}` | viewer | AI summary of the fleet or one environment, and explanation of an alert (POST: they spend the daily token budget) |
+| `GET /api/v1/series?metric=&instances=&minutes=` | viewer | One measure for up to 20 environments in one request (My views) |
+| `/api/v1/me/layout`, `/api/v1/me/views` | viewer (their own) | The signed-in user's Overview layout and views: `GET`, `PUT` (a JSON object under 64 KB), `DELETE` |
 | `/actuator/prometheus` | metrics token or viewer (`obs.metrics.prometheus.public=true` opens it) | Prometheus scrape; metrics start with `ebx_obs_` |
 | `/actuator/health` | open | Liveness of the module itself |
 | `/api/v1/admin/diagnostics/{id}/...` | admin | Thread dump, class histogram, garbage collection and flight recording of an environment's EBX JVM |
@@ -654,8 +657,28 @@ Arrange the **Overview** your way; it is saved for your sign-in (so it follows y
 
 - **Move**: drag the ⠿ handle of a tile, chart or environment card.
 - **Resize**: drag a card's bottom-right corner. Width snaps to 1, 2 or 3 columns, height in 20 px steps; double-click the corner for the default size. A wide environment card shows its lines in two columns.
+- **Live trends** of an environment: each chart can be moved by its handle and resized by its corner the same way (a taller chart draws its line taller). The order and sizes are saved and apply to every environment.
 - **Layout**: *Standard*, *Compact* (more, smaller cards), *Environments first*, *Charts first*, or *Wall screen* (big text, full width). Tick **Tiles**, **Charts** and **Environments** to show or hide each section.
-- **Reset layout** goes back to the standard layout: order, sizes and sections.
+- **Hide**: the eye button next to the handle of a tile, an Overview chart, a frame of an environment's detail (Memory pools, Garbage collectors, the application server's requests and pools, How long each check took...) or a live trend chart takes it off the screen. A **Hidden:** line takes its place, naming what is hidden: click a name to show it again, or **Show all**. A hidden chart is not drawn and asks the server for nothing; its data is still collected and its alerts still raised. **What needs attention** cannot be hidden. What is hidden in an environment's detail is hidden for every environment.
+- **Reset layout** goes back to the standard layout: order, sizes and sections, and shows everything hidden.
+
+The layout belongs to the account: when several people share one sign-in (a wall screen, a shared viewer), a change by one of them shows for all of them.
+
+## My views
+
+**My views** puts charts from several EBX environments on one screen, for example the heap of every production server, or the response time of the test and production EBX side by side.
+
+- **New view**, then give it a name. Each user has their own views (viewers too), saved to their account like the layout.
+- **Add a chart**: choose a **measure** (EBX response, database response, heap used, GC time, JVM CPU, busy request threads, requests and HTTP 5xx per minute, repository heartbeat, free machine RAM), the **environments** (up to 20), and how to show them: **one chart, a line per environment** (with a legend and the latest value of each), or **one chart per environment, side by side**.
+- Each chart can be moved earlier or later, made wider (full width) or narrower, and removed. The time range (5 min to 1 month) applies to the whole view. Hover a chart to read every environment's value at that time.
+- **Full screen** shows the view alone, for a wall screen; the charts refresh with every check.
+- A chart of a removed environment says so instead of breaking. A view holds up to 24 charts.
+
+The charts read `GET /api/v1/series?metric=&instances=a,b&minutes=`: one request per chart for all its environments, answered from the same short cache as the Overview charts.
+
+Icons are coloured by what they stand for, the same on every screen: memory blue, CPU orange, database and data teal, application server indigo, network and response sky blue, time cyan, AI magenta, charts violet, logs and files grey. Red, amber and green are kept for status (chips, tiles, banners).
+
+The page is light on the browser: while it waits it only animates the Live dot, drawn without repainting the page, and `/app.js` is sent compressed (about 75 KB) and asked again only when it changed (`ETag`).
 
 The Overview uses wide screens (up to 2200 px; Compact 2560 px; Wall screen the full width) and adds columns as the window grows, up to a limit per layout so cards never become tiny; on a phone everything stacks in one column.
 

@@ -240,6 +240,28 @@ class ApplicationIT {
         assertThat(Files.readString(dir.resolve("ebx-data-observability.properties"))).contains("# integration test configuration");
     }
 
+    /** My views: each user saves their own (viewers too), and one request gives a measure for several environments. */
+    @Test
+    void viewsAreSavedPerUserAndChartsAskForSeveralEnvironmentsAtOnce() throws Exception {
+        String views = "{\"v\":1,\"views\":[{\"id\":\"a\",\"name\":\"Heap\",\"range\":60,"
+                + "\"panels\":[{\"id\":\"p1\",\"metric\":\"jvm_heap_percent\",\"envs\":[\"fake\"],\"mode\":\"lines\"}]}]}";
+        assertThat(viewer().put("/api/v1/me/views", views).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(mapper.readTree(viewer().getForObject("/api/v1/me/views")).path("views").get(0).path("name").asString()).isEqualTo("Heap");
+        // another user does not see them
+        assertThat(admin().getForObject("/api/v1/me/views")).isEqualTo("{}");
+        assertThat(viewer().put("/api/v1/me/views", "[1,2]").getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(viewer().put("/api/v1/me/views", "not json").getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(anonymous().getForEntity("/api/v1/me/views").getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(viewer().delete("/api/v1/me/views").getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(viewer().getForObject("/api/v1/me/views")).isEqualTo("{}");
+
+        Res s = viewer().getForEntity("/api/v1/series?metric=health_latency_ms&instances=a,b,a&minutes=60");
+        assertThat(s.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(mapper.readTree(s.getBody()).propertyNames()).containsExactly("a", "b");
+        assertThat(viewer().getForEntity("/api/v1/series?metric=Bad-Metric&instances=a").getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(viewer().getForEntity("/api/v1/series?metric=health_latency_ms&instances=").getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
     @Test
     void editionSwitchesBetweenLiteAndFull() throws Exception {
         Res r = admin().put("/api/v1/config/edition", Map.of("edition", "lite"));

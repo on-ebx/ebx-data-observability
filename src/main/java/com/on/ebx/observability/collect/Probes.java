@@ -76,10 +76,18 @@ public class Probes {
      * (/ebx/?repositoryInformationRequest=state, no login): O = this EBX owns its repository and serves.
      */
     public Snapshot.Health health(ObsConfig.Instance in) {
+        return health(in, null);
+    }
+
+    /**
+     * The same, giving up after {@code limit} (when shorter than the environment's timeout): an EBX that is starting
+     * accepts the connection but answers only once deployed, so waiting the full timeout tells nothing more.
+     */
+    public Snapshot.Health health(ObsConfig.Instance in, Duration limit) {
         if (in.isDr()) {
             // a DR environment usually waits in standby: its repository state says so without a login, and without
             // asking a health service a standby EBX would refuse (logged on its side every check)
-            Snapshot.Health st = repositoryState(in);
+            Snapshot.Health st = repositoryState(in, limit);
             if (st != null && STANDBY.equals(st.status())) {
                 return st;
             }
@@ -87,12 +95,12 @@ public class Probes {
         Long since = healthServiceMissing.get(in.getId());
         if (since != null && System.currentTimeMillis() - since < SERVICE_RECHECK) {
             // known EBX 5: no call to the missing health service, which EBX would log as a refused request every check
-            Snapshot.Health legacy = repositoryState(in);
+            Snapshot.Health legacy = repositoryState(in, limit);
             if (legacy != null) {
                 return legacy;
             }
         }
-        EbxClient.Result r = ebx.get(in, EbxClient.HEALTH, false);
+        EbxClient.Result r = ebx.get(in, EbxClient.HEALTH, limit);
         if (!r.reachable()) {
             return new Snapshot.Health("UNREACHABLE", 0, r.millis(), r.error());
         }
@@ -101,7 +109,7 @@ public class Probes {
             return new Snapshot.Health("UP", 200, r.millis(), null);
         }
         if (r.status() == 401 || r.status() == 404) {
-            Snapshot.Health legacy = repositoryState(in);
+            Snapshot.Health legacy = repositoryState(in, limit);
             if (legacy != null) {
                 ebx5.put(in.getId(), true);
                 healthServiceMissing.put(in.getId(), System.currentTimeMillis());
@@ -127,7 +135,11 @@ public class Probes {
      * Null when it does not answer the request.
      */
     Snapshot.Health repositoryState(ObsConfig.Instance in) {
-        EbxClient.Result r = ebx.get(in, EbxClient.REPOSITORY_STATE, false);
+        return repositoryState(in, null);
+    }
+
+    Snapshot.Health repositoryState(ObsConfig.Instance in, Duration limit) {
+        EbxClient.Result r = ebx.get(in, EbxClient.REPOSITORY_STATE, limit);
         if (!r.reachable()) {
             return new Snapshot.Health("UNREACHABLE", 0, r.millis(), r.error());
         }

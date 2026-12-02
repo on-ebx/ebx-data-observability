@@ -81,7 +81,7 @@ export function loadConfig() {
     $('edHint').textContent = c.edition === 'full' ? 'Platform, application server and business data.' : 'Platform and application server: EBX, database ping, logs, JMX, failover.';
     $('iPlatform').value = c.interval || ''; setDataInterval(c.dataInterval);
     var t = c.thresholds || {};
-    $('tSlow').value = t.slowCheck || ''; $('tHeapW').value = t.heapWarningPercent || ''; $('tHeapC').value = t.heapCriticalPercent || ''; $('tGc').value = t.gcTimePercent || '';
+    $('tSlow').value = t.slowCheck || ''; $('tStart').value = t.startupGrace || ''; $('tHeapW').value = t.heapWarningPercent || ''; $('tHeapC').value = t.heapCriticalPercent || ''; $('tGc').value = t.gcTimePercent || '';
     $('tThreads').value = t.tomcatThreadsPercent || ''; $('t5xx').value = t.http5xxPercent || ''; $('tDb').value = t.dbSlow || '';
     $('dataEvery').textContent = dur(durSeconds(c.dataInterval) || 300);
     $('cfgMetrics').innerHTML = '<div>Prometheus: ' + (c.metrics.prometheus ? chip('on', 'OK') + ' <code>' + esc(location.origin) + '/actuator/prometheus</code>' : chip('off')) + '</div>' +

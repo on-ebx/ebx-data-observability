@@ -1,6 +1,6 @@
 /* Overview "at a glance" charts and the environment cards. */
 import { alertsOffText, wouldRaiseText } from './alerting.js';
-import { $, ago, chip, esc, gb, grip, ic, level, meter, nm, num, pct, safeUrl, state } from './core.js';
+import { $, ago, chip, clearNewEnv, esc, gb, grip, ic, isNewEnv, level, meter, nm, num, pct, safeUrl, state } from './core.js';
 import { patch } from './layout.js';
 import { statusChip, why } from './fleet.js';
 import { COL, donut, hbars, legend, stackbar } from './minicharts.js';
@@ -18,9 +18,9 @@ export function renderGlance(f) {
     cards.push('<section class="panel gcard' + (span ? ' wide' : '') + '" data-key="' + key + '"><div class="th"><h3>' + ic(icon, 'sm') + esc(title) + '</h3>' + grip() + '</div>' + body + '</section>');
   }
   // 1. environment status
-  var cnt = { OK: 0, WARNING: 0, CRITICAL: 0, UNKNOWN: 0 };
+  var cnt = { OK: 0, WARNING: 0, CRITICAL: 0, STARTING: 0, UNKNOWN: 0 };
   inst.forEach(function (s) { var o = s.overall in cnt ? s.overall : 'UNKNOWN'; cnt[o]++; });
-  var st = [['Healthy', cnt.OK, COL.OK], ['Warning', cnt.WARNING, COL.WARNING], ['Critical', cnt.CRITICAL, COL.CRITICAL], ['Not checked yet or stuck', cnt.UNKNOWN, COL.UNKNOWN]];
+  var st = [['Healthy', cnt.OK, COL.OK], ['Warning', cnt.WARNING, COL.WARNING], ['Critical', cnt.CRITICAL, COL.CRITICAL], ['Starting', cnt.STARTING, COL.STARTING], ['Not checked yet or stuck', cnt.UNKNOWN, COL.UNKNOWN]];
   card('g-status', 'server', 'Environment status', '<div class="dwrap">' + donut(st, cnt.OK + ' / ' + inst.length, 'healthy') + legend(st) + '</div>');
   // 2. open alerts
   var crit = 0, warn = 0, per = {};
@@ -37,10 +37,11 @@ export function renderGlance(f) {
   // 3. response times
   var lat = inst.map(function (s) {
     var h = s.health || {}, d = s.database || {};
-    var up = h.status === 'UP', sb = h.status === 'STANDBY';
+    var up = h.status === 'UP', sb = h.status === 'STANDBY', go = h.status === 'STARTING';
     return { label: nm(s.id), value: up ? h.latencyMs : null, sub: d.status === 'UP' ? d.latencyMs : null,
       color: !up ? COL.CRITICAL : h.latencyMs > 2000 ? COL.WARNING : 'var(--main)',
-      text: up ? num(h.latencyMs) + ' ms' : sb ? '<span class="muted" title="DR environment waiting in standby">standby</span>' : '<b class="tcrit">' + esc(h.status || 'DOWN') + '</b>' };
+      text: up ? num(h.latencyMs) + ' ms' : sb ? '<span class="muted" title="DR environment waiting in standby">standby</span>' :
+        go ? '<b class="tinfo" title="' + esc(h.error || '') + '">starting</b>' : '<b class="tcrit">' + esc(h.status || 'DOWN') + '</b>' };
   });
   card('g-latency', 'globe', 'Response time', hbars(lat, null, []) + '<div class="legend mini"><span class="li"><i style="background:var(--main)"></i><span>EBX</span></span><span class="li"><i style="background:var(--blue);opacity:.45"></i><span>Database</span></span></div>');
   // 4. memory after GC
@@ -69,6 +70,9 @@ export function renderEnvs(list) {
   var order = { prod: 0, dr: 1, uat: 2, stage: 3, test: 4, dev: 5 };
   var rank = function (e) { e = (e || '').toLowerCase(); return e in order ? order[e] : 9; };
   list = list.slice().sort(function (a, b) { return rank(a.environment) - rank(b.environment); });
+  var ids = list.map(function (s) { return s.id; });
+  // a card added a moment ago is highlighted; the first one also says how cards work
+  var tipFor = (list.filter(function (s) { return isNewEnv(s.id) && state.selected !== s.id; })[0] || {}).id;
   patch($('envs'), list.map(function (s) {
     var h = s.health || {}, d = s.database || {}, lg = s.logs || {}, jv = s.jvm || {}, tc = s.tomcat || {}, p = s.platform || {};
     var heap = jv.oldGenAfterGcPercent !== null && jv.oldGenAfterGcPercent !== undefined ? jv.oldGenAfterGcPercent : jv.heapPercent;
@@ -87,7 +91,10 @@ export function renderEnvs(list) {
       rows.push(['shield', 'Data', (bad ? chip(bad + ' to check', 'WARNING') : chip('OK')) + ' <span class="muted">' + s.checks.length + ' data sets</span>' + why(s, 'data')]);
     }
     var off = s.alertsOff;
-    return '<div class="env ' + esc(s.overall) + (off ? ' alerts-off' : '') + (state.selected === s.id ? ' selected' : '') + '" data-id="' + esc(s.id) + '" data-key="' + esc(s.id) + '">' +
+    var fresh = isNewEnv(s.id) && state.selected !== s.id;
+    return '<div class="env ' + esc(s.overall) + (off ? ' alerts-off' : '') + (fresh ? ' is-new' : '') + (state.selected === s.id ? ' selected' : '') + '" data-id="' + esc(s.id) + '" data-key="' + esc(s.id) + '">' +
+      (tipFor === s.id ? '<div class="newtip" role="status">' + ic('info', 'sm') + '<span><b>New environment.</b></span> <span>Click this card to see its details, and click it again to hide them.</span>' +
+        '<button type="button" class="linkbtn" data-newok>Got it</button></div>' : '') +
       '<div class="head"><a class="name" href="' + safeUrl(s.ebxUrl || s.baseUrl) + '" target="_blank" rel="noopener noreferrer" title="Open EBX in a new tab"><span translate="no">' + esc(nm(s.id)) + '</span>' + ic('ext', 'sm') + '</a>' + chip(s.environment, 'envtag') + '<span style="flex:1"></span>' +
         (off ? '<span class="chip mutechip" title="' + esc(alertsOffText(off)) + '">' + ic('mute', 'sm') + 'Alerts off</span>' : '') + chip(s.overall) + grip() + '</div>' +
       '<div class="url">' + esc(s.baseUrl) + '</div>' +
@@ -99,7 +106,9 @@ export function renderEnvs(list) {
       '<div class="hint" style="margin-top:8px">' + (off ? 'No alerts: ' + esc(wouldRaiseText(off)) : esc(s.openCritical || 0) + ' critical · ' + esc(s.openWarning || 0) + ' warning') + ' · checked ' + ago(s.collectedAt) + '</div></div>';
   }).join(''), function (el) {
     el.addEventListener('click', function (e) {
+      if (e.target.closest('[data-newok]')) { clearNewEnv(null); renderEnvs(state.fleet.instances); return; }
       if (e.target.closest('a') || e.target.closest('[data-why]') || e.target.closest('.grip') || e.target.closest('.rsz')) return;
+      if (isNewEnv(el.dataset.id)) clearNewEnv(el.dataset.id, ids);
       state.selected = state.selected === el.dataset.id ? null : el.dataset.id;
       renderEnvs(state.fleet.instances);
       renderDetail(state.selected, true);

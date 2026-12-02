@@ -13,6 +13,7 @@ import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.DependsOn;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -39,6 +40,8 @@ import java.util.function.Supplier;
  * passed to the alert engine.
  */
 @Service
+// passwords are encrypted (and the master key made) before the first check reads them
+@DependsOn("secretsGuard")
 public class CollectorService {
 
     private static final Logger LOG = LoggerFactory.getLogger(CollectorService.class);
@@ -287,6 +290,41 @@ public class CollectorService {
         }
     }
 
+    /**
+     * EBX does not answer but its JVM started less than {@code grace} ago: STARTING instead of down. Only an EBX that
+     * cannot be reached, or answers 404 / 503 while its web applications deploy; an EBX that answered "stopped" or
+     * "standby" keeps that status. After the grace time, the "down" text says EBX did not finish starting.
+     */
+    static Snapshot.Health startup(Snapshot.Health h, Snapshot.Jvm jvm, Duration grace) {
+        boolean notAnswering = "UNREACHABLE".equals(h.status())
+                || "DOWN".equals(h.status()) && (h.httpStatus() == 404 || h.httpStatus() == 503);
+        if (!notAnswering || grace == null || grace.isZero() || jvm == null || !"OK".equals(jvm.status()) || jvm.uptimeSeconds() == null) {
+            return h;
+        }
+        long up = jvm.uptimeSeconds();
+        if (up < grace.toSeconds()) {
+            return new Snapshot.Health(Probes.STARTING, h.httpStatus(), h.latencyMs(),
+                    "EBX is starting: its JVM started " + human(up) + " ago (allowed: " + human(grace.toSeconds())
+                            + ", obs.thresholds.startup-grace)");
+        }
+        if (up < 2 * grace.toSeconds()) {
+            return new Snapshot.Health(h.status(), h.httpStatus(), h.latencyMs(),
+                    "EBX did not finish starting: its JVM started " + human(up) + " ago" + (h.error() == null ? "" : ". " + h.error()));
+        }
+        return h;
+    }
+
+    /** 45 s, 3 min 12 s, 2 h 5 min: a length of time for the screens and events. */
+    static String human(long seconds) {
+        if (seconds < 60) {
+            return seconds + " s";
+        }
+        if (seconds < 3600) {
+            return seconds / 60 + " min" + (seconds % 60 == 0 ? "" : " " + seconds % 60 + " s");
+        }
+        return seconds / 3600 + " h" + (seconds % 3600 / 60 == 0 ? "" : " " + seconds % 3600 / 60 + " min");
+    }
+
     private static boolean due(Map<String, Long> last, String id, Duration every) {
         Long at = last.get(id);
         return at == null || every == null || System.currentTimeMillis() - at >= every.toMillis();
@@ -367,6 +405,12 @@ public class CollectorService {
 
         Snapshot.Jvm jvm = timed(s, "JMX", () -> jmx.read(in));
         s.setJvm(jvm);
+        s.setHealth(startup(h, jvm, cfg.getThresholds().getStartupGrace()));
+        if ("UP".equals(h.status()) && prev != null && prev.getHealth() != null && Probes.STARTING.equals(prev.getHealth().status())
+                && jvm.uptimeSeconds() != null) {
+            store.event(in.getId(), "ebx", "health", "INFO", "EBX " + in.displayName() + " is up, " + human(jvm.uptimeSeconds())
+                    + " after its JVM started", null, Instant.now());
+        }
         AppServer seen = jmx.server(in);
         if (seen != server) {
             s.setAppServer(seen.id());

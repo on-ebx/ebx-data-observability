@@ -45,7 +45,7 @@ public class ConfigView {
     }
 
     public record Thresholds(String slowCheck, String dbSlow, int heapWarningPercent, int heapCriticalPercent, int gcTimePercent,
-                             int tomcatThreadsPercent, int http5xxPercent, int logErrors) { }
+                             int tomcatThreadsPercent, int http5xxPercent, int logErrors, String startupGrace) { }
 
     public record FailoverSummary(long automatic, int afterFailures, String cooldown, String activationTimeout, String state) { }
 
@@ -147,7 +147,7 @@ public class ConfigView {
         ObsConfig.Thresholds t = c.getThresholds();
         Thresholds th = new Thresholds(Durations.text(t.getSlowCheck()), t.getDbSlow() == null ? null : t.getDbSlow().toMillis() + "ms",
                 t.getHeapWarningPercent(), t.getHeapCriticalPercent(), t.getGcTimePercent(), t.getTomcatThreadsPercent(),
-                t.getHttp5xxPercent(), t.getLogErrors());
+                t.getHttp5xxPercent(), t.getLogErrors(), Durations.text(t.getStartupGrace()));
         ObsConfig.Failover fo = c.getFailover();
         long automatic = c.getInstances().stream().filter(i -> {
             FailoverPlan p = FailoverPlan.of(c, i.getId());

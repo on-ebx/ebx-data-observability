@@ -114,6 +114,11 @@ public class Probes {
 
     /** Health status of a DR environment waiting in failover standby mode: expected, so neither up nor down. */
     public static final String STANDBY = "STANDBY";
+    /**
+     * EBX does not answer yet, but its JVM started a short time ago (within obs.thresholds.startup-grace): it is
+     * starting. Neither up nor down: no "down" alert and no failover, until the grace time has passed.
+     */
+    public static final String STARTING = "STARTING";
     public static final String DR_STANDBY = "DR environment in failover standby mode (S): ready to take over, it does not own the repository";
 
     /**

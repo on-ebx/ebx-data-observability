@@ -1119,11 +1119,25 @@ public class ObsConfig {
      * obs.secrets.mode=encrypted: passwords must be ENC(...) values (or env:/file:/vault: references);
      * they are decrypted with the master key named by obs.secrets.master-key.
      */
+    /**
+     * How passwords are kept in the settings file. Encrypted by default: a typed password is stored as ENC(...)
+     * (AES-256-GCM) with the master key, and plain text is not used. The master key is never in this file: by default
+     * (master-key empty, or env:OBS_MASTER_KEY when that variable is not set) it is obs.home/secrets/master.key,
+     * created at the first start, readable by the service's account only. plain is for tests only.
+     */
     public static class Secrets {
-        private String mode = "plain";
-        private String masterKey = "env:OBS_MASTER_KEY";
+        /** The old default of master-key: the OBS_MASTER_KEY variable, else the key file of obs.home. */
+        public static final String AUTOMATIC_KEY = "env:OBS_MASTER_KEY";
+        private String mode = "encrypted";
+        private String masterKey;
 
-        public boolean encrypted() { return "encrypted".equalsIgnoreCase(mode); }
+        /** Encrypted unless plain is asked for by name (an empty or unknown mode stays encrypted; the validator reports it). */
+        public boolean encrypted() { return mode == null || !"plain".equalsIgnoreCase(mode.trim()); }
+
+        /** The master key is the default one: the OBS_MASTER_KEY variable, else obs.home/secrets/master.key. */
+        public static boolean automaticKey(String ref) {
+            return ref == null || ref.isBlank() || AUTOMATIC_KEY.equals(ref.trim());
+        }
         public String getMode() { return mode; }
         public void setMode(String mode) { this.mode = mode; }
         public String getMasterKey() { return masterKey; }
@@ -1142,6 +1156,14 @@ public class ObsConfig {
         private int httpMinRequests = 20;
         /** a check that takes longer than this is reported (and slow EBX answers are flagged) */
         private Duration slowCheck = Duration.ofSeconds(10);
+        /**
+         * How long EBX may take to start. While EBX does not answer and its JVM (read over JMX) started less than this
+         * ago, the environment shows STARTING instead of a critical "down" alert. Needs JMX; 0 turns it off.
+         */
+        private Duration startupGrace = Duration.ofMinutes(10);
+
+        public Duration getStartupGrace() { return startupGrace; }
+        public void setStartupGrace(Duration startupGrace) { this.startupGrace = startupGrace; }
 
         public Duration getSlowCheck() { return slowCheck; }
         public void setSlowCheck(Duration slowCheck) { this.slowCheck = slowCheck; }

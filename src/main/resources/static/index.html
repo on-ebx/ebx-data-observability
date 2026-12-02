@@ -357,6 +357,7 @@
             <div class="field"><label>Request threads busy %</label><input id="tThreads" placeholder="90"></div>
             <div class="field"><label>HTTP 5xx %</label><input id="t5xx" placeholder="5"></div>
             <div class="field"><label>Database slow after</label><input id="tDb" placeholder="500ms"></div>
+            <div class="field"><label>Time allowed to start</label><input id="tStart" placeholder="10m"><div class="hint">While EBX starts within this time, it shows Starting instead of a critical alert. Needs JMX; 0 turns it off.</div></div>
           </div>
           <div class="row admin-only"><div></div><div class="auto"><button id="saveMonitoring"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
         </div>
@@ -482,10 +483,10 @@
       <div data-cfgpane="secrets" class="hidden">
         <div class="panel">
           <h2><svg class="i"><use href="#i-lock"/></svg>How passwords are kept</h2>
-          <p class="hint" style="margin-top:-8px">Plain text is the default so you can test quickly. For production, switch to <b>Encrypted</b>: passwords are stored as <code>ENC(...)</code> (AES-256-GCM) and decrypted with a master key that is kept outside the properties file. References (<code>env:</code>, <code>file:</code>, <code>vault:</code>) work in both modes.</p>
+          <p class="hint" style="margin-top:-8px"><span>Passwords are encrypted by default (AES-256-GCM), with a master key kept outside the settings file and readable by the service's account only.</span> <span>For the most sensitive ones, a reference to a secret store (env:, file: or vault:) is better still; references work in both modes.</span></p>
           <div class="modes" id="secModes">
-            <label class="mode"><input type="radio" name="secMode" value="plain"><span><b>Plain text</b><small>Passwords are used as written. Easy testing; not for production.</small></span></label>
-            <label class="mode"><input type="radio" name="secMode" value="encrypted"><span><b>Encrypted</b><small>Passwords are stored as ENC(...) or references. Switching encrypts the plain ones already in the file; what you type later is encrypted before it is saved.</small></span></label>
+            <label class="mode"><input type="radio" name="secMode" value="encrypted"><span><b>Encrypted (default)</b><small>Passwords are stored as ENC(...) or references. What you type is encrypted before it is saved, and a plain one found in the file is encrypted at once.</small></span></label>
+            <label class="mode"><input type="radio" name="secMode" value="plain"><span><b>Plain text</b><small>Passwords are used as written. Test machines only.</small></span></label>
           </div>
           <div class="facts" id="secKey" style="margin-top:14px"></div>
           <div class="row" style="margin-top:12px">

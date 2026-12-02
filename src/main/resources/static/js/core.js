@@ -75,4 +75,17 @@ export function api(method, url, body) {
   });
 }
 export function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } return null; }
+// Environments just added in this browser, highlighted on the Overview until their card is clicked:
+// a list of ids, or ["*"] for all of them (written by the first-run setup, which does not know the ids yet).
+var NEW_ENVS = 'obs.newEnvs';
+export function newEnvs() { try { var v = JSON.parse(store(NEW_ENVS) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
+export function isNewEnv(id) { var l = newEnvs(); return l.indexOf('*') >= 0 || l.indexOf(id) >= 0; }
+export function markNewEnv(id) { var l = newEnvs(); if (l.indexOf(id) < 0) l.push(id); store(NEW_ENVS, JSON.stringify(l)); }
+/** id null: no environment is new any more; otherwise that one is not (a "*" becomes the other ids shown). */
+export function clearNewEnv(id, shownIds) {
+  if (!id) { store(NEW_ENVS, '[]'); return; }
+  var l = newEnvs();
+  if (l.indexOf('*') >= 0) l = (shownIds || []).slice();
+  store(NEW_ENVS, JSON.stringify(l.filter(function (x) { return x !== id; })));
+}
 var isFull = function () { return state.fleet && state.fleet.edition === 'full'; };

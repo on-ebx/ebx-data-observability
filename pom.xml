@@ -212,11 +212,29 @@
                 </executions>
             </plugin>
 
+            <!-- Sets ${org.mockito:mockito-core:jar} to the Mockito jar, loaded below as a Java agent at JVM start.
+                 Without it Mockito attaches itself while the tests run, which newer JDKs refuse (JEP 451). -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>mockito-agent-path</id>
+                        <goals>
+                            <goal>properties</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+
             <!-- Unit tests (*Test): run in the "test" phase, so on every mvn clean install -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
+                    <!-- @{argLine}: the JaCoCo agent; Mockito as an agent; -Xshare:off avoids the class-sharing
+                         warning that appears once an agent adds to the boot class path -->
+                    <argLine>@{argLine} -javaagent:${org.mockito:mockito-core:jar} -Xshare:off</argLine>
                     <includes>
                         <include>**/*Test.java</include>
                     </includes>
@@ -245,6 +263,7 @@
                     <includes>
                         <include>**/*IT.java</include>
                     </includes>
+                    <argLine>@{argLine} -javaagent:${org.mockito:mockito-core:jar} -Xshare:off</argLine>
                     <excludedGroups>${it.excludedGroups}</excludedGroups>
                     <groups>${it.groups}</groups>
                     <classesDirectory>${project.build.outputDirectory}</classesDirectory>

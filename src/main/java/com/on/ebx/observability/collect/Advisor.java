@@ -28,6 +28,8 @@ public final class Advisor {
             case "DOWN" -> a.add(new Snapshot.Advice("ERROR", "ebx", h.error(),
                     h.httpStatus() == 503 ? "EBX is starting, stopping, or failed to start. Look at kernel.log in the EBX log folder for the first ERROR."
                             : "Check that the URL points at EBX and that the ebx-dataservices web application is deployed."));
+            case Probes.STARTING -> a.add(new Snapshot.Advice("INFO", "ebx", h.error(),
+                    "Nothing to do while it starts. If it is still not up after the grace time, a critical alert is raised: then look at kernel.log in the EBX log folder for the first ERROR."));
             case Probes.STANDBY -> a.add(new Snapshot.Advice("INFO", "ebx", h.error(),
                     "Nothing to fix: this is the expected state of a DR environment. It takes over when the main EBX releases the repository."));
             case "UP" -> {

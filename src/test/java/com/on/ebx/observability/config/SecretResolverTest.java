@@ -29,6 +29,8 @@ class SecretResolverTest {
 
     @Test
     void plainModeUsesPlainTextAndStillReadsEncValues() {
+        s.setMode("plain");
+        r.configure(s);
         assertThat(r.resolve("s3cret")).isEqualTo("s3cret");
         assertThat(r.resolve(SecretCipher.encrypt("s3cret", key))).isEqualTo("s3cret");
         assertThat(r.protect("typed")).isEqualTo("typed");

@@ -69,13 +69,15 @@ export function renderKpis(f) {
   var up = inst.filter(function (s) { return s.health && s.health.status === 'UP'; }).length;
   // a DR environment waiting in standby is expected: neither up nor down, so it is left out of the count
   var sb = inst.filter(function (s) { return s.health && s.health.status === 'STANDBY'; }).length, act = inst.length - sb;
+  // an EBX that is starting is neither up nor down: counted apart
+  var go = inst.filter(function (s) { return s.health && s.health.status === 'STARTING'; }).length, down = act - up - go;
   var crit = 0, warn = 0;
   // environments whose alerts an administrator switched off: their problems are not counted here
   var muted = inst.filter(function (s) { return s.alertsOff; }).length;
   (f.openAlerts || []).forEach(function (a) { if (a.severity === 'CRITICAL') crit++; else warn++; });
   var tiles = [
-    { icon: 'server', tone: up === act && inst.length ? 'ok' : (up === 0 ? 'crit' : 'warn'), v: up + ' / ' + act, l: 'EBX environments up',
-      s: (act - up ? (act - up) + ' not answering' : 'all answering') + (sb ? ' · ' + sb + ' DR on standby' : ''), go: '#overview' },
+    { icon: 'server', tone: up === act && inst.length ? 'ok' : down === 0 ? 'info' : (up === 0 ? 'crit' : 'warn'), v: up + ' / ' + act, l: 'EBX environments up',
+      s: (down ? down + ' not answering' : go ? '' : 'all answering') + (go ? (down ? ' · ' : '') + go + ' starting' : '') + (sb ? ' · ' + sb + ' DR on standby' : ''), go: '#overview' },
     { icon: 'siren', tone: crit ? 'crit' : 'ok', v: crit, l: 'Critical alerts', s: (crit ? 'action needed now' : 'none open') + (muted ? ' · alerts off for ' + muted : ''), go: '#alerts' },
     { icon: 'warn', tone: warn ? 'warn' : 'ok', v: warn, l: 'Warnings', s: warn ? 'worth a look' : 'none open', go: '#alerts' }
   ];

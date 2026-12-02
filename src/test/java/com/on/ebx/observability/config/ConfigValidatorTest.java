@@ -28,17 +28,38 @@ class ConfigValidatorTest {
     }
 
     @Test
+    void timeAllowedToStartMustBeSensible() throws Exception {
+        assertThat(has(validate(BASE), ConfigValidator.Level.WARNING, "startup-grace")).isFalse();
+        assertThat(has(validate(BASE + "obs.thresholds.startup-grace=0\n"), ConfigValidator.Level.WARNING, "startup-grace")).isFalse();
+        assertThat(has(validate(BASE + "obs.thresholds.startup-grace=-5m\n"), ConfigValidator.Level.WARNING, "startup-grace")).isTrue();
+        assertThat(has(validate(BASE + "obs.thresholds.startup-grace=3h\n"), ConfigValidator.Level.WARNING, "startup-grace")).isTrue();
+    }
+
+    @Test
     void emptyConfigurationIsAnError() throws Exception {
         assertThat(has(validate(""), ConfigValidator.Level.ERROR, "obs.instances")).isTrue();
     }
 
     @Test
-    void plainPasswordsAreFineInPlainModeWithAnInfo() throws Exception {
+    void plainPasswordsWorkOnlyInPlainModeAndAreAWarning() throws Exception {
         List<ConfigValidator.Warning> ws = validate(BASE.replace("https://ebx-prod:8443", "ebx-prod")
-                + "obs.instances[0].user=obs-reader\nobs.instances[0].password=plain-text\n");
+                + "obs.secrets.mode=plain\nobs.instances[0].user=obs-reader\nobs.instances[0].password=plain-text\n");
         assertThat(has(ws, ConfigValidator.Level.ERROR, "base-url")).isTrue();
-        assertThat(has(ws, ConfigValidator.Level.INFO, "obs.secrets.mode")).isTrue();
+        assertThat(has(ws, ConfigValidator.Level.WARNING, "obs.secrets.mode")).isTrue();
         assertThat(has(ws, ConfigValidator.Level.ERROR, "obs.instances[0].password")).isFalse();
+    }
+
+    @Test
+    void passwordsAreEncryptedByDefault() throws Exception {
+        assertThat(new ObsConfig().getSecrets().encrypted()).isTrue();
+        assertThat(ConfigService.bind(BASE).getSecrets().encrypted()).isTrue();
+        assertThat(ConfigService.bind(BASE + "obs.secrets.mode=\n").getSecrets().encrypted()).isTrue();
+        // a plain password in the file is not used until it is encrypted (at the next start)
+        List<ConfigValidator.Warning> ws = validate(BASE + "obs.instances[0].user=obs-reader\nobs.instances[0].password=plain-text\n");
+        assertThat(ws).anyMatch(w -> w.level() == ConfigValidator.Level.ERROR && w.key().equals("obs.instances[0].password")
+                && w.message().contains("restart the service"));
+        // the default key is made at start: nothing to report before
+        assertThat(has(ws, ConfigValidator.Level.ERROR, "obs.secrets.master-key")).isFalse();
     }
 
     @Test
@@ -139,6 +160,7 @@ class ConfigValidatorTest {
                 "obs.ai.llm.provider=openai-compatible",
                 "obs.ai.llm.endpoint=https://generativelanguage.googleapis.com/v1beta/openai",
                 "obs.ai.llm.model=gemini-3.8-flash",
+                "obs.secrets.mode=plain",
                 "obs.ai.llm.api-key=plain-test-key",
                 "obs.ai.llm.reasoning-effort=low", "");
         List<ConfigValidator.Warning> ok = validate(gemini);
@@ -150,6 +172,7 @@ class ConfigValidatorTest {
     @Test
     void tokensMustBeLongEnoughAndPrometheusAsksForOne() throws Exception {
         List<ConfigValidator.Warning> ws = validate(BASE + String.join("\n",
+                "obs.secrets.mode=plain",
                 "obs.ai.mcp.tokens[0].client=claude",
                 "obs.ai.mcp.tokens[0].token=too-short",
                 "obs.ai.mcp.tokens[1].client=copilot",

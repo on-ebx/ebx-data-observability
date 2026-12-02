@@ -109,7 +109,8 @@ public final class SecretsCli {
         ObsConfig cfg = Files.exists(Path.of(cfgPath))
                 ? ConfigService.bind(Files.readString(Path.of(cfgPath), StandardCharsets.UTF_8)) : new ObsConfig();
         SecretResolver r = new SecretResolver(new ObjectMapper());
-        r.configure(cfg.getSecrets());
+        // the default key file of obs.home is used when no key is named, as in the service
+        r.configure(cfg);
         String key = r.masterKey();
         if (key == null) {
             throw new IllegalArgumentException("No master key found (" + r.masterKeyRef() + "). Create one with 'genkey', set OBS_MASTER_KEY, "

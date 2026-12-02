@@ -86,7 +86,7 @@ Optional environment variables, read by every script:
 |---|---|---|
 | `OBS_CONFIG` | `./ebx-data-observability.properties` | Use a settings file elsewhere |
 | `OBS_JAVA_OPTS` | `java-options=` of `start-options.properties` (`-Xms256m -Xmx2g`) | Java options, for one run or a service |
-| `OBS_MASTER_KEY` | | Master key for `ENC(...)` passwords, when passwords are encrypted |
+| `OBS_MASTER_KEY` | | Master key for `ENC(...)` passwords; when not set, the service uses the key file `secrets/master.key` in its home folder (created at the first start) |
 | `OBS_PORT` | `port=` of `start-options.properties` | Same as `--port` |
 | `OBS_HOME` | `home=` of `start-options.properties` | Same as `--home`: the folder for data and logs |
 | `OBS_SETUP_TOKEN` | made at first start | Fix the remote setup token yourself (16 characters or more) |

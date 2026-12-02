@@ -29,6 +29,9 @@ public class AlertEngine {
 
     private static final Logger LOG = LoggerFactory.getLogger(AlertEngine.class);
 
+    /** Rule key of the "EBX is down" alert. */
+    public static final String EBX_DOWN = "ebx-down";
+
     public enum Kind { OPENED, ESCALATED, REPEAT, RESOLVED }
 
     public record Candidate(String ruleKey, Alert.Severity severity, String title, String detail) { }
@@ -58,7 +61,7 @@ public class AlertEngine {
         Snapshot.Health h = s.getHealth();
         boolean down = "UNREACHABLE".equals(h.status()) || "DOWN".equals(h.status());
         if (down) {
-            c.add(new Candidate("ebx-down", Alert.Severity.CRITICAL, "EBX " + id + " is down",
+            c.add(new Candidate(EBX_DOWN, Alert.Severity.CRITICAL, "EBX " + id + " is down",
                     (h.error() != null ? h.error() : "Health check failed") + " (" + in.getBaseUrl() + ")"));
         } else if ("UP".equals(h.status()) && in.getSlowThreshold() != null && h.latencyMs() > in.getSlowThreshold().toMillis()) {
             c.add(new Candidate("ebx-slow", Alert.Severity.WARNING, "EBX " + id + " is slow",
@@ -231,8 +234,13 @@ public class AlertEngine {
         }
 
         Duration quiet = cfg.getAlerts().getLogQuietPeriod() == null ? Duration.ofMinutes(15) : cfg.getAlerts().getLogQuietPeriod();
+        boolean starting = Probes.STARTING.equals(s.getHealth().status());
         for (Alert a : new ArrayList<>(active.values())) {
             if (!a.getInstance().equals(in.getId()) || seen.contains(a.key())) {
+                continue;
+            }
+            if (starting && EBX_DOWN.equals(a.getRuleKey())) {
+                // EBX was down and is now starting: the alert is closed when EBX answers, not before
                 continue;
             }
             boolean logBased = a.getRuleKey().startsWith("log-") || a.getRuleKey().startsWith("tomcat-errors:")
@@ -245,10 +253,14 @@ public class AlertEngine {
 
         int crit = 0;
         int warn = 0;
+        int beforeStart = 0;
         for (Alert a : active.values()) {
             if (a.getInstance().equals(in.getId())) {
                 if (a.getSeverity() == Alert.Severity.CRITICAL) {
                     crit++;
+                    if (starting && EBX_DOWN.equals(a.getRuleKey())) {
+                        beforeStart++;
+                    }
                 } else {
                     warn++;
                 }
@@ -256,7 +268,18 @@ public class AlertEngine {
         }
         s.setOpenCritical(crit);
         s.setOpenWarning(warn);
-        s.setOverall(crit > 0 ? "CRITICAL" : warn > 0 ? "WARNING" : "OK");
+        s.setOverall(overall(starting, crit - beforeStart, warn));
+    }
+
+    /**
+     * The status of an environment: CRITICAL, WARNING or OK from its alerts, and STARTING while EBX starts with
+     * nothing else critical (the "down" alert raised before the restart does not count then).
+     */
+    static String overall(boolean starting, int critical, int warning) {
+        if (critical > 0) {
+            return "CRITICAL";
+        }
+        return starting ? Probes.STARTING : warning > 0 ? "WARNING" : "OK";
     }
 
     /** environments whose alerts are switched off now (to note when they come back on) */
@@ -282,7 +305,7 @@ public class AlertEngine {
         int warn = would.size() - crit;
         s.setOpenCritical(0);
         s.setOpenWarning(0);
-        s.setOverall(crit > 0 ? "CRITICAL" : warn > 0 ? "WARNING" : "OK");
+        s.setOverall(overall(Probes.STARTING.equals(s.getHealth().status()), crit, warn));
         s.setAlertsOff(new Snapshot.AlertsOff(al.getOffBy(), al.getOffAt(), al.getOffUntil(), al.getOffReason(), crit, warn));
     }
 

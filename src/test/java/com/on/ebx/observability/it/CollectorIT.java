@@ -303,6 +303,7 @@ class CollectorIT {
                     "obs.instances[0].standby.mode=activate",
                     "obs.instances[0].standby.url=" + standby.baseUrl() + "/ebx",
                     "obs.instances[0].standby.activation-key=Standby2026Key",
+                    "obs.secrets.mode=plain",   // the key as written (these tests are about failover)
                     "obs.instances[0].standby.trigger=automatic",
                     "obs.instances[0].database.enabled=true",
                     "obs.instances[0].database.url=" + db,
@@ -363,6 +364,7 @@ class CollectorIT {
                 "obs.instances[0].standby.mode=activate",
                 "obs.instances[0].standby.url=" + standby.baseUrl(),
                 "obs.instances[0].standby.activation-key=Standby2026Key",
+                "obs.secrets.mode=plain",   // the key as written (these tests are about failover)
                 trigger == null ? "" : "obs.instances[0].standby.trigger=" + trigger,
                 "obs.instances[0].database.enabled=true",
                 "obs.instances[0].database.url=" + db,

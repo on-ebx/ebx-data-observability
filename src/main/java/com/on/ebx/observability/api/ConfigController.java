@@ -5,6 +5,7 @@ import com.on.ebx.observability.config.ConfigValidator;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretKeys;
 import com.on.ebx.observability.config.SecretResolver;
+import com.on.ebx.observability.config.SecretsGuard;
 import com.on.ebx.observability.security.SsoState;
 import org.springframework.boot.convert.DurationStyle;
 import org.springframework.security.core.Authentication;
@@ -39,12 +40,14 @@ public class ConfigController {
     private final ConfigValidator validator;
     private final ConfigView view;
     private final SecretResolver secrets;
+    private final SecretsGuard guard;
 
-    public ConfigController(ConfigService config, ConfigValidator validator, ConfigView view, SecretResolver secrets) {
+    public ConfigController(ConfigService config, ConfigValidator validator, ConfigView view, SecretResolver secrets, SecretsGuard guard) {
         this.config = config;
         this.validator = validator;
         this.view = view;
         this.secrets = secrets;
+        this.guard = guard;
     }
 
     /** The settings; a viewer gets them without addresses, accounts, folders, secret references or recipients. */
@@ -105,7 +108,11 @@ public class ConfigController {
                     throw new IllegalArgumentException("obs.secrets.mode must be plain or encrypted.");
                 }
                 v = v.trim().toLowerCase(Locale.ROOT);
-                if (v.equals("encrypted") && secrets.masterKey(values.getOrDefault("obs.secrets.master-key", config.get().getSecrets().getMasterKey())) == null) {
+                String keyRef = values.getOrDefault("obs.secrets.master-key", config.get().getSecrets().getMasterKey());
+                if (v.equals("encrypted") && secrets.masterKey(keyRef) == null && ObsConfig.Secrets.automaticKey(keyRef)) {
+                    guard.ensureKey();   // the default key file, made now (owner-only)
+                }
+                if (v.equals("encrypted") && secrets.masterKey(config.get().getSecrets().getMasterKey()) == null) {
                     throw new IllegalArgumentException("Encrypted mode needs a master key on this server first: create a key file, or set OBS_MASTER_KEY and restart.");
                 }
             } else if (SecretKeys.isSecret(k) && v != null && !v.isBlank()) {
@@ -133,11 +140,8 @@ public class ConfigController {
         } catch (Exception e) {
             throw new IllegalArgumentException("Not saved: " + e.getMessage());
         }
-        int encrypted = 0;
-        if ("encrypted".equals(clean.get("obs.secrets.mode"))) {
-            // switching to encrypted: the plain passwords already in the file are encrypted at once, so nothing stops working
-            encrypted = config.encryptPlainSecrets(SecretKeys::isSecret, secrets::encrypt);
-        }
+        // in encrypted mode (switched on now, or already), plain passwords in the file are encrypted at once, so nothing stops working
+        int encrypted = guard.protect().encrypted();
         return Map.of("saved", clean.keySet(), "encrypted", encrypted, "warnings", view.warnings());
     }
 
@@ -160,7 +164,9 @@ public class ConfigController {
             return Map.of("saved", false, "warnings", problems);
         }
         config.writeRaw(text);
-        return Map.of("saved", true, "warnings", view.warnings());
+        // a password typed in plain text in the file is encrypted at once (encrypted mode)
+        int encrypted = guard.protect().encrypted();
+        return Map.of("saved", true, "encrypted", encrypted, "warnings", view.warnings());
     }
 
     private static void requireReference(String what, String value) {

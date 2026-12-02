@@ -2,6 +2,7 @@ package com.on.ebx.observability.failover;
 
 import com.on.ebx.observability.alert.Alert;
 import com.on.ebx.observability.alert.AlertEngine;
+import com.on.ebx.observability.collect.Probes;
 import com.on.ebx.observability.collect.Snapshot;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
@@ -136,13 +137,14 @@ public class FailoverService {
         boolean down = "DOWN".equals(h) || "UNREACHABLE".equals(h);
         t.consecutiveFailures = down ? t.consecutiveFailures + 1 : 0;
         if (!plan.automatic()) {
-            t.state = down ? "manual: the main EBX is down; use Activate now to fail over" : "manual (Activate now); main is up";
+            t.state = down ? "manual: the main EBX is down; use Activate now to fail over"
+                    : Probes.STARTING.equals(h) ? "manual (Activate now); the main EBX is starting" : "manual (Activate now); main is up";
             return;
         }
         if (!down) {
             t.holder = null;
             t.holderBeats = -1;
-            t.state = "automatic; main is up, standby ready";
+            t.state = Probes.STARTING.equals(h) ? "automatic, not acting: the main EBX is starting" : "automatic; main is up, standby ready";
             return;
         }
         // automatic: the repository database must answer, and no live EBX may hold the repository

@@ -45,6 +45,42 @@ class IgnoreRuleServiceTest {
         assertThat(s.match("prod", "prod", "kernel.log", "log.kernel", "old noise that expired")).isNull();
     }
 
+    /** Test on the Known issues screen: a rule not added yet is tried, and saved rules that match are listed. */
+    @Test
+    void aRuleIsTriedBeforeItIsAddedAndOverlapsAreListed() throws Exception {
+        IgnoreRuleService s = service("");
+        String line = "WARN Perspective action is badly configured for x";
+        ObsConfig.IgnoreRule draft = new ObsConfig.IgnoreRule();
+        draft.getMatch().setText("badly configured");
+        IgnoreRuleService.TryResult t = s.tryMessage(draft, null, null, null, line);
+        assertThat(t.draftMatches()).isTrue();
+        assertThat(t.draftProblem()).isNull();
+        // the saved rule for kernel.log matches the same message: listed, active
+        assertThat(t.existing()).singleElement().satisfies(h -> {
+            assertThat(h.text()).isEqualTo("Perspective action is badly configured");
+            assertThat(h.state()).isEqualTo("active");
+            assertThat(h.source()).isEqualTo("kernel.log");
+        });
+        // another source than the saved rule's: no overlap
+        assertThat(s.tryMessage(draft, null, null, "persistence.log", line).existing()).isEmpty();
+
+        draft.getMatch().setText("Session \\S+ expired");
+        draft.getMatch().setType("regex");
+        t = s.tryMessage(draft, "prod", "prod", null, "Session ab12 expired");
+        assertThat(t.draftMatches()).isTrue();
+        assertThat(t.existing()).isEmpty();
+
+        draft.getMatch().setText("Session (unclosed");
+        t = s.tryMessage(draft, null, null, null, "Session ab12 expired");
+        assertThat(t.draftMatches()).isNull();
+        assertThat(t.draftProblem()).startsWith("Invalid regular expression");
+
+        // no rule text yet: only the saved rules are tried; an expired one is shown as expired
+        t = s.tryMessage(null, null, null, null, "some old noise that expired yesterday");
+        assertThat(t.draftMatches()).isNull();
+        assertThat(t.existing()).singleElement().satisfies(h -> assertThat(h.state()).isEqualTo("expired"));
+    }
+
     @Test
     void addSearchRemoveRoundTrip() throws Exception {
         IgnoreRuleService s = service("");

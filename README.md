@@ -331,7 +331,7 @@ Only the type `dr` (or `disaster-recovery`) is treated this way: any other envir
 
 ### Adding environments
 
-Add an environment by adding one `obs.instances[n]` block, or use **Configuration → Add environment**. The wizard has 3 steps: Connect, Test, Key tables.
+Add an environment by adding one `obs.instances[n]` block, or use **Configuration → Add environment**. The wizard has 3 steps: Connect, Test, Key tables. **Save** is offered only once the test of what you entered has finished (whatever it found: an EBX that is down at that moment can still be saved); **Test again**, or trusting a certificate, runs it again and Save waits for it.
 
 Each environment has a **name** (`label`) and an **id**:
 
@@ -730,7 +730,7 @@ Every rule needs:
 
 When a rule expires, it stops matching and a warning appears. Rules that would match everything are refused. So are rules that hide "EBX down" or "database down" in production.
 
-You can add, search, test and remove rules on the **Known issues** screen. You can also add a rule from any event with the **Known issue** button. To match an alert rather than a log line, set the rule's source to `alert:<rule>`, for example `alert:table-stale`.
+You can add, search, test and remove rules on the **Known issues** screen. **Test** works before a rule is added: paste a log line in **Try it on a message**, and it says whether the rule you are writing matches it (or why a regular expression is invalid), and lists the saved rules that already match the same line, highlighted in the table, so a duplicate is seen before it is added. Without a scope or source in the form, saved rules are compared on their text only. You can also add a rule from any event with the **Known issue** button. To match an alert rather than a log line, set the rule's source to `alert:<rule>`, for example `alert:table-stale`.
 
 ## Notes on EBX REST details
 

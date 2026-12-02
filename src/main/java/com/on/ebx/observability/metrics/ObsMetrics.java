@@ -33,6 +33,8 @@ public class ObsMetrics {
         gauge("ebx.obs.up", t, "UP".equals(s.getHealth().status()) ? 1 : 0);
         // 1 while a DR environment waits in standby (ebx_obs_up is then 0, as it does not serve)
         gauge("ebx.obs.standby", t, "STANDBY".equals(s.getHealth().status()) ? 1 : 0);
+        // 1 while EBX starts (its JVM runs, EBX does not answer yet, within obs.thresholds.startup-grace)
+        gauge("ebx.obs.starting", t, "STARTING".equals(s.getHealth().status()) ? 1 : 0);
         gauge("ebx.obs.health.latency.ms", t, s.getHealth().latencyMs());
         if (!"OFF".equals(s.getDatabase().status())) {
             Tags dt = t.and("database", nz(s.getDatabase().product()));

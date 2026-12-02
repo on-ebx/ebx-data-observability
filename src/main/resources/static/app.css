@@ -106,6 +106,7 @@ label.plain { text-transform: none; font-weight: 400; color: var(--text); font-s
 .tone-crit .badge { background: var(--crit-bg); color: var(--crit); }
 .tone-main .badge { background: var(--main-soft); color: var(--main); }
 .tone-off .badge { background: var(--off-bg); color: var(--off); }
+.tone-info .badge { background: var(--info-bg); color: var(--info); }
 .tone-crit .v { color: var(--crit); }
 .tone-crit .badge svg { animation: throb 1.6s infinite; }
 @keyframes throb { 50% { transform: scale(1.12); } }
@@ -116,7 +117,16 @@ label.plain { text-transform: none; font-weight: 400; color: var(--text); font-s
 .env.OK { border-top-color: var(--ok); }
 .env.WARNING { border-top-color: var(--warn); }
 .env.CRITICAL { border-top-color: var(--crit); }
+.env.STARTING { border-top-color: var(--info); }
 .env.selected { outline: 2px solid var(--main); }
+/* an environment just added: highlighted until its card is clicked */
+@keyframes newenv { 0%, 100% { box-shadow: 0 0 0 2px var(--main), 0 0 0 6px rgba(127,23,255,.18); } 50% { box-shadow: 0 0 0 2px var(--main), 0 0 0 11px rgba(127,23,255,0); } }
+#view-overview .env.is-new, .env.is-new { animation: newenv 2.2s ease-in-out infinite; }
+.newtip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: -4px 0 10px; padding: 8px 10px; border-radius: 8px;
+  background: var(--main-soft); color: var(--main); font-size: .92em; line-height: 1.35; cursor: default; }
+.newtip .i { flex: none; }
+.newtip .linkbtn { margin-left: auto; background: none; border: 0; padding: 2px 4px; color: var(--main); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+@media (prefers-reduced-motion: reduce) { .env.is-new, #view-overview .env.is-new { animation: none; box-shadow: 0 0 0 2px var(--main); } }
 .env .head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .env .name { font-weight: 700; font-size: 17px; color: var(--text); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
 .env .name:hover { color: var(--main); text-decoration: underline; }
@@ -134,7 +144,7 @@ label.plain { text-transform: none; font-weight: 400; color: var(--text); font-s
 .chip.OK, .chip.UP, .chip.active, .chip.STARTED { background: var(--ok-bg); color: var(--ok); }
 .chip.WARNING, .chip.WARN, .chip.STALE, .chip.DEVIATION, .chip.LOW, .chip.HIGH, .chip.AUTH, .chip.UNKNOWN_AGE, .chip.no-expiry { background: var(--warn-bg); color: var(--warn); }
 .chip.CRITICAL, .chip.DOWN, .chip.UNREACHABLE, .chip.ERROR, .chip.FATAL, .chip.expired { background: var(--crit-bg); color: var(--crit); }
-.chip.INFO, .chip.STANDBY { background: var(--info-bg); color: var(--info); }
+.chip.INFO, .chip.STANDBY, .chip.STARTING { background: var(--info-bg); color: var(--info); }
 .chip.envtag { background: var(--main-soft); color: var(--main); }
 .chip[data-advice] { cursor: help; }
 .why { color: var(--warn); cursor: pointer; display: inline-flex; }
@@ -453,6 +463,7 @@ select.lang { width: auto; padding: 4px 26px 4px 9px; font-size: 13px; font-weig
 .hb .ht u { position: absolute; top: -2px; bottom: -2px; width: 0; border-left: 2px dashed rgba(30,30,42,.35); }
 .hb .hv { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 12px; }
 .tcrit { color: var(--crit); }
+.tinfo { color: var(--info); }
 .stack { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--off-bg); gap: 2px; margin: 4px 0 2px; }
 .stack i { display: block; height: 100%; min-width: 3px; }
 .perenv .stack { margin: 0; height: 8px; }
@@ -612,6 +623,7 @@ body[data-tab="overview"]:has(#view-overview[data-layout="wall"]) main { --ov-ma
 #view-overview .env.OK { background: linear-gradient(180deg, rgba(31,157,107,.07), #fff 72px); }
 #view-overview .env.WARNING { background: linear-gradient(180deg, rgba(178,106,0,.09), #fff 72px); }
 #view-overview .env.CRITICAL { background: linear-gradient(180deg, rgba(215,38,61,.09), #fff 72px); }
+#view-overview .env.STARTING { background: linear-gradient(180deg, rgba(51,64,140,.07), #fff 72px); }
 #view-overview .env.selected { outline: none; box-shadow: 0 0 0 2px var(--main), 0 14px 32px -16px rgba(127,23,255,.45); }
 #view-overview .env .url { margin-bottom: 12px; }
 /* a wide environment card shows its lines in two columns instead of stretching them */

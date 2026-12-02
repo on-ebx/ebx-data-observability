@@ -240,15 +240,32 @@ public class JmxProbe {
         boolean found = false;
         switch (server) {
             case TOMCAT -> {
+                boolean shared = false;
                 for (ObjectName pool : AppServer.query(c, "Catalina:type=ThreadPool,*")) {
                     Object b = AppServer.attr(c, pool, "currentThreadsBusy");
-                    Object mx = AppServer.attr(c, pool, "maxThreads");
-                    if (b instanceof Integer bi) {
-                        busy += bi;
-                        found = true;
+                    if (!(b instanceof Integer bi)) {
+                        continue;
                     }
-                    if (mx instanceof Integer mi && mi > 0) {
+                    if (bi < 0) {
+                        // the connector runs on a shared <Executor> and answers -1: its threads are counted once below
+                        shared = true;
+                        continue;
+                    }
+                    busy += bi;
+                    found = true;
+                    if (AppServer.attr(c, pool, "maxThreads") instanceof Integer mi && mi > 0) {
                         max += mi;
+                    }
+                }
+                if (shared) {
+                    for (ObjectName ex : AppServer.query(c, "Catalina:type=Executor,*")) {
+                        if (AppServer.attr(c, ex, "activeCount") instanceof Integer ac && ac >= 0) {
+                            busy += ac;
+                            found = true;
+                        }
+                        if (AppServer.attr(c, ex, "maxThreads") instanceof Integer mi && mi > 0) {
+                            max += mi;
+                        }
                     }
                 }
             }

@@ -181,6 +181,9 @@ public class SetupService {
             key = Files.readString(keyFile, StandardCharsets.UTF_8).trim();
             values.put("obs.secrets.mode", "encrypted");
             values.put("obs.secrets.master-key", "file:" + keyFile.toString().replace('\\', '/'));
+        } else {
+            // encrypted is the default: plain text only when asked for (a test machine)
+            values.put("obs.secrets.mode", "plain");
         }
         String k = key;
         UnaryOperator<String> protect = v -> {

@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
@@ -336,6 +337,14 @@ public class ConfigValidator {
         }
         validateFailover(c, w);
         validateFull(c, w);
+        Duration grace = c.getThresholds().getStartupGrace();
+        if (grace != null && grace.isNegative()) {
+            w.add(new Warning(Level.WARNING, "obs.thresholds.startup-grace", "The time allowed to start cannot be negative; "
+                    + "use for example 10m, or 0 to turn Starting off."));
+        } else if (grace != null && grace.compareTo(Duration.ofHours(1)) > 0) {
+            w.add(new Warning(Level.WARNING, "obs.thresholds.startup-grace", "EBX is allowed " + grace.toMinutes()
+                    + " minutes to start: an EBX that never finishes starting is reported that late. 10m to 30m is usual."));
+        }
         if (c.getInterval() != null && c.getInterval().toMillis() < 2000) {
             w.add(new Warning(Level.WARNING, "obs.interval", "Platform checks run more often than every 2 s; this adds load on EBX."));
         }
@@ -576,8 +585,8 @@ public class ConfigValidator {
         }
         if (SecretResolver.isPlain(value)) {
             if (encryptedMode) {
-                w.add(new Warning(Level.ERROR, key, "Written in plain text while obs.secrets.mode=encrypted, so it is not used. "
-                        + "Encrypt it (Configuration > Passwords > Encrypt all) or use env:, file: or vault:."));
+                w.add(new Warning(Level.ERROR, key, "Written in plain text, so it is not used until it is encrypted: restart the service "
+                        + "(it encrypts plain passwords at start), click Encrypt all plain passwords on Configuration > Passwords, or use env:, file: or vault:."));
             }
             return;
         }
@@ -658,7 +667,7 @@ public class ConfigValidator {
 
     private void validateSecrets(ObsConfig c, List<Warning> w) {
         ObsConfig.Secrets s = c.getSecrets();
-        String mode = s.getMode() == null ? "plain" : s.getMode().toLowerCase();
+        String mode = s.getMode() == null ? "encrypted" : s.getMode().trim().toLowerCase();
         if (!mode.equals("plain") && !mode.equals("encrypted")) {
             w.add(new Warning(Level.ERROR, "obs.secrets.mode", "Unknown mode '" + s.getMode() + "'; use plain or encrypted."));
         }
@@ -666,17 +675,20 @@ public class ConfigValidator {
         long plain = all.entrySet().stream().filter(e -> !e.getKey().equals("obs.alerts.webhook.url") && SecretResolver.isPlain(e.getValue())).count();
         long enc = all.values().stream().filter(SecretResolver::isEncrypted).count();
         String keyRef = s.getMasterKey();
-        boolean needKey = s.encrypted() || enc > 0;
-        if (needKey && secrets.masterKey(keyRef) == null) {
-            w.add(new Warning(Level.ERROR, "obs.secrets.master-key", "The master key " + SecretResolver.describe(keyRef)
-                    + " is not available on this host, so ENC(...) passwords cannot be decrypted. Set the OBS_MASTER_KEY environment variable or point obs.secrets.master-key at a key file."));
+        boolean needKey = enc > 0 || s.encrypted() && !ObsConfig.Secrets.automaticKey(keyRef);
+        // with the default key and nothing encrypted yet, the key file is made at the next start: nothing to report
+        if (needKey && secrets.masterKey(keyRef, c) == null) {
+            String where = ObsConfig.Secrets.automaticKey(keyRef) ? "(OBS_MASTER_KEY, or " + c.secretsDir().resolve(SecretResolver.DEFAULT_KEY_FILE) + ")"
+                    : SecretResolver.describe(keyRef);
+            w.add(new Warning(Level.ERROR, "obs.secrets.master-key", "The master key " + where + " is not available on this host, so ENC(...) "
+                    + "passwords cannot be decrypted. Restore the key file from its backup, or set the OBS_MASTER_KEY environment variable."));
         }
         if (keyRef != null && !keyRef.isBlank() && !SecretResolver.isReference(keyRef.trim())) {
             w.add(new Warning(Level.WARNING, "obs.secrets.master-key", "The master key is written in this file, next to what it protects. Use env:OBS_MASTER_KEY or file:/path instead."));
         }
         if (!s.encrypted() && plain > 0) {
-            w.add(new Warning(Level.INFO, "obs.secrets.mode", plain + " password(s) are in plain text (obs.secrets.mode=plain). Fine for testing; "
-                    + "for production switch to encrypted on Configuration > Passwords."));
+            w.add(new Warning(Level.WARNING, "obs.secrets.mode", plain + " password(s) are readable in the settings file (obs.secrets.mode=plain). "
+                    + "Use plain on test machines only: switch to Encrypted on Configuration > Passwords, or use env:, file: or vault:."));
         }
     }
 

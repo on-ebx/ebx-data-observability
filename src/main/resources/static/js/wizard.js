@@ -1,5 +1,5 @@
 /* Environment wizard: connect, test, save; find EBX on this machine. */
-import { $, api, chip, esc, gb, ic, pct, state, toast } from './core.js';
+import { $, api, chip, esc, gb, ic, markNewEnv, pct, state, toast } from './core.js';
 import { loadConfig, val } from './config.js';
 import { loadFleet } from './fleet.js';
 
@@ -410,7 +410,12 @@ export function init() {
   $('wBack2').onclick = function () { step(1); };
   $('wRetest').onclick = runTest;
   $('wNext2').onclick = function () {
-    api('POST', 'api/v1/config/instances', instanceForm()).then(function (r) { toast('Environment ' + r.saved + ' saved'); step(3); loadConfig(); loadFleet(); }).catch(function (e) { toast(e.message, true); });
+    var known = ((state.fleet && state.fleet.instances) || []).map(function (i) { return i.id; });
+    api('POST', 'api/v1/config/instances', instanceForm()).then(function (r) {
+      // a new environment (not an edit) is highlighted on the Overview until its card is clicked
+      if (r.id && known.indexOf(r.id) < 0) markNewEnv(r.id);
+      toast('Environment ' + r.saved + ' saved'); step(3); loadConfig(); loadFleet();
+    }).catch(function (e) { toast(e.message, true); });
   };
   $('wDone').onclick = function () { $('wizard').classList.add('hidden'); };
 }

@@ -240,6 +240,8 @@
       adminUser: st.status.adminConfigured ? null : $('sAdminUser').value.trim()
     };
     api('POST', 'api/v1/setup/complete', body).then(function (r) {
+      // every environment of the first setup is new: the Overview highlights the cards and says how they open
+      try { localStorage.setItem('obs.newEnvs', '["*"]'); } catch (e) { /* storage off: no highlight */ }
       $('doneFile').textContent = r.saved;
       $('doneUser').textContent = r.admin || 'admin';
       step(5);

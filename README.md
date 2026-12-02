@@ -49,6 +49,7 @@ Every secret is a reference: `env:`, `vault:` or `file:`. The Configuration scre
 - KPI tiles: environments up, critical alerts, warnings, and business data health (Full) or JVMs monitored (Lite).
 - Environment cards: the name opens EBX in a new tab; the ⓘ next to a status explains why it is not OK and how to fix it.
 - Click a card to drill down: EBX, application server and Java versions, max heap, machine RAM, live charts (5 min by default; 1 h, 2 h, 5 h, 12 h, 1 day, 7 days, 1 month), and how long each check took. Click a chart to enlarge it. A-/A+ zoom the page.
+- A card added a moment ago (by the first-run setup or **Add environment**) is highlighted on the Overview, the first one with a note saying that a click shows its details and a second click hides them. The highlight goes when the card is clicked or with **Got it**; it is remembered in the browser only.
 
 ### Alert email per environment
 
@@ -107,7 +108,7 @@ This produces `target/ebx-data-observability.jar` and runs the unit tests.
 
 | Phase | Tests | What they cover |
 |---|---|---|
-| `test` (surefire, `*Test`) | `ConfigBindTest`, `ConfigValidatorTest`, `PropertiesFileEditorTest`, `IgnoreRuleServiceTest`, `AlertEngineTest`, `EbxJsonTest`, `LogTailerTest`, `AppServerTest`, `RedactionTest`, `NotificationFormatTest` | Properties binding (Lite and `obs.full.*`), configuration warnings, file editing that keeps comments, known-issue rules, the alert life cycle and the JVM / Tomcat / database alerts, EBX response parsing, EBX / Tomcat / JBoss / Liberty / access log parsing, recognizing each application server and reading its JMX figures, AI redaction |
+| `test` (surefire, `*Test`) | `ConfigBindTest`, `ConfigValidatorTest`, `PropertiesFileEditorTest`, `IgnoreRuleServiceTest`, `AlertEngineTest`, `EbxJsonTest`, `LogTailerTest`, `AppServerTest`, `StartupStatusTest`, `RedactionTest`, `NotificationFormatTest` | Properties binding (Lite and `obs.full.*`), configuration warnings, file editing that keeps comments, known-issue rules, the alert life cycle and the JVM / Tomcat / database alerts, EBX response parsing, EBX / Tomcat / JBoss / Liberty / access log parsing, recognizing each application server and reading its JMX figures, the STARTING status of an EBX that is starting, AI redaction |
 | `integration-test` + `verify` (failsafe, `*IT`) | `CollectorIT`, `JmxIT`, `ApplicationIT` | Full collection cycles against a fake EBX: Lite checks, Tomcat and JBoss logs and HTTP 5xx; deeper database checks and archive on H2, failover. Also remote JMX against a test JMX port, and the whole service on a random port (roles, report API, edition switch, known-issue API, Prometheus, MCP) |
 
 The harness lives in `src/test/java/com/on/ebx/observability/harness`:
@@ -132,24 +133,28 @@ Rule for new tests: do not assert on elapsed time in a `*Test` or `*IT`; put tim
 
 All settings are in `ebx-data-observability.properties`, in the folder you start from. To use another file, set `OBS_CONFIG=/path/to/file`. The file is split into 16 numbered sections, each explained in place; commented `#obs....` lines are examples you switch on by removing the `#`. The Configuration screen edits the same file and keeps your comments (a setting switched on from a screen replaces its commented example). Warnings about the configuration appear on every screen.
 
-### Passwords: plain text or encrypted
+### Passwords: encrypted by default
 
 `obs.secrets.mode` chooses how passwords are written:
 
 | Mode | Value of a password | Use |
 |---|---|---|
-| `plain` (default) | the password itself, e.g. `obs.instances[0].password=s3cret` | quick tests |
-| `encrypted` | `ENC(v1:...)`; plain text is refused and reported | production |
+| `encrypted` (default) | `ENC(v1:...)`; a plain password is not used and is reported until it is encrypted | every server |
+| `plain` | the password itself, e.g. `obs.instances[0].password=s3cret` | test machines only (a warning is shown) |
 
-In both modes a password may also be a reference: `env:NAME` (environment variable), `file:/path` (first line of a file, which may itself hold an `ENC(...)` value) or `vault:secret/path#field` (HashiCorp Vault KV v2, using `VAULT_ADDR` and `VAULT_TOKEN`).
+In both modes a password may also be a reference: `env:NAME` (environment variable), `file:/path` (first line of a file, which may itself hold an `ENC(...)` value) or `vault:secret/path#field` (HashiCorp Vault KV v2, using `VAULT_ADDR` and `VAULT_TOKEN`). For the most sensitive passwords in production, a reference to a secret store is better still.
 
-`ENC(...)` values use AES-256-GCM with a key derived (PBKDF2-HMAC-SHA256, random salt per value) from the **master key**. The master key is never in the properties file: `obs.secrets.master-key` points at it (default `env:OBS_MASTER_KEY`; or `file:/path`, `vault:...`).
+`ENC(...)` values use AES-256-GCM with a key derived (PBKDF2-HMAC-SHA256, random salt per value) from the **master key**. The master key is never in the properties file: `obs.secrets.master-key` points at it (`env:...`, `file:/path` or `vault:...`). When it is not set, the service uses the environment variable `OBS_MASTER_KEY` if it is set, otherwise the key file `obs.home/secrets/master.key`.
 
-Encrypting, the simple way:
+What happens at start, with nothing to do:
 
-1. **Create a master key**: Configuration → Passwords → **Create a master key file** (writes `obs.home/secrets/master.key`, readable only by the service account), or `scripts\encrypt.cmd genkey C:/secure/master.key`, or set `OBS_MASTER_KEY` to the output of `scripts\encrypt.cmd genkey`.
-2. **Switch to Encrypted** on the same screen. Every plain password already in the file is encrypted at once; passwords typed later on any screen are saved encrypted.
-3. To encrypt one value by hand: Configuration → Passwords → **Encrypt one password**, or `scripts\encrypt.cmd` (asks for the password without showing it) and paste the `ENC(...)` text. `scripts\encrypt.cmd verify "ENC(...)"` checks a value against this machine's key.
+1. With no key yet, the service creates `obs.home/secrets/master.key` (readable only by the service account) and writes `obs.secrets.master-key=file:...` in the settings file.
+2. Every plain password in the settings file is encrypted, and the log says how many. A file written by hand with plain passwords is therefore protected at the next start; the Configuration screens and the guided setup save passwords encrypted at once.
+3. The service never makes a new key when the file already holds `ENC(...)` values without their key, or when the key named in `obs.secrets.master-key` is missing: it reports the problem on every screen instead, so no password is lost.
+
+To keep plain passwords on a test machine, write `obs.secrets.mode=plain` (or untick the encryption box in the guided setup). To use your own key instead of the automatic file: Configuration → Passwords → **Create a master key file**, `scripts\encrypt.cmd genkey C:/secure/master.key`, or set `OBS_MASTER_KEY` to the output of `scripts\encrypt.cmd genkey`, before the first start.
+
+To encrypt one value by hand: Configuration → Passwords → **Encrypt one password**, or `scripts\encrypt.cmd` (asks for the password without showing it) and paste the `ENC(...)` text. `scripts\encrypt.cmd verify "ENC(...)"` checks a value against this machine's key.
 
 **Fixing a password that cannot be used:** Configuration → Passwords lists every password in the configuration with whether it can be used on this server. When it cannot, the list says why, for example "the environment variable OBS_LLM_API_KEY is not set for the service", "the file ... does not exist", or "encrypted with another master key". **Fix** (or **Change** on any row) opens an editor in the row:
 
@@ -159,7 +164,7 @@ Encrypting, the simple way:
 
 The change applies at once, without a restart.
 
-Back up the master key: without it, `ENC(...)` values cannot be read. Key files made by the service or `encrypt genkey` are readable only by the account that creates them (`rw-------` on Linux and macOS, an owner-only access list on Windows) from the moment they exist; on Linux and macOS the settings file is written `rw-------` too, since it may hold plain passwords. Moving the configuration to another server means moving the key too (the Passwords screen shows a short fingerprint to compare).
+Back up the master key: without it, `ENC(...)` values cannot be read. Key files made by the service or `encrypt genkey` are readable only by the account that creates them (`rw-------` on Linux and macOS, an owner-only access list on Windows) from the moment they exist; on Linux and macOS the settings file is written `rw-------` too. Moving the configuration to another server means moving the key too (the Passwords screen shows a short fingerprint to compare).
 
 The minimum to set before the first start (Windows example):
 
@@ -225,7 +230,7 @@ JMX gives:
 - old generation after the last GC (the honest memory-pressure signal);
 - GC time;
 - threads and deadlocks;
-- CPU and uptime, so restarts are detected;
+- CPU and uptime, so restarts are detected and a starting EBX is told apart from a down one (below);
 - the server's request threads: Tomcat's connector thread pool, JBoss's XNIO worker (`task-max-threads`), Liberty's Default Executor (Liberty has no fixed maximum, so only the busy count is shown).
 
 In the Full edition JMX also gives each server's requests per connector, active web sessions and database connection pools. On JBoss this needs `statistics-enabled=true` on the `undertow` subsystem and on the datasource; on Liberty the `monitor-1.0` feature. JBoss's listener counters leave out requests upgraded to HTTP/2; the access log counts every request.
@@ -240,6 +245,16 @@ There are two ways to connect, as in VisualVM:
   - **Configuration → Add environment → Find local JVMs** lists the candidates, with the server type, folder and HTTP and HTTPS ports; **Use** also fills in the server type and log folder.
   - Liberty with the `localConnector-1.0` feature writes its JMX address to `logs/state/com.ibm.ws.jmx.local.address`. Put the Liberty server folder in `jmx.local-match` (or set `server.log-dir`) and the service reads that file. This also works when Liberty runs on IBM Semeru (OpenJ9), which a HotSpot Java cannot attach to.
 - **Remote JMX port.** Use `jmx.enabled=true` with `jmx.host` and `jmx.port`, or with a full `jmx.url`. Add `jmx.user` and `jmx.password` when the port requires a login. A JMX user with `readonly` access is enough; deadlock detection is then skipped.
+
+**An EBX that is starting.** After a restart, Tomcat (or JBoss, Liberty) runs for a few minutes before EBX answers. When EBX does not answer (or answers 404 or 503) and JMX shows that its JVM started less than `obs.thresholds.startup-grace` ago (default `10m`, also in **Configuration → Monitoring → Time allowed to start**), the environment shows **STARTING** in blue instead of a critical alert:
+
+- no "EBX is down" alert and no email; an alert opened before the restart stays open until EBX answers, so nobody gets "resolved" too early;
+- automatic failover does not act on a starting EBX;
+- the **EBX environments up** tile says "1 starting", and the status chart has a **Starting** slice;
+- when EBX answers, an event says how long it took ("EBX FT is up, 3 min 12 s after its JVM started");
+- if EBX still does not answer after the grace time, the usual critical alert is raised, saying "EBX did not finish starting"; look at kernel.log for the first ERROR.
+
+Another critical problem (the repository database not answering, for example) still shows as **CRITICAL** while EBX starts. Without JMX the service cannot see the JVM, so an EBX that does not answer is reported as down. `0` turns this off.
 
 **JBoss EAP / WildFly remotely.** JBoss serves JMX on its management port, with its own protocol. Set `jmx.url=service:jmx:remote+http://ebx-prod-01:9990`, `jmx.client-jar` to the server's `bin/client/jboss-client.jar` (copied to this machine), and a management user (created with `add-user`) in `jmx.user` / `jmx.password`. The usual JMX port options do not work on JBoss without extra logging-manager settings, so use this or local attach.
 
@@ -580,6 +595,7 @@ The metrics are not open by default. Set `obs.metrics.prometheus.token` (at leas
 Useful series include:
 
 - `ebx_obs_up`;
+- `ebx_obs_starting` (1 while EBX starts, see above);
 - `ebx_obs_health_latency_ms`;
 - `ebx_obs_db_latency_ms`;
 - `ebx_obs_db_heartbeat_ms`;

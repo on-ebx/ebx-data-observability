@@ -47,7 +47,7 @@ public class SecretsController {
         String key = secrets.masterKey();
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("mode", c.getSecrets().encrypted() ? "encrypted" : "plain");
-        out.put("masterKey", SecretResolver.describe(c.getSecrets().getMasterKey()));
+        out.put("masterKey", secrets.masterKeySource());
         out.put("keyAvailable", key != null);
         out.put("fingerprint", key == null ? null : SecretCipher.fingerprint(key));
         List<Map<String, Object>> rows = new ArrayList<>();

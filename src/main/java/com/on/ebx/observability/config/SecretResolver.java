@@ -42,6 +42,8 @@ public class SecretResolver {
     private static final Duration VAULT_CACHE = Duration.ofMinutes(5);
     private static final long FILE_RECHECK_MS = 2000;
     private static final int MAX_CACHE = 2000;
+    /** The name of the default key file in obs.home/secrets. */
+    public static final String DEFAULT_KEY_FILE = "master.key";
 
     private final ObjectMapper mapper;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
@@ -51,7 +53,9 @@ public class SecretResolver {
     private final Set<String> warned = ConcurrentHashMap.newKeySet();
     private volatile boolean encryptedMode;
     private volatile String[] keyFingerprint;
-    private volatile String masterKeyRef = "env:OBS_MASTER_KEY";
+    private volatile String masterKeyRef = ObsConfig.Secrets.AUTOMATIC_KEY;
+    /** obs.home/secrets/master.key: the master key when none is named and OBS_MASTER_KEY is not set */
+    private volatile Path defaultKeyFile;
 
     private record Cached(String value, long at) { }
 
@@ -64,19 +68,30 @@ public class SecretResolver {
     /** Follows the configuration: mode and master key reference. */
     @Autowired(required = false)
     public void attach(ConfigService config) {
-        configure(config.get().getSecrets());
-        config.onChange(c -> configure(c.getSecrets()));
+        configure(config.get());
+        config.onChange(this::configure);
+    }
+
+    /** Follows the mode, the master key reference and where the default key file is (obs.home/secrets). */
+    public void configure(ObsConfig c) {
+        defaultKeyFile = c.secretsDir().resolve(DEFAULT_KEY_FILE);
+        configure(c.getSecrets());
     }
 
     public void configure(ObsConfig.Secrets s) {
         boolean enc = s != null && s.encrypted();
-        String ref = s == null || s.getMasterKey() == null || s.getMasterKey().isBlank() ? "env:OBS_MASTER_KEY" : s.getMasterKey().trim();
+        String ref = s == null || ObsConfig.Secrets.automaticKey(s.getMasterKey()) ? ObsConfig.Secrets.AUTOMATIC_KEY : s.getMasterKey().trim();
         if (enc != encryptedMode || !ref.equals(masterKeyRef)) {
             decrypted.clear();
             warned.clear();
         }
         encryptedMode = enc;
         masterKeyRef = ref;
+    }
+
+    /** The default key file of this service (obs.home/secrets/master.key), or null before the settings are known. */
+    public Path defaultKeyFile() {
+        return defaultKeyFile;
     }
 
     public boolean encryptedMode() {
@@ -138,8 +153,14 @@ public class SecretResolver {
 
     /** The key a given obs.secrets.master-key value points at (null when not available). */
     public String masterKey(String ref) {
-        if (ref == null || ref.isBlank()) {
-            ref = "env:OBS_MASTER_KEY";
+        if (ObsConfig.Secrets.automaticKey(ref)) {
+            // the default: OBS_MASTER_KEY when it is set, else the key file the service made in obs.home/secrets
+            String env = System.getenv("OBS_MASTER_KEY");
+            if (env != null && !env.isBlank()) {
+                return env.trim();
+            }
+            Path f = defaultKeyFile;
+            return f == null || !Files.isRegularFile(f) ? null : masterKey("file:" + f);
         }
         try {
             String k = isReference(ref.trim()) ? resolveReference(ref.trim()) : ref;
@@ -147,6 +168,27 @@ public class SecretResolver {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** The master key for these settings: as {@link #masterKey(String)}, with their own default key file. */
+    public String masterKey(String ref, ObsConfig c) {
+        if (ObsConfig.Secrets.automaticKey(ref) && System.getenv("OBS_MASTER_KEY") == null) {
+            Path f = c.secretsDir().resolve(DEFAULT_KEY_FILE);
+            return Files.isRegularFile(f) ? masterKey("file:" + f) : null;
+        }
+        return masterKey(ref);
+    }
+
+    /** Where the master key comes from, in words, for the Passwords screen and messages. */
+    public String masterKeySource() {
+        if (!ObsConfig.Secrets.automaticKey(masterKeyRef)) {
+            return describe(masterKeyRef);
+        }
+        String env = System.getenv("OBS_MASTER_KEY");
+        if (env != null && !env.isBlank()) {
+            return "env:OBS_MASTER_KEY";
+        }
+        return defaultKeyFile == null ? "env:OBS_MASTER_KEY" : "file:" + defaultKeyFile.toString().replace('\\', '/');
     }
 
     public String masterKeyRef() {

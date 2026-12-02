@@ -3,7 +3,7 @@ import { esc, num } from './core.js';
 import { tipFor } from './tips.js';
 
 // ------------------------------------------------------------------ small charts (inline SVG, no library)
-export var COL = { OK: 'var(--ok)', WARNING: '#E3A008', CRITICAL: 'var(--crit)', UNKNOWN: 'var(--off)', DOWN: 'var(--crit)' };
+export var COL = { OK: 'var(--ok)', WARNING: '#E3A008', CRITICAL: 'var(--crit)', UNKNOWN: 'var(--off)', DOWN: 'var(--crit)', STARTING: 'var(--info)' };
 export function donut(segs, center, sub, size) {
   size = size || 116;
   var total = segs.reduce(function (t, x) { return t + (x[1] || 0); }, 0);

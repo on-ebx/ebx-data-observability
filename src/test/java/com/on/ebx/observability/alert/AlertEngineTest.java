@@ -67,6 +67,35 @@ class AlertEngineTest {
         assertThat(env.store.alerts("RESOLVED", "prod", 10)).hasSize(1);
     }
 
+    /** A starting EBX raises no "down" alert; one raised before the restart stays open until EBX answers. */
+    @Test
+    void startingIsNeitherUpNorDown() {
+        Snapshot starting = snapshot("STARTING");
+        env.alerts.evaluate(cfg(), prod(), starting, List.of());
+        assertThat(openKeys()).isEmpty();
+        assertThat(starting.getOverall()).isEqualTo("STARTING");
+
+        env.alerts.evaluate(cfg(), prod(), snapshot("UNREACHABLE"), List.of());
+        Snapshot again = snapshot("STARTING");
+        env.alerts.evaluate(cfg(), prod(), again, List.of());
+        assertThat(openKeys()).containsExactly("ebx-down");
+        assertThat(again.getOverall()).isEqualTo("STARTING");
+        assertThat(env.store.alerts("RESOLVED", "prod", 10)).isEmpty();
+
+        env.alerts.evaluate(cfg(), prod(), snapshot("UP"), List.of());
+        assertThat(openKeys()).isEmpty();
+        assertThat(env.store.alerts("RESOLVED", "prod", 10)).hasSize(1);
+    }
+
+    @Test
+    void anotherCriticalProblemStillShowsWhileStarting() {
+        Snapshot s = snapshot("STARTING");
+        s.setDatabase(new Snapshot.Database("DOWN", "postgresql", 0, "Connection refused"));
+        env.alerts.evaluate(cfg(), prod(), s, List.of());
+        assertThat(openKeys()).containsExactly("db-down");
+        assertThat(s.getOverall()).isEqualTo("CRITICAL");
+    }
+
     @Test
     void knownIssueRuleSuppressesAnAlert() throws Exception {
         env.rewrite(TestEnv.instance("prod", "prod", "http://127.0.0.1:1", dir) + String.join("\n",

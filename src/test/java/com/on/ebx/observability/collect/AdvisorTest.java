@@ -45,6 +45,15 @@ class AdvisorTest {
     }
 
     @Test
+    void startingEbxIsOnlyInformation() {
+        Snapshot s = new Snapshot();
+        s.setHealth(new Snapshot.Health(Probes.STARTING, 0, 0, "EBX is starting: its JVM started 40 s ago"));
+        assertThat(Advisor.advise(cfg, cfg.getInstances().get(0), s))
+                .noneMatch(x -> "ERROR".equals(x.level()))
+                .anySatisfy(x -> assertThat(x.level() + x.component()).isEqualTo("INFOebx"));
+    }
+
+    @Test
     void healthyEnvironmentNeedsNoAdvice() {
         Snapshot s = new Snapshot();
         s.setHealth(new Snapshot.Health("UP", 200, 20, null));

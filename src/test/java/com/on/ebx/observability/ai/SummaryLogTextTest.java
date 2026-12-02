@@ -53,7 +53,7 @@ class SummaryLogTextTest {
         assertThat(explain("").get("fallbackReason")).isEqualTo("not-configured");
         assertThat(explain("obs.ai.summary.enabled=false\n").get("fallbackReason")).isEqualTo("off");
         // a provider that cannot be reached: the reason and the error come back, the built-in summary is still given
-        Map<String, Object> r = explain("obs.ai.llm.provider=openai-compatible\nobs.ai.llm.model=m\nobs.ai.llm.api-key=plain-test-key\n"
+        Map<String, Object> r = explain("obs.secrets.mode=plain\nobs.ai.llm.provider=openai-compatible\nobs.ai.llm.model=m\nobs.ai.llm.api-key=plain-test-key\n"
                 + "obs.ai.llm.endpoint=http://127.0.0.1:9/v1\nobs.ai.llm.timeout=5s\n");
         assertThat(r.get("fallbackReason")).isEqualTo("error");
         assertThat((String) r.get("aiError")).startsWith("Cannot reach the AI service at 127.0.0.1");

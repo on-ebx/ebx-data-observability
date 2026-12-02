@@ -56,8 +56,8 @@ environment wizard and the first-run setup).
 - Changing requests from another site are refused (`SameOriginFilter`); keep CSRF that way, do not add exceptions.
 - What viewers see leaves out addresses, accounts, folders, secret references, sign-in settings and recipients
   (`ConfigView.Overview.forViewer()`).
-- Secrets: never logged, never returned (`SecretResolver.describe`), stored plain or `ENC(...)` following
-  `obs.secrets.mode`, or as `env:` / `file:` / `vault:` references. A new secret setting ends in one of the
+- Secrets: never logged, never returned (`SecretResolver.describe`), stored as `ENC(...)` (the default
+  `obs.secrets.mode=encrypted`; `SecretsGuard` encrypts plain values at start), plain only when the mode is `plain`, or as `env:` / `file:` / `vault:` references. A new secret setting ends in one of the
   `SecretKeys` suffixes so it is encrypted and listed on the Passwords screen.
 - Database addresses and JMX client jars go through `ConnectionRules` (no parameters that run code while connecting).
 - Files holding secrets are created with `SecureFiles` (owner-only from the start).

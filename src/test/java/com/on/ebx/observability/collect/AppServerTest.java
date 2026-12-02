@@ -77,6 +77,20 @@ class AppServerTest {
         return s;
     }
 
+    /** Connectors on a shared executor, or not started yet, answer -1 busy threads: never a negative total. */
+    @Test
+    void tomcatNeverShowsNegativeThreads() throws Exception {
+        MBeanServer starting = server(
+                "Catalina:type=ThreadPool,name=\"http-nio-9999\"", new Fake("currentThreadsBusy", -1, "maxThreads", 200),
+                "Catalina:type=ThreadPool,name=\"ajp-nio-9009\"", new Fake("currentThreadsBusy", -1, "maxThreads", 200));
+        assertThat(JmxProbe.requestThreads(starting, AppServer.TOMCAT)).isNull();
+        MBeanServer shared = server(
+                "Catalina:type=ThreadPool,name=\"http-nio-8080\"", new Fake("currentThreadsBusy", -1, "maxThreads", 150),
+                "Catalina:type=ThreadPool,name=\"https-nio-8443\"", new Fake("currentThreadsBusy", -1, "maxThreads", 150),
+                "Catalina:type=Executor,name=tomcatThreadPool", new Fake("activeCount", 6, "maxThreads", 150));
+        assertThat(JmxProbe.requestThreads(shared, AppServer.TOMCAT)).containsExactly(6, 150);
+    }
+
     @Test
     void tomcat() throws Exception {
         MBeanServer s = server(

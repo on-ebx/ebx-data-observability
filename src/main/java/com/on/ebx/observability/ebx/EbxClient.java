@@ -69,12 +69,25 @@ public class EbxClient {
         return authenticated ? get(in, pathAndQuery, in.getUser(), in.getPassword()) : get(in, pathAndQuery, null, null);
     }
 
+    /** GET without a login that gives up after {@code limit} when it is shorter than the environment's timeout. */
+    public Result get(ObsConfig.Instance in, String pathAndQuery, Duration limit) {
+        return get(in, pathAndQuery, null, null, limit);
+    }
+
     /** GET with explicit credentials (user + password reference); no user = no login. */
     public Result get(ObsConfig.Instance in, String pathAndQuery, String user, String passwordRef) {
+        return get(in, pathAndQuery, user, passwordRef, null);
+    }
+
+    private Result get(ObsConfig.Instance in, String pathAndQuery, String user, String passwordRef, Duration limit) {
         long t0 = System.nanoTime();
+        Duration timeout = in.getTimeout() != null ? in.getTimeout() : Duration.ofSeconds(10);
+        if (limit != null && limit.compareTo(timeout) < 0) {
+            timeout = limit;
+        }
         try {
             HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base(in) + pathAndQuery))
-                    .timeout(in.getTimeout() != null ? in.getTimeout() : Duration.ofSeconds(10))
+                    .timeout(timeout)
                     .header("Accept", "application/json")
                     .header("User-Agent", "ebx-data-observability")
                     .GET();

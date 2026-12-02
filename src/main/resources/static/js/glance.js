@@ -1,6 +1,6 @@
 /* Overview "at a glance" charts and the environment cards. */
 import { alertsOffText, wouldRaiseText } from './alerting.js';
-import { $, ago, chip, clearNewEnv, esc, gb, grip, ic, isNewEnv, level, meter, nm, num, pct, safeUrl, state } from './core.js';
+import { $, ago, chip, clearNewEnv, esc, gb, grip, hider, ic, isNewEnv, level, meter, nm, num, pct, safeUrl, state } from './core.js';
 import { patch } from './layout.js';
 import { statusChip, why } from './fleet.js';
 import { COL, donut, hbars, legend, stackbar } from './minicharts.js';
@@ -15,7 +15,7 @@ export function renderGlance(f) {
   if (!inst.length) { patch(box, ''); return; }
   var cards = [];
   function card(key, icon, title, body, span) {
-    cards.push('<section class="panel gcard' + (span ? ' wide' : '') + '" data-key="' + key + '"><div class="th"><h3>' + ic(icon, 'sm') + esc(title) + '</h3>' + grip() + '</div>' + body + '</section>');
+    cards.push('<section class="panel gcard' + (span ? ' wide' : '') + '" data-key="' + key + '"><div class="th"><h3>' + ic(icon, 'sm') + esc(title) + '</h3>' + hider(title) + grip() + '</div>' + body + '</section>');
   }
   // 1. environment status
   var cnt = { OK: 0, WARNING: 0, CRITICAL: 0, STARTING: 0, UNKNOWN: 0 };

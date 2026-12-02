@@ -1,6 +1,7 @@
 package com.on.ebx.observability.web;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.env.MockEnvironment;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,6 +15,22 @@ class AppScriptTest {
 
     private static Function<String, String> files(Map<String, String> m) {
         return m::get;
+    }
+
+    /** A weak ETag, so Tomcat compresses the script; a browser that has it gets "not modified". */
+    @Test
+    void theScriptIsCompressibleAndCachedByAWeakETag() {
+        AppScript s = new AppScript(new MockEnvironment().withProperty("obs.ui.modules", "true"));
+        assertThat(s.etag()).startsWith("W/\"");
+        String bare = s.etag().substring(2);
+        assertThat(s.matches(s.etag())).isTrue();
+        assertThat(s.matches(bare)).isTrue();
+        assertThat(s.matches("\"other\", " + s.etag())).isTrue();
+        assertThat(s.matches("*")).isTrue();
+        assertThat(s.matches("W/\"other\"")).isFalse();
+        assertThat(s.matches(null)).isFalse();
+        assertThat(s.script(s.etag()).getStatusCode().value()).isEqualTo(304);
+        assertThat(s.script(null).getHeaders().getETag()).isEqualTo(s.etag());
     }
 
     @Test

@@ -1,5 +1,5 @@
 /* Overview layout (preset, sections, order, card sizes, drag and resize) and the frame refresh (patch, swap, morph). */
-import { $, api, state, store, toast } from './core.js';
+import { $, api, esc, ic, state, store, toast } from './core.js';
 import { zoom } from './shell.js';
 import { renderKpis } from './fleet.js';
 import { renderEnvs, renderGlance } from './glance.js';
@@ -16,8 +16,11 @@ var LAYOUTS = {
   wall: 'Wall screen'
 };
 var SECTIONS = [['kpis', 'Tiles'], ['glance', 'Charts'], ['envs', 'Environments']];
-var RESIZABLE = { kpis: 1, glance: 1, envs: 1 };
-function defaultLayout() { return { v: 1, preset: 'standard', hide: {}, order: {}, size: {} }; }
+// containers whose items can be resized (corner handle); charts: the live trend charts of an environment's detail
+var RESIZABLE = { kpis: 1, glance: 1, envs: 1, charts: 1 };
+// off: tiles, charts and frames the user took off the screen, by container (its data-sort): { glance: ['g-memory'] };
+// offTitle: their names for the "Hidden" line, so it can name what is not drawn
+function defaultLayout() { return { v: 1, preset: 'standard', hide: {}, order: {}, size: {}, off: {}, offTitle: {} }; }
 var L = defaultLayout();
 var layoutSaveTimer = null, layoutFromServer = false;
 function saveLayout() {
@@ -43,29 +46,38 @@ export function applyPreset() {
 }
 function orderKey(c) { return c.dataset.sort; }
 function keyed(c) { return Array.prototype.filter.call(c.children, function (el) { return el.dataset && el.dataset.key; }); }
-export function applyOrder(c) {
+/**
+ * Puts the items of a container in the user's saved order. defaults: the keys in their default order (as drawn); an
+ * item missing from the saved order (new, or shown again after being hidden) goes back after its default neighbour,
+ * and with no saved order the default order is used, so a restored item is never left at the end.
+ */
+export function applyOrder(c, defaults) {
   if (!c || !c.dataset.sort) return;
-  var saved = L.order[orderKey(c)];
-  if (saved && saved.length) {
-    var items = {};
-    keyed(c).forEach(function (el) { items[el.dataset.key] = el; });
-    var rank = {};
-    saved.forEach(function (k, i) { rank[k] = i; });
-    // unknown (new) items keep their default neighbours: place them after the item that precedes them by default
-    var defaults = keyed(c).map(function (el) { return el.dataset.key; });
-    var ordered = saved.filter(function (k) { return items[k]; });
-    defaults.forEach(function (k, i) {
-      if (k in rank) return;
-      var prev = i > 0 ? ordered.indexOf(defaults[i - 1]) : -1;
-      ordered.splice(prev + 1, 0, k);
-    });
-    ordered.forEach(function (k, i) {
-      var at = keyed(c)[i];
-      if (at !== items[k]) c.insertBefore(items[k], at || null);
-    });
-  }
+  var items = {};
+  keyed(c).forEach(function (el) { items[el.dataset.key] = el; });
+  var ordered = orderedKeys(c.dataset.sort, defaults || keyed(c).map(function (el) { return el.dataset.key; }));
+  ordered.forEach(function (k, i) {
+    var at = keyed(c)[i];
+    if (at !== items[k]) c.insertBefore(items[k], at || null);
+  });
   if (RESIZABLE[c.dataset.sort]) decorate(c);
 }
+/** keys (in their default order) put in the user's saved order for the container sort; a key not in the saved order goes after its default neighbour. */
+export function orderedKeys(sort, keys) {
+  var saved = L.order[sort] || [];
+  var rank = {}, present = {};
+  keys.forEach(function (k) { present[k] = true; });
+  saved.forEach(function (k, i) { rank[k] = i; });
+  var ordered = saved.filter(function (k) { return present[k]; });
+  keys.forEach(function (k, i) {
+    if (k in rank) return;
+    var prev = i > 0 ? ordered.indexOf(keys[i - 1]) : -1;
+    ordered.splice(prev + 1, 0, k);
+  });
+  return ordered;
+}
+/** Resize handles and saved sizes on the items of a container drawn again (an environment's live trend charts). */
+export function fitItems(c) { if (c && c.dataset && RESIZABLE[c.dataset.sort]) decorate(c); }
 function saveOrder(c) { L.order[orderKey(c)] = keyed(c).map(function (el) { return el.dataset.key; }); saveLayout(); }
 // ---- frame refresh: the periodic refresh replaces only the frames (cards, tiles, sections) whose content changed,
 // and never one the user is working in, so a date picker, an open list or a half-typed value is not reset.
@@ -114,9 +126,63 @@ export function swap(el, html) {
   el._src = html;
   return true;
 }
+/** Is this tile, chart or frame hidden by the user? sort: its container's data-sort; key: its data-key. */
+export function isOff(sort, key) { return !!(L.off && L.off[sort] && L.off[sort].indexOf(key) >= 0); }
+/** The "Hidden: ... · Show all" line of a container, or '' when nothing in it is hidden. */
+export function offBarHtml(sort) {
+  var list = (L.off && L.off[sort]) || [];
+  if (!list.length) return '';
+  return ic('eyeoff', 'sm') + '<span>Hidden:</span> ' + list.map(function (k) {
+    return '<button type="button" class="link small" data-show="' + esc(sort + '|' + k) + '" title="Show it again">' + esc((L.offTitle && L.offTitle[sort + ':' + k]) || k) + '</button>';
+  }).join('') + '<span class="muted">·</span><button type="button" class="link small" data-showall="' + esc(sort) + '">' + ic('eye', 'sm') + 'Show all</button>';
+}
+// the line sits just before the container (outside it, so the refresh of the container leaves it alone)
+function offBar(c) {
+  if (!c || !c.dataset || !c.dataset.sort || !c.parentNode) return;
+  var bar = c.previousElementSibling, html = offBarHtml(c.dataset.sort);
+  if (bar && !bar.classList.contains('offbar')) bar = null;
+  if (!html) { if (bar) bar.remove(); return; }
+  if (!bar) { bar = document.createElement('div'); bar.className = 'offbar'; c.parentNode.insertBefore(bar, c); }
+  if (bar._src !== html) { bar.innerHTML = html; bar._src = html; }
+}
+function setOff(sort, key, title, off) {
+  L.off = L.off || {}; L.offTitle = L.offTitle || {};
+  var list = L.off[sort] || [];
+  if (off) { if (list.indexOf(key) < 0) list.push(key); L.offTitle[sort + ':' + key] = title || key; }
+  else { list = list.filter(function (k) { return k !== key; }); delete L.offTitle[sort + ':' + key]; }
+  if (list.length) L.off[sort] = list; else delete L.off[sort];
+  saveLayout();
+  redrawAll();
+}
+function showAll(sort) {
+  (L.off[sort] || []).forEach(function (k) { delete L.offTitle[sort + ':' + k]; });
+  delete L.off[sort];
+  saveLayout();
+  redrawAll();
+}
+// everything drawn from the layout, again
+function redrawAll() {
+  if (!state.fleet) return;
+  renderKpis(state.fleet); renderGlance(state.fleet); renderEnvs(state.fleet.instances || []);
+  if (state.selected) renderDetail(state.selected, false);
+  setTimeout(function () { refitSizes(); redrawCharts(); }, 0);
+}
 export function patch(c, html, wire) {
   if (!c) return false;
   var content = parse(html);
+  // what the user hid is not drawn at all (a hidden chart asks the server for nothing)
+  var hidden = 0;
+  if (c.dataset && c.dataset.sort && L.off && L.off[c.dataset.sort]) {
+    Array.prototype.slice.call(content.children).forEach(function (n) {
+      if (n.dataset && n.dataset.key && isOff(c.dataset.sort, n.dataset.key)) { n.remove(); hidden++; }
+    });
+  }
+  offBar(c);
+  if (hidden && !content.children.length) {
+    keyed(c).forEach(function (el) { el.remove(); });
+    c._src = undefined;
+    return true;
+  }
   var fresh = Array.prototype.filter.call(content.children, function (n) { return n.dataset && n.dataset.key; });
   if (!fresh.length || fresh.length !== content.children.length) {
     // not keyed (an empty-state message): one frame
@@ -154,7 +220,7 @@ export function patch(c, html, wire) {
     changed = true;
   });
   keyed(c).forEach(function (el) { if (!seen[el.dataset.key]) { el.remove(); changed = true; } });
-  if (changed) applyOrder(c);
+  if (changed) applyOrder(c, fresh.map(function (n) { return n.dataset.key; }));
   return changed;
 }
 export function moving() { return !!drag || !!rsz; }
@@ -246,7 +312,10 @@ function endResize() {
   saveLayout();
   redrawCharts();
 }
-function refitSizes() { ['kpis', 'glance', 'envs'].forEach(function (id) { if ($(id)) applySizes($(id)); }); }
+function refitSizes() {
+  ['kpis', 'glance', 'envs'].forEach(function (id) { if ($(id)) applySizes($(id)); });
+  document.querySelectorAll('[data-sort="charts"]').forEach(function (c) { applySizes(c); });
+}
 export var drag = null;
 function endDrag(cancel) {
   if (!drag) return;
@@ -261,6 +330,27 @@ function endDrag(cancel) {
   masonryRefit(d.c);
   if (d.c.dataset.sort === 'charts' || d.c.dataset.sort.indexOf('detail') === 0) redrawCharts();
 }
+/** Wiring of the Hide buttons and of the "Hidden" lines (one handler for the whole page). */
+function wireHiding() {
+  function hide(el) {
+    var item = el.closest('[data-key]'), c = item && item.parentElement;
+    if (!c || !c.dataset.sort) return;
+    setOff(c.dataset.sort, item.dataset.key, el.dataset.hideTitle, true);
+    toast('Hidden. Show all brings it back.');
+  }
+  document.addEventListener('click', function (e) {
+    var h = e.target.closest('[data-hide]');
+    if (h) { e.preventDefault(); e.stopPropagation(); hide(h); return; }
+    var s = e.target.closest('[data-show]');
+    if (s) { var p = s.dataset.show.split('|'); setOff(p[0], p.slice(1).join('|'), null, false); return; }
+    var a = e.target.closest('[data-showall]');
+    if (a) showAll(a.dataset.showall);
+  }, true);
+  document.addEventListener('keydown', function (e) {
+    var h = e.target.closest && e.target.closest('[data-hide]');
+    if (h && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); hide(h); }
+  });
+}
 export function resetLayout() {
   L = defaultLayout();
   try { localStorage.removeItem('obs.layout'); } catch (e) { }
@@ -273,6 +363,7 @@ export function resetLayout() {
 
 /** Wiring done once at start (event handlers, timers); main.js calls it. */
 export function init() {
+  wireHiding();
   (function fromBrowser() {
     try {
       var saved = JSON.parse(store('obs.layout') || 'null');

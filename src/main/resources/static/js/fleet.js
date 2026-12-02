@@ -1,8 +1,9 @@
 /* Fleet status: advice, polling, warnings and KPI tiles. */
-import { $, ago, api, dur, esc, grip, ic, learnNames, state, store } from './core.js';
+import { $, ago, api, dur, esc, grip, hider, ic, learnNames, state, store } from './core.js';
 import { moving, patch } from './layout.js';
 import { renderEnvs, renderGlance } from './glance.js';
 import { fillInstanceSelects, renderDetail } from './detail.js';
+import { refreshViews } from './views.js';
 
 // ------------------------------------------------------------------ advice: why is it not OK, and what to do
 function adviceFor(s, comp) {
@@ -48,6 +49,7 @@ export function loadFleet() {
     }
     learnNames(f.instances);
     fillInstanceSelects(f.instances || []);
+    refreshViews();
     schedule((f.interval || 5) * 1000);
   }).catch(function (e) { $('liveText').textContent = 'Report unavailable: ' + e.message; $('live').classList.add('stale'); schedule(10000); });
 }
@@ -90,7 +92,7 @@ export function renderKpis(f) {
     tiles.push({ icon: 'cpu', tone: jmx === inst.length && inst.length ? 'main' : 'off', v: jmx + ' / ' + inst.length, l: 'JVMs monitored', s: 'heap, GC, threads over JMX', go: '#overview' });
   }
   patch($('kpis'), tiles.map(function (k) {
-    return '<div class="kpi tone-' + k.tone + '" data-key="' + k.icon + '" data-go="' + k.go + '">' + grip() + '<div class="badge">' + ic(k.icon, 'lg') + '</div><div><div class="v">' + esc(k.v) + '</div><div class="l">' + esc(k.l) + '</div><div class="s">' + esc(k.s) + '</div></div></div>';
+    return '<div class="kpi tone-' + k.tone + '" data-key="' + k.icon + '" data-go="' + k.go + '">' + grip() + hider(k.l) + '<div class="badge">' + ic(k.icon, 'lg') + '</div><div><div class="v">' + esc(k.v) + '</div><div class="l">' + esc(k.l) + '</div><div class="s">' + esc(k.s) + '</div></div></div>';
   }).join(''), function (el) { el.onclick = function (e) { if (!e.target.closest('.grip') && !e.target.closest('.rsz')) location.hash = el.dataset.go; }; });
 }
 

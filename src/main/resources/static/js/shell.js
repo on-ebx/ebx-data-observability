@@ -5,6 +5,7 @@ import { resetLayout } from './layout.js';
 import { loadAlerts } from './alerts.js';
 import { loadEvents } from './events.js';
 import { loadKnown } from './known.js';
+import { loadViews } from './views.js';
 
 // ------------------------------------------------------------------ zoom
 export var zoom = Number(store('obs.zoom')) || 1;
@@ -14,7 +15,8 @@ export function show(tab) {
   state.tab = tab;
   document.body.dataset.tab = tab;
   document.querySelectorAll('.sub a.tab').forEach(function (a) { a.classList.toggle('active', a.dataset.tab === tab); });
-  ['overview', 'alerts', 'events', 'known', 'config'].forEach(function (v) { $('view-' + v).classList.toggle('hidden', v !== tab); });
+  ['overview', 'views', 'alerts', 'events', 'known', 'config'].forEach(function (v) { $('view-' + v).classList.toggle('hidden', v !== tab); });
+  if (tab === 'views') loadViews();
   if (tab === 'alerts') loadAlerts();
   if (tab === 'events') loadEvents();
   if (tab === 'known') loadKnown();
@@ -23,6 +25,8 @@ export function show(tab) {
 
 /** Wiring done once at start (event handlers, timers); main.js calls it. */
 export function init() {
+  // the icons written in index.html get the same i-<name> class as the ones drawn by ic(), for their colour
+  document.querySelectorAll('svg.i > use').forEach(function (u) { var h = u.getAttribute('href') || ''; if (h.indexOf('#i-') === 0) u.parentNode.classList.add(h.slice(1)); });
   $('resetLayout').onclick = function () { resetLayout(); };
   $('zoomIn').onclick = function () { zoom = Math.min(1.6, +(zoom + 0.1).toFixed(2)); applyZoom(); };
   $('zoomOut').onclick = function () { zoom = Math.max(0.7, +(zoom - 0.1).toFixed(2)); applyZoom(); };

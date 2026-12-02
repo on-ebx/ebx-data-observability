@@ -52,9 +52,13 @@ svg.i.lg { width: 28px; height: 28px; }
 .top .zoom { display: flex; gap: 4px; }
 .top .zoom button { padding: 2px 8px; }
 .live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
-.live .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 0 rgba(31,157,107,.6); animation: pulse 2s infinite; }
-.live.stale .dot { background: var(--warn); animation: none; }
-@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(31,157,107,.55); } 70% { box-shadow: 0 0 0 8px rgba(31,157,107,0); } 100% { box-shadow: 0 0 0 0 rgba(31,157,107,0); } }
+/* the ring is a copy of the dot that grows and fades: transform and opacity only, so the browser animates it without
+   repainting the page (an animated box-shadow repainted every frame: most of the page's work while idle) */
+.live .dot { position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.live .dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: rgba(31,157,107,.55); animation: livering 2s ease-out infinite; will-change: transform, opacity; }
+.live.stale .dot { background: var(--warn); }
+.live.stale .dot::after { display: none; }
+@keyframes livering { 0% { transform: scale(1); opacity: .7; } 70%, 100% { transform: scale(2.8); opacity: 0; } }
 .sub { background: var(--sub); color: var(--sub-text); height: 56px; display: flex; align-items: center; padding: 0 12px; gap: 4px; overflow-x: auto; }
 .sub a.tab { color: var(--sub-text); text-decoration: none; padding: 8px 14px; border-radius: 8px; font-weight: 600; white-space: nowrap; opacity: .85; display: inline-flex; gap: 8px; align-items: center; }
 .sub a.tab:hover { background: rgba(255,255,255,.08); opacity: 1; }
@@ -123,13 +127,15 @@ label.plain { text-transform: none; font-weight: 400; color: var(--text); font-s
 .env.STARTING { border-top-color: var(--info); }
 .env.selected { outline: 2px solid var(--main); }
 /* an environment just added: highlighted until its card is clicked */
-@keyframes newenv { 0%, 100% { box-shadow: 0 0 0 2px var(--main), 0 0 0 6px rgba(127,23,255,.18); } 50% { box-shadow: 0 0 0 2px var(--main), 0 0 0 11px rgba(127,23,255,0); } }
-#view-overview .env.is-new, .env.is-new { animation: newenv 2.2s ease-in-out infinite; }
+/* the outline stays; a ring around it fades in and out (opacity only, no repaint) */
+#view-overview .env.is-new, .env.is-new { position: relative; box-shadow: 0 0 0 2px var(--main); }
+.env.is-new::after { content: ""; position: absolute; inset: -7px; border-radius: 15px; border: 3px solid rgba(127,23,255,.28); pointer-events: none; animation: newenv 2.2s ease-in-out infinite; will-change: opacity; }
+@keyframes newenv { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
 .newtip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: -4px 0 10px; padding: 8px 10px; border-radius: 8px;
   background: var(--main-soft); color: var(--main); font-size: .92em; line-height: 1.35; cursor: default; }
 .newtip .i { flex: none; }
 .newtip .linkbtn { margin-left: auto; background: none; border: 0; padding: 2px 4px; color: var(--main); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
-@media (prefers-reduced-motion: reduce) { .env.is-new, #view-overview .env.is-new { animation: none; box-shadow: 0 0 0 2px var(--main); } }
+@media (prefers-reduced-motion: reduce) { .env.is-new::after { animation: none; } }
 .env .head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .env .name { font-weight: 700; font-size: 17px; color: var(--text); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
 .env .name:hover { color: var(--main); text-decoration: underline; }
@@ -180,9 +186,9 @@ td input, td select { padding: 4px 6px; font-size: 13px; }
 .banner summary { cursor: pointer; font-weight: 700; }
 
 /* facts (platform panel) */
-.facts { display: grid; grid-template-columns: 26px minmax(0, 1fr) minmax(0, auto); gap: 8px 8px; align-items: center; font-size: 13px; }
+.facts { display: grid; grid-template-columns: 26px auto minmax(0, 1fr); gap: 8px 8px; align-items: center; font-size: 13px; }
 .facts .ic { color: var(--main); display: grid; place-items: center; }
-.facts .k { color: var(--muted); }
+.facts .k { color: var(--muted); white-space: nowrap; }
 .facts .v { font-weight: 700; text-align: right; min-width: 0; overflow-wrap: anywhere; }
 .gauge { display: flex; gap: 14px; align-items: center; margin-bottom: 8px; }
 .gauge:last-child { margin-bottom: 0; }
@@ -209,6 +215,10 @@ td input, td select { padding: 4px 6px; font-size: 13px; }
 .chart .t { font-size: 12px; color: var(--label); font-weight: 700; text-transform: uppercase; display: flex; justify-content: space-between; align-items: baseline; }
 .chart .t b { color: var(--text); font-size: 15px; text-transform: none; }
 .chart svg { width: 100%; height: 76px; display: block; margin-top: 6px; overflow: visible; }
+/* live trend charts can be moved and resized (layout.js): a taller chart gives its line the height */
+.charts > .chart { position: relative; min-width: 0; }
+.chart.sized { display: flex; flex-direction: column; }
+.chart.sized > svg { flex: 1 1 auto; height: auto; min-height: 76px; }
 .modal { position: fixed; inset: 0; background: rgba(7,7,60,.45); z-index: 40; display: grid; place-items: center; padding: 20px; }
 .modal .box { background: #fff; border-radius: 12px; width: min(1100px, 100%); padding: 18px; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
 .modal .box svg.big { width: 100%; height: 380px; display: block; }
@@ -269,6 +279,17 @@ label.node small { color: #909090; font-size: 11px; }
 .ovbar .hint svg.i { color: var(--main); }
 .grip { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; color: var(--label); cursor: grab; touch-action: none; user-select: none; opacity: 0; transition: opacity .15s, background .15s, color .15s; flex: none; }
 .grip svg.i { fill: currentColor; stroke: none; width: 16px; height: 16px; }
+/* Hide (layout.js): shown with the drag handle; the "Hidden" line before a container brings items back */
+.hider { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; color: var(--label); cursor: pointer; opacity: 0; transition: opacity .15s, background .15s, color .15s; flex: none; }
+[data-key]:hover > .hider, .tile:hover > .th > .hider, .chart:hover .hider, .gcard:hover .th > .hider, .hider:focus-visible { opacity: 1; }
+.hider:hover { background: var(--main-soft); color: var(--main); }
+.hider:focus-visible { outline: 2px solid var(--main); outline-offset: 1px; }
+@media (hover: none) { .hider { opacity: .7; } }
+.kpi > .hider { position: absolute; top: 6px; right: 34px; }
+.chart .hider { width: 22px; height: 22px; }
+.offbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0 0 10px; padding: 6px 10px; border: 1px dashed var(--line); border-radius: 8px; font-size: 12px; color: var(--muted); background: var(--panel); }
+.offbar button.link { font-size: 12px; }
+.offbar svg.i { flex: none; }
 [data-key]:hover > .grip, .tile:hover > .th > .grip, .env:hover .head > .grip, .chart:hover .grip, .grip:focus-visible { opacity: 1; }
 .grip:hover { background: var(--main-soft); color: var(--main); }
 .grip:focus-visible { outline: 2px solid var(--main); outline-offset: 1px; }
@@ -769,3 +790,55 @@ body.is-resizing, body.is-resizing * { cursor: nwse-resize !important; user-sele
 dialog.alertdlg { border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; width: min(440px, calc(100vw - 32px)); box-shadow: 0 12px 40px rgba(7,7,60,.25); }
 dialog.alertdlg::backdrop { background: rgba(7,7,60,.35); }
 dialog.alertdlg h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
+
+/* My views (views.js): charts from several environments on one screen */
+.vwbar { align-items: flex-end; margin-top: 10px; }
+.vwbar .field { flex: 1 1 200px; }
+#vwRanges { margin-top: 10px; }
+#vwAddBox summary { cursor: pointer; }
+.vwenvs { display: flex; flex-wrap: wrap; gap: 6px 16px; padding-top: 4px; }
+.vwmodes { display: flex; flex-wrap: wrap; gap: 6px 16px; padding-top: 4px; }
+.vgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.vgrid > .panel { margin: 0; min-width: 0; }
+.vgrid > .empty { grid-column: 1 / -1; }
+.vpanel.w2 { grid-column: 1 / -1; }
+.vpanel .th { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.vpanel .th h3 { margin: 0; flex: 1; display: flex; align-items: center; gap: 6px; }
+.vtools { display: flex; gap: 6px; align-items: center; }
+.vtools button { min-width: 30px; }
+svg.vchart { display: block; width: 100%; height: 200px; }
+svg.vchart.small { height: 120px; }
+.vlegend { margin-top: 6px; flex-direction: row; flex-wrap: wrap; gap: 6px 18px; }
+.vlegend .li { grid-template-columns: 10px auto auto; gap: 6px; }
+.vlegend .li b, .vlabel b { font-variant-numeric: tabular-nums; margin-left: 2px; }
+.vsplit { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px 14px; }
+.vcell { min-width: 0; }
+.vlabel { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; }
+.vlabel i, .vlegend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex: none; }
+#view-views:fullscreen { background: var(--workspace); padding: 16px; overflow: auto; }
+#view-views:fullscreen #vwAddBox { display: none; }
+@media (max-width: 760px) { .vgrid { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- colour by meaning: one colour per kind of thing, the same on every screen. Used on panel titles, figures and
+   tabs only; red, amber and green stay for status (chips, KPI badges, banners), so as labels the alert and warning
+   icons are grey. core.js ic() gives each icon the class i-<name>. */
+:root { --c-mem: #2563EB; --c-cpu: #EA580C; --c-db: #0D9488; --c-server: #4F46E5; --c-file: #64748B; --c-time: #0891B2;
+  --c-net: #0284C7; --c-ai: #C026D3; --c-chart: #7C3AED; --c-coffee: #A16207; }
+:is(.th h3, .facts .ic, .lines .ic, .cfgnav button:not(.on)) svg.i { color: var(--ic, var(--main)); }
+:is(.th h3, .facts .ic, .lines .ic, .cfgnav button:not(.on)) :is(.i-mem) { --ic: var(--c-mem); }
+:is(.th h3, .facts .ic, .lines .ic, .cfgnav button:not(.on)) :is(.i-cpu, .i-zap) { --ic: var(--c-cpu); }
+:is(.th h3, .facts .ic, .lines .ic, .cfgnav button:not(.on)) :is(.i-db, .i-shield) { --ic: var(--c-db); }
+:is(.th h3, .facts .ic, .lines .ic, .cfgnav button:not(.on)) :is(.i-server, .i-box, .i-layers) { --ic: var(--c-server); }
+:is(.th h3, .facts .ic, .lines .ic, .cfgnav button:not(.on)) :is(.i-file, .i-list, .i-hash, .i-alert, .i-siren, .i-warn, .i-mute) { --ic: var(--c-file); }
+:is(.th h3, .facts .ic, .lines .ic, .cfgnav button:not(.on)) :is(.i-clock, .i-timer, .i-refresh) { --ic: var(--c-time); }
+:is(.th h3, .facts .ic, .lines .ic, .cfgnav button:not(.on)) :is(.i-globe, .i-flow, .i-monitor, .i-swap, .i-plug) { --ic: var(--c-net); }
+:is(.th h3, .facts .ic, .lines .ic, .cfgnav button:not(.on)) :is(.i-spark) { --ic: var(--c-ai); }
+:is(.th h3, .facts .ic, .lines .ic, .cfgnav button:not(.on)) :is(.i-chart, .i-pulse, .i-gauge) { --ic: var(--c-chart); }
+:is(.th h3, .facts .ic, .lines .ic, .cfgnav button:not(.on)) :is(.i-coffee) { --ic: var(--c-coffee); }
+:is(.th h3, .facts .ic, .lines .ic, .cfgnav button:not(.on)) :is(.i-mail, .i-lock, .i-key, .i-edit) { --ic: var(--c-server); }
+/* panel titles: the icon in a softly tinted square, so each frame is recognised at a glance */
+.th h3 > svg.i { width: 26px; height: 26px; padding: 5px; margin-right: 6px; border-radius: 8px; box-sizing: border-box; vertical-align: middle; flex: none;
+  background: rgba(127,23,255,.08); background: color-mix(in srgb, var(--ic, var(--main)) 12%, transparent); }
+/* duotone: a light fill of the same colour inside closed outlines */
+:is(.th h3, .kpi .badge) :is(.i-mem, .i-cpu, .i-db, .i-server, .i-shield, .i-box, .i-layers, .i-monitor, .i-file, .i-clock, .i-timer, .i-globe, .i-siren, .i-warn, .i-alert, .i-coffee) { fill: currentColor; fill-opacity: .14; }
+

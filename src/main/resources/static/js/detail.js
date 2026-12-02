@@ -1,6 +1,6 @@
 /* Drill-down for one environment. */
-import { $, RANGES, ago, api, chip, dur, envOpt, esc, gb, grip, ic, level, nm, num, pct, safeUrl, state, time } from './core.js';
-import { applyOrder, masonry, patch, swap } from './layout.js';
+import { $, RANGES, ago, api, chip, dur, envOpt, esc, gb, grip, hider, ic, level, nm, num, pct, safeUrl, state, time } from './core.js';
+import { applyOrder, fitItems, isOff, masonry, offBarHtml, orderedKeys, patch, swap } from './layout.js';
 import { loadFleet, statusChip } from './fleet.js';
 import { alertingButton, alertsOffText, wireAlerting, wouldRaiseText } from './alerting.js';
 import { COL, changeBar, donut, hbars, stackbar } from './minicharts.js';
@@ -44,7 +44,7 @@ export function renderDetail(id, scroll) {
 
   var secs = [];
   function sec(key, span, icon, title, body, extra) {
-    secs.push('<section class="panel tile span-' + span + '" data-key="' + key + '"><div class="th"><h3' + tipAttr(title) + '>' + ic(icon, 'sm') + esc(title) + '</h3>' + (extra || '') + grip() + '</div>' + body + '</section>');
+    secs.push('<section class="panel tile span-' + span + '" data-key="' + key + '"><div class="th"><h3' + tipAttr(title) + '>' + ic(icon, 'sm') + esc(title) + '</h3>' + (extra || '') + (key === 'attention' ? '' : hider(title)) + grip() + '</div>' + body + '</section>');
   }
   sec('platform', 4, 'box', 'Platform', '<div class="facts">' +
     fact('layers', 'EBX version', p.ebxVersion) + fact('globe', 'Application server', p.tomcatVersion) + fact('coffee', 'Java', p.javaVersion ? p.javaVersion + (p.javaVendor ? ' (' + p.javaVendor + ')' : '') : null) +
@@ -62,8 +62,15 @@ export function renderDetail(id, scroll) {
   sec('attention', 12, 'alert', 'What needs attention', adv.length ? adv.map(function (a) {
     return '<div class="adv"><span class="ic ' + esc(a.level) + '">' + ic(a.level === 'INFO' ? 'info' : 'alert') + '</span><div><b>' + esc(a.reason) + '</b>' + (a.fix ? '<div class="fix">' + ic('check', 'sm') + ' ' + esc(a.fix) + '</div>' : '') + '</div></div>';
   }).join('') : '<div class="allgood">' + ic('check') + ' Nothing to fix. Everything on this environment looks as expected.</div>');
-  sec('trends', 12, 'chart', 'Live trends', '<div class="hint" style="margin:-4px 0 10px">Moves with every check. Click a chart to enlarge it; drag its handle to reorder.</div><div class="charts" data-sort="charts">' +
-    CHARTS.map(function (c) { return '<div class="chart" data-key="' + c[1] + '" data-metric="' + c[1] + '" data-title="' + esc(c[0]) + '" data-unit="' + esc(c[2]) + '"><div class="t"><span' + tipAttr(c[0]) + '>' + esc(c[0]) + '</span><span class="tv"><b id="v-' + c[1] + '">-</b>' + grip() + '</span></div><svg id="c-' + c[1] + '"></svg></div>'; }).join('') + '</div>',
+  // "What needs attention" cannot be hidden: hiding the list of problems would defeat the report
+  var chartsOff = offBarHtml('charts');
+  // drawn in the user's order, so the refresh never moves a chart back
+  var byKey = {};
+  CHARTS.forEach(function (c) { byKey[c[1]] = c; });
+  var shown = orderedKeys('charts', CHARTS.map(function (c) { return c[1]; })).filter(function (k) { return !isOff('charts', k); }).map(function (k) { return byKey[k]; });
+  sec('trends', 12, 'chart', 'Live trends', '<div class="hint" style="margin:-4px 0 10px"><span>Moves with every check.</span> <span>Click a chart to enlarge it, drag its handle to move it, or drag its corner to resize it (double-click the corner for the default size).</span> <span>Order and sizes are saved for you.</span></div>' +
+    (chartsOff ? '<div class="offbar">' + chartsOff + '</div>' : '') + '<div class="charts" data-sort="charts">' +
+    shown.map(function (c) { return '<div class="chart" data-key="' + c[1] + '" data-metric="' + c[1] + '" data-title="' + esc(c[0]) + '" data-unit="' + esc(c[2]) + '"><div class="t"><span' + tipAttr(c[0]) + '>' + esc(c[0]) + '</span><span class="tv"><b id="v-' + c[1] + '">-</b>' + hider(c[0]) + grip() + '</span></div><svg id="c-' + c[1] + '"></svg></div>'; }).join('') + '</div>',
     '<div class="charttools" id="ranges">' + RANGES.map(function (r) { return '<button data-range="' + r[0] + '" class="' + (state.range === r[0] ? 'on' : '') + '">' + r[1] + '</button>'; }).join('') + '</div>');
 
   if (s.edition === 'full') {
@@ -112,8 +119,10 @@ export function renderDetail(id, scroll) {
   swap($('dHead'), head);
   patch(grid, secs.join(''), function (el) {
     // charts inside a section that was put in: their own order and handles
-    el.querySelectorAll('[data-sort]').forEach(applyOrder);
+    el.querySelectorAll('[data-sort]').forEach(function (x) { applyOrder(x); });
   });
+  // a section refreshed in place loses the inline sizes of its charts: put them back (no paint in between)
+  grid.querySelectorAll('[data-sort="charts"]').forEach(function (x) { fitItems(x); });
   // handlers: plain assignments, so wiring again after a refresh never doubles them
   $('aiOne').onclick = function () { aiSummary(s.id, $('aiOneOut')); };
   wireAlerting(box, function () { loadFleet(); });

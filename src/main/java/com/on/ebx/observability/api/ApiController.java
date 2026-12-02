@@ -29,6 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -108,6 +109,27 @@ public class ApiController {
         }
         seriesCache.put(key, new CachedSeries(now, pts));
         return pts;
+    }
+
+    /** Most environments one chart of a custom view may compare. */
+    static final int MAX_SERIES_INSTANCES = 20;
+
+    /**
+     * One measure for several environments in one request (the charts of a custom view): {"<id>": [[time, value], ...]}.
+     * Each environment is answered as by /instances/{id}/series, from the same short cache.
+     */
+    @GetMapping("/series")
+    public Map<String, List<double[]>> seriesOf(@RequestParam String metric, @RequestParam String instances,
+                                                @RequestParam(required = false) Integer minutes) {
+        List<String> ids = Arrays.stream(instances.split(",")).map(String::trim).filter(s -> !s.isEmpty()).distinct().toList();
+        if (ids.isEmpty() || ids.size() > MAX_SERIES_INSTANCES) {
+            throw new IllegalArgumentException("Choose 1 to " + MAX_SERIES_INSTANCES + " environments.");
+        }
+        Map<String, List<double[]>> out = new LinkedHashMap<>();
+        for (String id : ids) {
+            out.put(id, series(id, metric, null, minutes, null));
+        }
+        return out;
     }
 
     private record CachedSeries(long at, List<double[]> points) { }

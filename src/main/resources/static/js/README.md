@@ -6,7 +6,7 @@ The report and configuration screens are written as native ES modules, one file 
 |---|---|
 | `main.js` | Starts the page: calls each area's `init()`, then loads the user, layout and fleet |
 | `core.js` | Shared `state`, `$`, `api()`, `toast()`, escaping, chips and icons, durations and sizes |
-| `layout.js` | Overview layout: presets, sections, order, card sizes, drag and resize; frame refresh (`patch`, `swap`, `morph`) |
+| `layout.js` | Overview layout: presets, sections, order, card sizes, drag and resize, hiding and showing tiles, charts and frames; frame refresh (`patch`, `swap`, `morph`) |
 | `shell.js` | Zoom, theme, navigation between views (`show`) |
 | `fleet.js` | Fleet polling, advice, warnings, KPI tiles |
 | `glance.js` | Overview "at a glance" charts and environment cards |
@@ -17,6 +17,7 @@ The report and configuration screens are written as native ES modules, one file 
 | `detail.js` | Drill-down for one environment (memory pools, application server) |
 | `diagnostics.js` | Thread dump, flight recording, histogram, GC, log zip; this service's memory and logs |
 | `alerts.js` · `events.js` · `known.js` | The Alerts, Events and Known issues views |
+| `views.js` | My views: the user's own screens of charts comparing several environments |
 | `config.js` | Configuration panes, `saveValues`, `loadConfig` |
 | `datahealth.js` · `settings.js` · `failover.js` · `sso.js` · `server.js` · `secrets.js` · `rawfile.js` | One Configuration tab each |
 | `wizard.js` | Environment wizard, including finding EBX on this machine |

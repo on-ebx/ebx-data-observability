@@ -6,6 +6,7 @@ import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.store.ObsStore;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,11 +20,13 @@ import java.util.concurrent.ConcurrentHashMap;
 public class FullEdition {
 
     private record Cached(Snapshot.DeepDatabase value, long at) { }
+    private record Reclaimed(Snapshot.Reclaim value, long at) { }
 
     private final DeepDatabaseProbe deepDatabase;
     private final ArchiveService archive;
     private final ObsStore store;
     private final Map<String, Cached> deepCache = new ConcurrentHashMap<>();
+    private final Map<String, Reclaimed> reclaimCache = new ConcurrentHashMap<>();
 
     public FullEdition(DeepDatabaseProbe deepDatabase, ArchiveService archive, ObsStore store) {
         this.deepDatabase = deepDatabase;
@@ -51,6 +54,18 @@ public class FullEdition {
                 }
             }
             s.setDeepDatabase(c.value());
+            // space the database could give back: a heavier read of its statistics, so once an hour by default
+            Reclaimed r = reclaimCache.get(in.getId());
+            Duration every = fd.getReclaimInterval() == null ? Duration.ofHours(1) : fd.getReclaimInterval();
+            if (r == null || now - r.at() >= every.toMillis()) {
+                Snapshot.Reclaim rc = deepDatabase.reclaim(in);
+                r = new Reclaimed(rc, now);
+                reclaimCache.put(in.getId(), r);
+                if (rc != null && rc.reclaimableMb() != null) {
+                    store.sample(in.getId(), "db_reclaimable_mb", null, rc.reclaimableMb());
+                }
+            }
+            s.setReclaim(r.value());
         }
     }
 

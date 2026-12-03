@@ -1,5 +1,6 @@
 package com.on.ebx.observability.api;
 
+import com.on.ebx.observability.collect.DiskProbe;
 import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.config.ConfigValidator;
 import com.on.ebx.observability.config.ObsConfig;
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Component;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -45,7 +47,8 @@ public class ConfigView {
     }
 
     public record Thresholds(String slowCheck, String dbSlow, int heapWarningPercent, int heapCriticalPercent, int gcTimePercent,
-                             int tomcatThreadsPercent, int http5xxPercent, int logErrors, String startupGrace) { }
+                             int tomcatThreadsPercent, int http5xxPercent, int logErrors, String startupGrace,
+                             int diskWarningPercent, int diskCriticalPercent, String diskReadSlow, String diskWriteSlow) { }
 
     public record FailoverSummary(long automatic, int afterFailures, String cooldown, String activationTimeout, String state) { }
 
@@ -65,12 +68,12 @@ public class ConfigView {
                                ObsConfig.Alerting alerting, boolean jmxEnabled, boolean jmxLocal, String jmxLocalMatch,
                                Integer jmxLocalHttpPort, String jmxUrl, String jmxHost, Integer jmxPort, String jmxUser, String jmxPassword,
                                String databaseSource, String databaseUrl, String databaseUser, String databasePassword,
-                               List<PathView> paths) {
+                               List<PathView> paths, String repositoryDir, boolean diskTest) {
 
         InstanceView forViewer() {
             return new InstanceView(id, label, standby.forViewer(), environment, baseUrl, null, null, null, logs, null, null, enabled,
                     databaseMonitored, serverType, null, null, alertsOn, alerting, jmxEnabled, jmxLocal, null, null, null, null, null,
-                    null, null, databaseSource, null, null, null, List.of());
+                    null, null, databaseSource, null, null, null, List.of(), null, diskTest);
         }
     }
 
@@ -147,7 +150,8 @@ public class ConfigView {
         ObsConfig.Thresholds t = c.getThresholds();
         Thresholds th = new Thresholds(Durations.text(t.getSlowCheck()), t.getDbSlow() == null ? null : t.getDbSlow().toMillis() + "ms",
                 t.getHeapWarningPercent(), t.getHeapCriticalPercent(), t.getGcTimePercent(), t.getTomcatThreadsPercent(),
-                t.getHttp5xxPercent(), t.getLogErrors(), Durations.text(t.getStartupGrace()));
+                t.getHttp5xxPercent(), t.getLogErrors(), Durations.text(t.getStartupGrace()), t.getDiskWarningPercent(),
+                t.getDiskCriticalPercent(), msText(t.getDiskReadSlow()), msText(t.getDiskWriteSlow()));
         ObsConfig.Failover fo = c.getFailover();
         long automatic = c.getInstances().stream().filter(i -> {
             FailoverPlan p = FailoverPlan.of(c, i.getId());
@@ -168,6 +172,11 @@ public class ConfigView {
                 full.status(c), validator.validate(c, config.loadError()));
     }
 
+    /** A short limit as typed in the settings: 2ms, 500ms. */
+    private static String msText(Duration d) {
+        return d == null ? null : d.toMillis() + "ms";
+    }
+
     private InstanceView instanceView(ObsConfig c, ObsConfig.Instance in) {
         ObsConfig.Jmx j = in.getJmx();
         ObsConfig.Database db = in.getDatabase();
@@ -176,6 +185,8 @@ public class ConfigView {
         path(paths, "EBX log folder", in.getLogDir(), true);
         path(paths, "ebx.properties", in.getEbxProperties(), false);
         path(paths, "Application server log folder", srv == null ? null : srv.getLogDir(), true);
+        ObsConfig.Storage st = in.getStorage();
+        path(paths, "EBX repository folder", DiskProbe.repositoryDir(in), true);
         return new InstanceView(in.getId(), in.displayName(), standbyView(c, in), in.getEnvironment(), in.getBaseUrl(),
                 in.getTlsCertificate(), in.getUser(), SecretResolver.describe(in.getPassword()), in.getLogs(), in.getLogDir(),
                 in.getEbxProperties(), in.isEnabled(), ObsConfig.databaseMonitored(in), srv == null ? "auto" : srv.effectiveType(),
@@ -184,7 +195,8 @@ public class ConfigView {
                 j == null ? null : j.getLocalHttpPort(), j == null ? null : j.getUrl(), j == null ? null : j.getHost(),
                 j == null ? null : j.getPort(), j == null ? null : j.getUser(), j == null ? null : SecretResolver.describe(j.getPassword()),
                 db == null ? "auto" : db.getSource(), db == null ? null : db.getUrl(), db == null ? null : db.getUser(),
-                db == null ? null : SecretResolver.describe(db.getPassword()), paths);
+                db == null ? null : SecretResolver.describe(db.getPassword()), paths,
+                st == null ? null : st.getRepositoryDir(), st == null || st.isWriteTest());
     }
 
     /** The standby of one environment as the Failover tab shows it. */

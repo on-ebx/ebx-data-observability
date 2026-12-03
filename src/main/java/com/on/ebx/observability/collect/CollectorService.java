@@ -80,10 +80,13 @@ public class CollectorService {
     private volatile Instant lastPurge = Instant.EPOCH;
     private volatile Instant lastCycle;
 
+    private final DiskProbe disks;
+
     public CollectorService(ConfigService config, Probes probes, LogTailer logs, ObsStore store,
                             IgnoreRuleService ignore, AlertEngine alerts, ObsMetrics metrics, JmxProbe jmx,
-                            FullEdition full, FailoverService failover) {
+                            FullEdition full, FailoverService failover, DiskProbe disks) {
         this.failover = failover;
+        this.disks = disks;
         int threads = Math.max(1, Math.min(64, config.get().getWorkers()));
         AtomicInteger n = new AtomicInteger();
         this.workers = Executors.newFixedThreadPool(threads, r -> {
@@ -416,6 +419,7 @@ public class CollectorService {
                     null, logResult.lastError());
         }
         s.setLogs(logResult);
+        s.setDisks(timed(s, "Disks", () -> disks.check(cfg, in, force)));
         if (s.getLogs().heartbeatMs() != null) {
             store.sample(in.getId(), "db_heartbeat_ms", null, s.getLogs().heartbeatMs());
         }

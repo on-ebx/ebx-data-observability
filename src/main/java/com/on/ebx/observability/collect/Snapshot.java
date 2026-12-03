@@ -76,6 +76,26 @@ public class Snapshot {
     public record Advice(String level, String component, String reason, String fix) { }
 
 
+    /**
+     * One disk of EBX: kind "repository" (ebx.repository.directory) or "logs" (the EBX log folder). Sizes in MB.
+     * readMs: reading the test file straight from the disk (with the test off: a small part of the folder's newest file);
+     * writeMs: writing the test file and forcing it to the disk (null when the test is off). Both in ms, to 0.01 ms.
+     * fillMbPerHour: how fast the free space shrinks (negative: it grows), over the last hour; slowInARow: checks in a
+     * row that were slow or did not answer. No path: viewers see this.
+     */
+    public record Disk(String kind, String status, Long totalMb, Long freeMb, Double usedPercent, Double readMs, Double writeMs,
+                       Double fillMbPerHour, boolean writeTest, String error, int slowInARow) { }
+
+    /** One table that could give space back, with what the database's statistics say. */
+    public record ReclaimTable(String table, Double sizeMb, Double reclaimableMb, Long deadRows, String lastCleaned) { }
+
+    /**
+     * Full edition: space the repository database could give back (PostgreSQL dead rows, SQL Server unused pages,
+     * Oracle space above the data), estimated from its statistics; never cleaned by the service.
+     */
+    public record Reclaim(String status, String product, Double reclaimableMb, Double databaseMb, List<ReclaimTable> tables,
+                          String how, String error) { }
+
     /** Full edition: deeper repository database statistics. */
     public record DeepDatabase(String status, String product, Integer connections, Integer maxConnections, Integer longQueries,
                                Integer blockedSessions, Double sizeMb, String error) { }
@@ -110,6 +130,8 @@ public class Snapshot {
     private Jvm jvm = Jvm.off();
     private Tomcat tomcat = Tomcat.off();
     private DeepDatabase deepDatabase;
+    private Reclaim reclaim;
+    private List<Disk> disks = new ArrayList<>();
     private String edition = "lite";
     private Platform platform;
     private JvmDetail jvmDetail;
@@ -142,6 +164,10 @@ public class Snapshot {
     public void setJvm(Jvm jvm) { this.jvm = jvm; }
     public Tomcat getTomcat() { return tomcat; }
     public void setTomcat(Tomcat tomcat) { this.tomcat = tomcat; }
+    public List<Disk> getDisks() { return disks; }
+    public void setDisks(List<Disk> disks) { this.disks = disks == null ? new ArrayList<>() : disks; }
+    public Reclaim getReclaim() { return reclaim; }
+    public void setReclaim(Reclaim reclaim) { this.reclaim = reclaim; }
     public DeepDatabase getDeepDatabase() { return deepDatabase; }
     public void setDeepDatabase(DeepDatabase deepDatabase) { this.deepDatabase = deepDatabase; }
     public String getEdition() { return edition; }

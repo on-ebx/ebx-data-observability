@@ -2,12 +2,15 @@ package com.on.ebx.observability.alert;
 
 import java.time.Instant;
 
-/** One alert occurrence: opened once, updated while it lasts, then resolved. */
+/**
+ * One alert occurrence: opened once, updated while it lasts, then resolved. A warning an administrator dismissed stays
+ * DISMISSED while its problem lasts (quiet, not counted), opens again if it turns critical, and is resolved as usual.
+ */
 public class Alert {
 
     public enum Severity { CRITICAL, WARNING }
 
-    public enum Status { OPEN, RESOLVED, SUPPRESSED }
+    public enum Status { OPEN, RESOLVED, SUPPRESSED, DISMISSED }
 
     private String id;
     private String instance;
@@ -23,6 +26,8 @@ public class Alert {
     private Instant resolvedAt;
     private long occurrences;
     private String suppressedBy;
+    private String dismissedBy;
+    private Instant dismissedAt;
 
     public String key() {
         return instance + "|" + ruleKey;
@@ -56,4 +61,9 @@ public class Alert {
     public void setOccurrences(long occurrences) { this.occurrences = occurrences; }
     public String getSuppressedBy() { return suppressedBy; }
     public void setSuppressedBy(String suppressedBy) { this.suppressedBy = suppressedBy; }
+    /** Who dismissed the warning (kept after it is resolved, so the history says so). */
+    public String getDismissedBy() { return dismissedBy; }
+    public void setDismissedBy(String dismissedBy) { this.dismissedBy = dismissedBy; }
+    public Instant getDismissedAt() { return dismissedAt; }
+    public void setDismissedAt(Instant dismissedAt) { this.dismissedAt = dismissedAt; }
 }

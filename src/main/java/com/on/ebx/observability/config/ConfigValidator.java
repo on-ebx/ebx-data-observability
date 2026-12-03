@@ -172,6 +172,7 @@ public class ConfigValidator {
             if (in.getServer() != null && in.getServer().getLogDir() != null && !Files.isDirectory(Path.of(in.getServer().getLogDir()))) {
                 w.add(new Warning(Level.WARNING, p + ".server.log-dir", "Application server log folder not found: " + in.getServer().getLogDir() + "."));
             }
+            storage(w, p, in);
             ObsConfig.Jmx jmx = in.getJmx();
             if (jmx != null && jmx.isEnabled()) {
                 if (jmx.isLocal()) {
@@ -337,6 +338,21 @@ public class ConfigValidator {
         }
         validateFailover(c, w);
         validateFull(c, w);
+        ObsConfig.Thresholds th = c.getThresholds();
+        if (th.getDiskWarningPercent() <= 0 || th.getDiskCriticalPercent() > 100 || th.getDiskWarningPercent() > th.getDiskCriticalPercent()) {
+            w.add(new Warning(Level.WARNING, "obs.thresholds.disk-warning-percent", "Disk limits must be 1 to 100 with the warning "
+                    + "at or below the critical one (default 85 and 95)."));
+        }
+        if (th.getDiskReadSlow() == null || th.getDiskReadSlow().isNegative() || th.getDiskReadSlow().isZero()) {
+            w.add(new Warning(Level.WARNING, "obs.thresholds.disk-read-slow", "The disk read limit must be above 0 (default 2ms)."));
+        }
+        if (th.getDiskWriteSlow() == null || th.getDiskWriteSlow().isNegative() || th.getDiskWriteSlow().isZero()) {
+            w.add(new Warning(Level.WARNING, "obs.thresholds.disk-write-slow", "The disk write limit must be above 0 (default 10ms)."));
+        }
+        if (th.getDiskInterval() != null && th.getDiskInterval().toSeconds() < 10) {
+            w.add(new Warning(Level.WARNING, "obs.thresholds.disk-interval", "The disks are checked more often than every 10 s; "
+                    + "once a minute (1m) is enough for space and speed."));
+        }
         Duration grace = c.getThresholds().getStartupGrace();
         if (grace != null && grace.isNegative()) {
             w.add(new Warning(Level.WARNING, "obs.thresholds.startup-grace", "The time allowed to start cannot be negative; "
@@ -701,6 +717,14 @@ public class ConfigValidator {
             return ("http".equalsIgnoreCase(u.getScheme()) || "https".equalsIgnoreCase(u.getScheme())) && u.getHost() != null;
         } catch (Exception e) {
             return false;
+        }
+    }
+
+    /** The disk checks of an environment: a repository folder that is set must exist. */
+    static void storage(List<Warning> w, String p, ObsConfig.Instance in) {
+        ObsConfig.Storage st = in.getStorage();
+        if (st != null && st.getRepositoryDir() != null && !Files.isDirectory(Path.of(st.getRepositoryDir()))) {
+            w.add(new Warning(Level.WARNING, p + ".storage.repository-dir", "EBX repository folder not found: " + st.getRepositoryDir() + "."));
         }
     }
 

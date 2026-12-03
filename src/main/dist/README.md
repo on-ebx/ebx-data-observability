@@ -93,6 +93,8 @@ Optional environment variables, read by every script:
 
 Logs: `observability-data/logs/` (`ebx-data-observability.log`, and `console.log` for start-up messages), or `logs` in the folder given with `--home`.
 
+**Disks of EBX:** the EBX repository and log folders are checked every minute: space, how fast they fill, and a disk test in a `disk-test` folder the service makes inside each (a small file written and forced to the disk, read back and deleted). The service's account needs write access to them; untick **Test the disks of the repository and log folders** in the environment (**Configuration → Edit**) to turn the test off. Read and write limits (2 ms, 10 ms by default) are in **Configuration → Monitoring**. Run this service on the EBX server to measure its own disks rather than a network share.
+
 **Port, data folder and memory:** `start-options.properties` next to the scripts holds them (`port=48090`, `home=observability-data`, `java-options=-Xms256m -Xmx2g`) and every script reads it; its values win over `obs.server.port` and `obs.home` of the settings file. Change a value and restart; empty a value (`port=`) to use the settings file instead. A relative `home` is inside this folder.
 
 For one run, `start` notes a `--port` / `--home` it was given in `ebx-data-observability.run.cmd` (`.run` on macOS and Linux) next to the scripts: `stop`, `status` and a plain `restart` then find the service by themselves, and `restart` starts it again with the same port and folder. `restart --port …` or `--home …` changes them; a plain `start` uses the settings file again.

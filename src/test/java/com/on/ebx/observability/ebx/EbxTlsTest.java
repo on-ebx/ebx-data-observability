@@ -94,8 +94,9 @@ class EbxTlsTest {
         // "any" (a standby an administrator chose not to check): accepted whatever the certificate
         assertThat(c.get(env(EbxTls.ANY), "/x", false).status()).isEqualTo(200);
 
-        // another fingerprint: still refused
-        String other = "AA" + fp.substring(2);
+        // another fingerprint (its first digit changed, so it always differs): still refused
+        String other = (fp.charAt(0) == '0' ? "1" : "0") + fp.substring(1);
+        assertThat(other).isNotEqualTo(fp);
         assertThat(c.get(env(other), "/x", false).status()).isEqualTo(0);
     }
 

@@ -35,6 +35,26 @@ public class ObsMetrics {
         gauge("ebx.obs.standby", t, "STANDBY".equals(s.getHealth().status()) ? 1 : 0);
         // 1 while EBX starts (its JVM runs, EBX does not answer yet, within obs.thresholds.startup-grace)
         gauge("ebx.obs.starting", t, "STARTING".equals(s.getHealth().status()) ? 1 : 0);
+        // the disks of EBX: kind=repository (ebx.repository.directory) or logs (the EBX log folder)
+        for (Snapshot.Disk d : s.getDisks()) {
+            Tags k = t.and("kind", d.kind());
+            if (d.usedPercent() != null) {
+                gauge("ebx.obs.disk.used.percent", k, d.usedPercent());
+            }
+            if (d.freeMb() != null) {
+                gauge("ebx.obs.disk.free.mb", k, d.freeMb());
+            }
+            if (d.readMs() != null) {
+                gauge("ebx.obs.disk.read.ms", k, d.readMs());
+            }
+            if (d.writeMs() != null) {
+                gauge("ebx.obs.disk.write.ms", k, d.writeMs());
+            }
+        }
+        Snapshot.Reclaim rc = s.getReclaim();
+        if (rc != null && rc.reclaimableMb() != null) {
+            gauge("ebx.obs.db.reclaimable.mb", t, rc.reclaimableMb());
+        }
         gauge("ebx.obs.health.latency.ms", t, s.getHealth().latencyMs());
         if (!"OFF".equals(s.getDatabase().status())) {
             Tags dt = t.and("database", nz(s.getDatabase().product()));

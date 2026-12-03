@@ -73,6 +73,11 @@ public class EnvironmentForms {
         protect(in);
         if (existing != null) {
             // set elsewhere, not in this wizard: the standby (Failover tab), alerts on or off (on the environment), timings
+            // a form that does not send the disk settings at all (the first-run setup) keeps the saved ones; the wizard
+            // sends them (the folder empty when it was cleared)
+            if (form.repositoryDir() == null && form.diskTest() == null) {
+                in.setStorage(existing.getStorage());
+            }
             in.setStandby(existing.getStandby());
             in.setAlerting(existing.getAlerting());
             in.setTimeout(existing.getTimeout());

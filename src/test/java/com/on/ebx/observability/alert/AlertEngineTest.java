@@ -67,6 +67,76 @@ class AlertEngineTest {
         assertThat(env.store.alerts("RESOLVED", "prod", 10)).hasSize(1);
     }
 
+    /**
+     * A dismissed warning stays quiet while its problem lasts (not open, not counted, kept over a restart), opens again
+     * when it turns critical, and is resolved when the problem clears. Critical alerts cannot be dismissed.
+     */
+    @Test
+    void aDismissedWarningStaysQuietUntilItClearsOrTurnsCritical() {
+        AlertEngine.Candidate warn = new AlertEngine.Candidate("disk-slow:repository", Alert.Severity.WARNING, "Slow disk", "Read 4 ms");
+        Snapshot first = snapshot("UP");
+        env.alerts.evaluate(cfg(), prod(), first, List.of(warn));
+        assertThat(first.getOverall()).isEqualTo("WARNING");
+        String id = env.alerts.open().get(0).getId();
+
+        Alert d = env.alerts.dismiss(id, "alice");
+        assertThat(d.getStatus()).isEqualTo(Alert.Status.DISMISSED);
+        assertThat(d.getDismissedBy()).isEqualTo("alice");
+        Snapshot still = snapshot("UP");
+        env.alerts.evaluate(cfg(), prod(), still, List.of(warn));
+        assertThat(openKeys()).isEmpty();
+        assertThat(still.getOverall()).isEqualTo("OK");
+        assertThat(still.getOpenWarning()).isZero();
+        assertThat(env.store.alerts("DISMISSED", "prod", 10)).singleElement().satisfies(a -> {
+            assertThat(a.getDismissedBy()).isEqualTo("alice");
+            assertThat(a.getDismissedAt()).isNotNull();
+            assertThat(a.getOccurrences()).isEqualTo(2);
+        });
+
+        // after a restart of the service it is still dismissed, and still the same alert
+        AlertEngine restarted = new AlertEngine(env.store, env.ignore, env.notifier);
+        Snapshot again = snapshot("UP");
+        restarted.evaluate(cfg(), prod(), again, List.of(warn));
+        assertThat(restarted.open()).isEmpty();
+        assertThat(again.getOverall()).isEqualTo("OK");
+
+        // opened again by hand, then dismissed again
+        assertThat(restarted.reopen(id, "alice").getStatus()).isEqualTo(Alert.Status.OPEN);
+        assertThat(restarted.open()).hasSize(1);
+        restarted.dismiss(id, "bob");
+
+        // the problem turns critical: open again
+        AlertEngine.Candidate crit = new AlertEngine.Candidate("disk-slow:repository", Alert.Severity.CRITICAL, "Disk not answering", "-");
+        Snapshot worse = snapshot("UP");
+        restarted.evaluate(cfg(), prod(), worse, List.of(crit));
+        assertThat(restarted.open()).singleElement().satisfies(a -> {
+            assertThat(a.getId()).isEqualTo(id);
+            assertThat(a.getStatus()).isEqualTo(Alert.Status.OPEN);
+        });
+        assertThat(worse.getOverall()).isEqualTo("CRITICAL");
+        boolean refused = false;
+        try {
+            restarted.dismiss(id, "bob");
+        } catch (IllegalStateException e) {
+            refused = e.getMessage().contains("Only warnings");
+        }
+        assertThat(refused).isTrue();
+
+        // dismissed and then cleared: resolved as usual, and the history keeps who dismissed it
+        restarted.evaluate(cfg(), prod(), snapshot("UP"), List.of(warn));
+        restarted.dismiss(id, "carol");
+        restarted.evaluate(cfg(), prod(), snapshot("UP"), List.of());
+        assertThat(env.store.alerts("RESOLVED", "prod", 10)).singleElement().satisfies(a -> assertThat(a.getDismissedBy()).isEqualTo("carol"));
+        assertThat(env.store.alerts("DISMISSED", "prod", 10)).isEmpty();
+        boolean gone = false;
+        try {
+            restarted.dismiss(id, "carol");
+        } catch (IllegalStateException e) {
+            gone = e.getMessage().contains("no longer open");
+        }
+        assertThat(gone).isTrue();
+    }
+
     /** A starting EBX raises no "down" alert; one raised before the restart stays open until EBX answers. */
     @Test
     void startingIsNeitherUpNorDown() {
@@ -94,6 +164,34 @@ class AlertEngineTest {
         env.alerts.evaluate(cfg(), prod(), s, List.of());
         assertThat(openKeys()).containsExactly("db-down");
         assertThat(s.getOverall()).isEqualTo("CRITICAL");
+    }
+
+    @Test
+    void disksAlmostFullOrSlowRaiseAlerts() {
+        ObsConfig.Thresholds th = cfg().getThresholds();
+        Snapshot.Disk ok = new Snapshot.Disk("repository", "OK", 100_000L, 50_000L, 50d, 0.4d, 3d, null, true, null, 0);
+        assertThat(AlertEngine.diskCandidates("prod", ok, th)).isEmpty();
+        Snapshot.Disk filling = new Snapshot.Disk("repository", "OK", 100_000L, 12_000L, 88d, 0.4d, null, 500d, false, null, 0);
+        assertThat(AlertEngine.diskCandidates("prod", filling, th)).singleElement().satisfies(c -> {
+            assertThat(c.ruleKey()).isEqualTo("disk-full:repository");
+            assertThat(c.severity()).isEqualTo(Alert.Severity.WARNING);
+            assertThat(c.detail()).contains("full in about 24 h");
+        });
+        Snapshot.Disk full = new Snapshot.Disk("logs", "OK", 100_000L, 3_000L, 97d, 0.4d, null, null, false, null, 0);
+        assertThat(AlertEngine.diskCandidates("prod", full, th)).singleElement().satisfies(c -> {
+            assertThat(c.ruleKey()).isEqualTo("disk-full:logs");
+            assertThat(c.severity()).isEqualTo(Alert.Severity.CRITICAL);
+            assertThat(c.title()).contains("EBX log folder");
+        });
+        // slow two checks in a row: nothing yet; the third: a warning
+        Snapshot.Disk slow2 = new Snapshot.Disk("repository", "OK", 100_000L, 50_000L, 50d, 4.2d, 25d, null, true, null, 2);
+        assertThat(AlertEngine.diskCandidates("prod", slow2, th)).isEmpty();
+        Snapshot.Disk slow3 = new Snapshot.Disk("repository", "OK", 100_000L, 50_000L, 50d, 4.2d, 25d, null, true, null, 3);
+        assertThat(AlertEngine.diskCandidates("prod", slow3, th)).extracting(AlertEngine.Candidate::ruleKey).containsExactly("disk-slow:repository");
+        assertThat(AlertEngine.diskCandidates("prod", slow3, th).get(0).detail()).contains("Read 4.2 ms, write 25 ms");
+        assertThat(AlertEngine.ms(0.42)).isEqualTo("0.42 ms");
+        Snapshot.Disk unreadable = new Snapshot.Disk("logs", "ERROR", null, null, null, null, null, null, false, "The folder cannot be reached from this service", 0);
+        assertThat(AlertEngine.diskCandidates("prod", unreadable, th)).extracting(AlertEngine.Candidate::ruleKey).containsExactly("disk-unreadable:logs");
     }
 
     @Test

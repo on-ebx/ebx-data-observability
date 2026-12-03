@@ -24,6 +24,8 @@ export function init() {
   $('saveMonitoring').onclick = function () {
     saveValues({ 'obs.edition': $('edSel').value, 'obs.interval': val('iPlatform'), 'obs.data-interval': val('iData'), 'obs.thresholds.slow-check': val('tSlow'),
       'obs.thresholds.heap-warning-percent': val('tHeapW'), 'obs.thresholds.heap-critical-percent': val('tHeapC'), 'obs.thresholds.gc-time-percent': val('tGc'),
-      'obs.thresholds.tomcat-threads-percent': val('tThreads'), 'obs.thresholds.http-5xx-percent': val('t5xx'), 'obs.thresholds.db-slow': val('tDb'), 'obs.thresholds.startup-grace': val('tStart') }, 'Monitoring settings saved');
+      'obs.thresholds.tomcat-threads-percent': val('tThreads'), 'obs.thresholds.http-5xx-percent': val('t5xx'), 'obs.thresholds.db-slow': val('tDb'), 'obs.thresholds.startup-grace': val('tStart'),
+      'obs.thresholds.disk-warning-percent': val('tDiskW'), 'obs.thresholds.disk-critical-percent': val('tDiskC'),
+      'obs.thresholds.disk-read-slow': val('tDiskRead'), 'obs.thresholds.disk-write-slow': val('tDiskWrite') }, 'Monitoring settings saved');
   };
 }

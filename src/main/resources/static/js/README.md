@@ -46,4 +46,4 @@ The report and configuration screens are written as native ES modules, one file 
 
 ## Optional checks
 
-`tools/js-check` uses Node with `acorn` and `eslint-scope`. It verifies that every name used in a module is declared there, imported, or a browser global, and that no imported name is assigned. Run it with `cd tools/js-check && npm install && node check.js`. The service itself doesn't need it.
+`tools/js-check` uses Node with `acorn` and `eslint-scope`. It verifies that every name used in a module is declared there, imported, or a browser global, and that no imported name is assigned. It also runs `packTiles` (the placement of frames in `layout.js`) on sample frames and checks that they never overlap and leave no empty space. Run it with `cd tools/js-check && npm install && node check.js`. The service itself doesn't need it.

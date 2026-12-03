@@ -94,7 +94,7 @@
       <div class="panel">
         <div class="row">
           <div><label>Status</label>
-            <select id="alertStatus"><option value="open">Open</option><option value="resolved">Resolved</option><option value="suppressed">Suppressed by known issue</option><option value="all">All</option></select>
+            <select id="alertStatus"><option value="open">Open</option><option value="resolved">Resolved</option><option value="suppressed">Suppressed by known issue</option><option value="dismissed">Dismissed</option><option value="all">All</option></select>
           </div>
           <div><label>Environment</label><select id="alertInstance"></select></div>
           <div class="auto"><button id="aiFleet" class="secondary"><svg class="i sm"><use href="#i-spark"/></svg>AI status summary</button></div>
@@ -240,6 +240,8 @@
                 <div class="fgrid">
                   <div class="field full"><label>EBX log folder (optional)</label><input id="wLogDir" placeholder="C:/ebx/home/ebxLog"></div>
                   <div class="field full"><label>ebx.properties (optional)</label><input id="wProps" placeholder="C:/ebx/home/ebx.properties"><div class="hint">Lets the module ping the same repository database EBX uses.</div></div>
+                  <div class="field full"><label>EBX repository folder (optional)</label><input id="wRepoDir" placeholder="read from ebx.repository.directory in ebx.properties"><div class="hint">Where EBX keeps its indexes. Its disk is watched: free space, read and write times. Leave empty to take it from ebx.properties.</div></div>
+                  <div class="field full"><label class="plain"><input type="checkbox" id="wDiskTest" checked> Test the disks of the repository and log folders</label><div class="hint">Once a minute, in a disk-test folder made inside each of them, a small file is written and forced to the disk, read back straight from the disk and deleted. Nothing else in EBX's folders is written.</div></div>
                 </div>
               </fieldset>
               <fieldset class="fsec">
@@ -390,6 +392,9 @@
             <div class="field"><label>Request threads busy %</label><input id="tThreads" placeholder="90"></div>
             <div class="field"><label>HTTP 5xx %</label><input id="t5xx" placeholder="5"></div>
             <div class="field"><label>Database slow after</label><input id="tDb" placeholder="500ms"></div>
+            <div class="field"><label>Disk used warning / critical %</label><div class="row"><input id="tDiskW" placeholder="85"><input id="tDiskC" placeholder="95"></div></div>
+            <div class="field"><label>Disk read slow after</label><input id="tDiskRead" placeholder="2ms"></div>
+            <div class="field"><label>Disk write slow after</label><input id="tDiskWrite" placeholder="10ms"><div class="hint">Times of the disk test. 3 slow checks in a row raise a warning.</div></div>
             <div class="field"><label>Time allowed to start</label><input id="tStart" placeholder="10m"><div class="hint">While EBX starts within this time, it shows Starting instead of a critical alert. Needs JMX; 0 turns it off.</div></div>
           </div>
           <div class="row admin-only"><div></div><div class="auto"><button id="saveMonitoring"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>

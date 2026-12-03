@@ -365,6 +365,12 @@ public class ConfigService {
         add(l, p + "logs", in.getLogs());
         add(l, p + "log-dir", in.getLogDir());
         add(l, p + "ebx-properties", in.getEbxProperties());
+        if (in.getStorage() != null) {
+            add(l, p + "storage.repository-dir", in.getStorage().getRepositoryDir());
+            if (!in.getStorage().isWriteTest()) {
+                add(l, p + "storage.write-test", "false");
+            }
+        }
         if (!in.isEnabled()) {
             add(l, p + "enabled", "false");
         }

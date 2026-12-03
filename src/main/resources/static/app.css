@@ -842,3 +842,10 @@ svg.vchart.small { height: 120px; }
 /* duotone: a light fill of the same colour inside closed outlines */
 :is(.th h3, .kpi .badge) :is(.i-mem, .i-cpu, .i-db, .i-server, .i-shield, .i-box, .i-layers, .i-monitor, .i-file, .i-clock, .i-timer, .i-globe, .i-siren, .i-warn, .i-alert, .i-coffee) { fill: currentColor; fill-opacity: .14; }
 
+/* disks of EBX and database space (detail) */
+.disk + .disk { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.dkhead { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.inline .big { font-size: 22px; font-weight: 700; }
+[data-key="dbspace"] .fix { color: #145C40; background: var(--ok-bg); border-radius: 6px; padding: 8px 10px; font-size: 13px; display: flex; gap: 6px; align-items: flex-start; }
+
+#alertRows .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }

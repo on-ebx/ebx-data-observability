@@ -44,6 +44,32 @@ public final class EbxPropertiesReader {
                 blankToNull(expand(props, "ebx.persistence.table.prefix")));
     }
 
+    /**
+     * The EBX repository folder (ebx.repository.directory) of an ebx.properties, with ${...} filled in; a relative path
+     * is taken from ebx.home (or the file's folder). Null when the setting is missing.
+     */
+    public static String repositoryDirectory(String path) throws IOException {
+        Path p = Path.of(path);
+        Properties props = new Properties();
+        try (Reader r = Files.newBufferedReader(p, StandardCharsets.ISO_8859_1)) {
+            props.load(r);
+        }
+        String home = props.getProperty("ebx.home");
+        if ((home == null || home.isBlank()) && p.getParent() != null) {
+            props.setProperty("ebx.home", p.getParent().toString().replace('\\', '/'));
+        }
+        String dir = blankToNull(expand(props, "ebx.repository.directory"));
+        if (dir == null) {
+            return null;
+        }
+        Path d = Path.of(dir);
+        if (!d.isAbsolute()) {
+            String base = props.getProperty("ebx.home");
+            d = Path.of(base == null || base.isBlank() ? "." : base).resolve(d);
+        }
+        return d.normalize().toString();
+    }
+
     private static String blankToNull(String v) {
         return v == null || v.isBlank() ? null : v;
     }

@@ -1,0 +1,151 @@
+package com.on.ebx.observability.collect;
+
+import com.on.ebx.observability.config.ObsConfig;
+import com.on.ebx.observability.harness.TestEnv;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** The disks of EBX: space, fill rate and the disk test in a disk-test folder of its own inside each folder. */
+class DiskProbeTest {
+
+    @TempDir
+    Path dir;
+
+    private ObsConfig.Instance instance(Path props, Path logs, Path repo, boolean diskTest) {
+        ObsConfig.Instance in = new ObsConfig.Instance();
+        in.setId("prod");
+        in.setEbxProperties(props == null ? null : props.toString());
+        in.setLogDir(logs == null ? null : logs.toString());
+        in.getStorage().setRepositoryDir(repo == null ? null : repo.toString());
+        in.getStorage().setWriteTest(diskTest);
+        return in;
+    }
+
+    @Test
+    void theRepositoryFolderIsReadFromEbxProperties() throws Exception {
+        Path home = Files.createDirectories(dir.resolve("ebx-home"));
+        Path props = home.resolve("ebx.properties");
+        Files.writeString(props, "ebx.repository.directory=${ebx.home}/ebxRepository\n");
+        assertThat(DiskProbe.repositoryDir(instance(props, null, null, true))).isEqualTo(home.resolve("ebxRepository").normalize().toString());
+        Files.writeString(props, "ebx.repository.directory=data/repo\n");
+        assertThat(DiskProbe.repositoryDir(instance(props, null, null, true))).isEqualTo(home.resolve("data/repo").normalize().toString());
+        // set by hand: wins over ebx.properties
+        assertThat(DiskProbe.repositoryDir(instance(props, null, dir.resolve("other"), true))).isEqualTo(dir.resolve("other").toString());
+        Files.writeString(props, "ebx.persistence.url=jdbc:h2:mem:x\n");
+        assertThat(DiskProbe.repositoryDir(instance(props, null, null, true))).isNull();
+    }
+
+    @Test
+    void theDiskTestIsOnByDefault() {
+        assertThat(new ObsConfig.Instance().getStorage().isWriteTest()).isTrue();
+        assertThat(new ObsConfig.Thresholds().getDiskReadSlow()).isEqualTo(Duration.ofMillis(2));
+        assertThat(new ObsConfig.Thresholds().getDiskWriteSlow()).isEqualTo(Duration.ofMillis(10));
+    }
+
+    @Test
+    void eachFolderIsTestedInItsOwnDiskTestFolderAndNothingElseIsWritten() throws Exception {
+        Path repo = Files.createDirectories(dir.resolve("repo/indexes"));
+        Files.write(repo.resolve("segment_1"), new byte[200_000]);
+        Path logs = Files.createDirectories(dir.resolve("logs"));
+        Files.writeString(logs.resolve("kernel.log"), "started\n");
+        try (TestEnv env = new TestEnv(dir, TestEnv.instance("prod", "prod", "http://127.0.0.1:1", dir))) {
+            DiskProbe p = new DiskProbe(env.store);
+            ObsConfig.Instance in = instance(null, logs, dir.resolve("repo"), true);
+            List<Snapshot.Disk> disks = p.check(env.config.get(), in, true);
+            assertThat(disks).extracting(Snapshot.Disk::kind).containsExactly(DiskProbe.REPOSITORY, DiskProbe.LOGS);
+            for (Snapshot.Disk d : disks) {
+                assertThat(d.status()).isEqualTo("OK");
+                assertThat(d.error()).isNull();
+                assertThat(d.totalMb()).isPositive();
+                assertThat(d.usedPercent()).isBetween(0d, 100d);
+                assertThat(d.writeTest()).isTrue();
+                assertThat(d.writeMs()).isNotNull();
+                assertThat(d.readMs()).isNotNull();
+            }
+            // only an empty disk-test folder is added, nothing else is touched
+            for (Path f : List.of(dir.resolve("repo"), logs)) {
+                try (var left = Files.list(f.resolve(DiskProbe.TEST_FOLDER))) {
+                    assertThat(left).isEmpty();
+                }
+            }
+            try (var files = Files.walk(dir.resolve("repo"))) {
+                assertThat(files.filter(Files::isRegularFile).map(f -> f.getFileName().toString())).containsExactly("segment_1");
+            }
+            // not due again yet: the same figures
+            assertThat(p.check(env.config.get(), in, false)).isSameAs(p.check(env.config.get(), in, false));
+        }
+    }
+
+    @Test
+    void withTheTestOffNothingIsWritten() throws Exception {
+        Path repo = Files.createDirectories(dir.resolve("repo"));
+        Files.writeString(repo.resolve("a.idx"), "x");
+        try (TestEnv env = new TestEnv(dir, TestEnv.instance("prod", "prod", "http://127.0.0.1:1", dir))) {
+            Snapshot.Disk d = new DiskProbe(env.store).check(env.config.get(), instance(null, null, repo, false), true).get(0);
+            assertThat(d.status()).isEqualTo("OK");
+            assertThat(d.writeTest()).isFalse();
+            assertThat(d.writeMs()).isNull();
+            assertThat(d.readMs()).isNotNull();
+            assertThat(repo.resolve(DiskProbe.TEST_FOLDER)).doesNotExist();
+        }
+    }
+
+    @Test
+    void aMissingFolderIsReportedWithoutItsPath() throws Exception {
+        try (TestEnv env = new TestEnv(dir, TestEnv.instance("prod", "prod", "http://127.0.0.1:1", dir))) {
+            Path gone = dir.resolve("secret-share/repo");
+            Snapshot.Disk d = new DiskProbe(env.store).check(env.config.get(), instance(null, null, gone, true), true).get(0);
+            assertThat(d.status()).isEqualTo("ERROR");
+            assertThat(d.error()).doesNotContain("secret-share");
+            assertThat(gone).doesNotExist();
+        }
+    }
+
+    @Test
+    void aTestFolderThatCannotBeMadeIsSaidButTheDiskIsStillMeasured() throws Exception {
+        Path repo = Files.createDirectories(dir.resolve("repo"));
+        Files.writeString(repo.resolve(DiskProbe.TEST_FOLDER), "a file where the folder should be");
+        try (TestEnv env = new TestEnv(dir, TestEnv.instance("prod", "prod", "http://127.0.0.1:1", dir))) {
+            Snapshot.Disk d = new DiskProbe(env.store).check(env.config.get(), instance(null, null, repo, true), true).get(0);
+            assertThat(d.status()).isEqualTo("OK");
+            assertThat(d.writeMs()).isNull();
+            assertThat(d.readMs()).isNotNull();
+            assertThat(d.error()).contains("Disk test failed");
+        }
+    }
+
+    @Test
+    void theFillRateIsALineThroughHalfAnHourOrMore() {
+        long now = 10_000_000_000L;
+        List<long[]> pts = new ArrayList<>();
+        // 1,000 MB free, shrinking 120 MB an hour, a point a minute for 20 minutes: too short to say
+        for (int m = 20; m >= 0; m--) {
+            pts.add(new long[] {now - m * 60_000L, 1000 + 2L * m});
+        }
+        assertThat(DiskProbe.slope(pts, now)).isNull();
+        pts.clear();
+        for (int m = 40; m >= 0; m--) {
+            pts.add(new long[] {now - m * 60_000L, 1000 + 2L * m});
+        }
+        assertThat(DiskProbe.slope(pts, now)).isEqualTo(120d);
+        // a big file deleted in the last minute moves the line, not into a wild figure
+        pts.set(pts.size() - 1, new long[] {now, 9000});
+        assertThat(DiskProbe.slope(pts, now)).isLessThan(0d).isGreaterThan(-15_000d);
+    }
+
+    @Test
+    void timesUnderOneMillisecondCompareWithTheLimits() {
+        assertThat(DiskProbe.over(2.5, Duration.ofMillis(2))).isTrue();
+        assertThat(DiskProbe.over(1.99, Duration.ofMillis(2))).isFalse();
+        assertThat(DiskProbe.over(null, Duration.ofMillis(2))).isFalse();
+        assertThat(DiskProbe.ms(1_234_567)).isEqualTo(1.23);
+    }
+}

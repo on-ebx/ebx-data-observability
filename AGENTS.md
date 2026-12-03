@@ -10,7 +10,7 @@ An ON EBX accelerator: a standalone Spring Boot service that watches one or many
 (REST, log folders, JMX, a read-only database ping) and shows a live report, alerts, diagnostics and AI summaries.
 Nothing is installed inside EBX, and the EBX account it uses is read-only.
 
-- Java 21, Spring Boot 4.2 (Spring Framework 7, Spring Security 7, Tomcat 11), Maven, DuckDB for the history.
+- Java 17 or later (compiled for 17, built and tested on 17 and 21: use no API newer than Java 17), Spring Boot 4.2 (Spring Framework 7, Spring Security 7, Tomcat 11), Maven, DuckDB for the history.
 - Jackson 3: `tools.jackson.databind.*` (the annotations stay `com.fasterxml.jackson.annotation.*`).
 - Screens: plain ES modules in `src/main/resources/static/js`, no npm and no build step; joined into `/app.js` at
   start by `web/AppScript.java`. Rules in `src/main/resources/static/js/README.md`.

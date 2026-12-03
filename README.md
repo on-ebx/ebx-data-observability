@@ -105,7 +105,7 @@ No company AI yet? **Configuration → AI → Quick setup** fills in a free serv
 
 ## Build
 
-You need Java 21 and Maven 3.9 or later.
+You need Java 17 or later (21 recommended) and Maven 3.9 or later. The code is compiled for Java 17, so the jar runs on 17, 21 and later; CI builds and tests it on both 17 and 21.
 
 ```
 mvn package
@@ -129,7 +129,7 @@ The harness lives in `src/test/java/com/on/ebx/observability/harness`:
 
 The tests never touch a real EBX, database or your own `ebx-data-observability.properties`. A coverage report is written to `target/site/jacoco/index.html`. To skip the integration tests, use `-DskipITs`; to skip all tests, use `-DskipTests`.
 
-**On GitHub:** `.github/workflows/build.yml` runs `mvn -B verify` (unit and integration tests, enforcer rules) and the page-module check (`tools/js-check`) on every pull request and on `main`, and keeps the release zip as a build artifact. Dependabot (`.github/dependabot.yml`) opens weekly pull requests for newer Maven libraries and GitHub Actions; H2 stays at the version of the EBX 6.3 server.
+**On GitHub:** `.github/workflows/build.yml` runs `mvn -B verify` (unit and integration tests, enforcer rules) on Java 17 and on Java 21, and the page-module check (`tools/js-check`), on every pull request and on `main`, and keeps the release zip as a build artifact. Dependabot (`.github/dependabot.yml`) opens weekly pull requests for newer Maven libraries and GitHub Actions; H2 stays at the version of the EBX 6.3 server.
 
 Tests in the normal build check behaviour only, never speed, so a busy or slow machine cannot fail it. Speed budgets are tagged `@Tag("performance")` (for example `ObsStorePerformanceIT`) and run only on request:
 
@@ -580,7 +580,7 @@ The texts are in message files under `src/main/resources/static/i18n/`:
 
 ## Standalone package (another Windows, macOS or Linux machine)
 
-`mvn clean package` writes one application jar (`target/ebx-data-observability.jar`) and the release zip `target/ebx-data-observability-<version>.zip` (the scripts of `src/main/dist/` plus that jar). Unzip it on any machine with Java 21 (or copy a Java runtime into its `jre/` folder) and run `start.bat` or `./start.sh`; `stop`, `restart`, `status` and `encrypt` scripts sit next to it, and `service/` holds Windows (WinSW), Linux (systemd) and macOS (launchd) service files. On a server without a browser, the first start prints a one-time setup address to open from another machine. See `src/main/dist/README.md`, the read-me of the package.
+`mvn clean package` writes one application jar (`target/ebx-data-observability.jar`) and the release zip `target/ebx-data-observability-<version>.zip` (the scripts of `src/main/dist/` plus that jar). Unzip it on any machine with Java 17 or later, 21 recommended (or copy a Java runtime into its `jre/` folder) and run `start.bat` or `./start.sh`; `stop`, `restart`, `status` and `encrypt` scripts sit next to it, and `service/` holds Windows (WinSW), Linux (systemd) and macOS (launchd) service files. On a server without a browser, the first start prints a one-time setup address to open from another machine. See `src/main/dist/README.md`, the read-me of the package.
 
 ## Start, stop, restart
 

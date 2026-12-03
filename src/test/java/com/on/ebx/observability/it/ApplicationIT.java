@@ -169,6 +169,11 @@ class ApplicationIT {
         assertThat(anonymous().getForEntity("/api/v1/fleet").getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(viewer().getForEntity("/api/v1/fleet").getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(viewer().postForEntity("/api/v1/collect", null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        // dismissing a warning: administrators only; an alert that is not open says so (409)
+        assertThat(viewer().postForEntity("/api/v1/admin/alerts/nope/dismiss", null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        Res gone = admin().postForEntity("/api/v1/admin/alerts/nope/dismiss", null);
+        assertThat(gone.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(gone.getBody()).contains("no longer open");
     }
 
     @Test

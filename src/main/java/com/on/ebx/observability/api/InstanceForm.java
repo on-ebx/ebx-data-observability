@@ -15,13 +15,14 @@ public record InstanceForm(String id, String environment, String baseUrl, String
                            @JsonAlias("tomcatLogDir") String serverLogDir,
                            Boolean jmxEnabled, Boolean jmxLocal, String jmxLocalMatch, Integer jmxLocalHttpPort, String jmxUrl, String jmxHost,
                            Integer jmxPort, String jmxUser, String jmxPassword, String label, String serverType, String jmxClientJar,
-                           String tlsCertificate) {
+                           String tlsCertificate, String repositoryDir, Boolean diskTest) {
 
     /** The same form with the id and name the service settled on. */
     public InstanceForm withIdAndLabel(String newId, String newLabel) {
         return new InstanceForm(newId, environment, baseUrl, user, password, logs, logDir, ebxProperties, enabled, databaseEnabled,
                 databaseSource, databaseUrl, databaseUser, databasePassword, serverLogDir, jmxEnabled, jmxLocal, jmxLocalMatch,
-                jmxLocalHttpPort, jmxUrl, jmxHost, jmxPort, jmxUser, jmxPassword, newLabel, serverType, jmxClientJar, tlsCertificate);
+                jmxLocalHttpPort, jmxUrl, jmxHost, jmxPort, jmxUser, jmxPassword, newLabel, serverType, jmxClientJar, tlsCertificate,
+                repositoryDir, diskTest);
     }
 
     public ObsConfig.Instance toInstance() {
@@ -62,6 +63,8 @@ public record InstanceForm(String id, String environment, String baseUrl, String
         j.setUser(trim(jmxUser));
         j.setPassword(trim(jmxPassword));
         j.setClientJar(trim(jmxClientJar));
+        in.getStorage().setRepositoryDir(trim(repositoryDir));
+        in.getStorage().setWriteTest(diskTest == null || diskTest);
         return in;
     }
 }

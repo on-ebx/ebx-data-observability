@@ -2,7 +2,10 @@ package com.on.ebx.observability.config;
 
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -33,6 +36,20 @@ class ConfigValidatorTest {
         assertThat(has(validate(BASE + "obs.thresholds.startup-grace=0\n"), ConfigValidator.Level.WARNING, "startup-grace")).isFalse();
         assertThat(has(validate(BASE + "obs.thresholds.startup-grace=-5m\n"), ConfigValidator.Level.WARNING, "startup-grace")).isTrue();
         assertThat(has(validate(BASE + "obs.thresholds.startup-grace=3h\n"), ConfigValidator.Level.WARNING, "startup-grace")).isTrue();
+    }
+
+    @Test
+    void diskLimitsAndTheRepositoryFolderAreChecked(@TempDir Path tmp) throws Exception {
+        assertThat(has(validate(BASE), ConfigValidator.Level.WARNING, "disk-")).isFalse();
+        assertThat(has(validate(BASE + "obs.thresholds.disk-read-slow=0ms\n"), ConfigValidator.Level.WARNING, "disk-read-slow")).isTrue();
+        assertThat(has(validate(BASE + "obs.thresholds.disk-write-slow=-1ms\n"), ConfigValidator.Level.WARNING, "disk-write-slow")).isTrue();
+        assertThat(has(validate(BASE + "obs.thresholds.disk-read-slow=5ms\nobs.thresholds.disk-write-slow=20ms\n"),
+                ConfigValidator.Level.WARNING, "disk-")).isFalse();
+        Path repo = Files.createDirectories(tmp.resolve("ebxRepository"));
+        assertThat(has(validate(BASE + "obs.instances[0].storage.repository-dir=" + repo.toString().replace('\\', '/') + "\n"),
+                ConfigValidator.Level.WARNING, "storage.repository-dir")).isFalse();
+        assertThat(has(validate(BASE + "obs.instances[0].storage.repository-dir=" + tmp.resolve("missing").toString().replace('\\', '/') + "\n"),
+                ConfigValidator.Level.WARNING, "storage.repository-dir")).isTrue();
     }
 
     @Test

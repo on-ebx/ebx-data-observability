@@ -83,6 +83,7 @@ export function loadConfig() {
     var t = c.thresholds || {};
     $('tSlow').value = t.slowCheck || ''; $('tStart').value = t.startupGrace || ''; $('tHeapW').value = t.heapWarningPercent || ''; $('tHeapC').value = t.heapCriticalPercent || ''; $('tGc').value = t.gcTimePercent || '';
     $('tThreads').value = t.tomcatThreadsPercent || ''; $('t5xx').value = t.http5xxPercent || ''; $('tDb').value = t.dbSlow || '';
+    $('tDiskW').value = t.diskWarningPercent || ''; $('tDiskC').value = t.diskCriticalPercent || ''; $('tDiskRead').value = t.diskReadSlow || ''; $('tDiskWrite').value = t.diskWriteSlow || '';
     $('dataEvery').textContent = dur(durSeconds(c.dataInterval) || 300);
     $('cfgMetrics').innerHTML = '<div>Prometheus: ' + (c.metrics.prometheus ? chip('on', 'OK') + ' <code>' + esc(location.origin) + '/actuator/prometheus</code>' : chip('off')) + '</div>' +
       '<div>OTLP push: ' + (c.metrics.otlp ? chip('on', 'OK') : chip('off')) + '</div><div class="hint">Works with Grafana, Datadog, Dynatrace, Splunk and Elastic.</div>';

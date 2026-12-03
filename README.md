@@ -37,6 +37,7 @@ Platform checks run every `obs.interval` (default 5 s); data checks every `obs.d
 | Feature | Keys | What it does |
 |---|---|---|
 | Deeper database checks | `obs.full.database.*` | Every `interval` (default 5 min), read-only statistics. PostgreSQL uses `pg_stat_activity`; Oracle uses `v$session` and `v$parameter` (needs SELECT on those views); SQL Server and Azure SQL use `sys.dm_exec_*`; H2 uses `INFORMATION_SCHEMA.SESSIONS`. It measures connections against the limit, queries running longer than `long-query`, blocked sessions and database size. Alerts: `db-connections`, `db-long-queries`, `db-blocking`. It is skipped for environments whose database monitoring is off. |
+| Database space | `obs.full.database.reclaim-interval`, `reclaim-note-mb` | Every `reclaim-interval` (default 1 h), estimates how much space the EBX tables could give back, from read-only statistics. See [Database space](#database-space-full). |
 | Archive | `obs.full.archive.*` | Every `interval`, copies new samples, events and alerts from the local DuckDB store into `<prefix>SAMPLES`, `<prefix>EVENTS` and `<prefix>ALERTS` in the given database. The target can be PostgreSQL, Oracle, SQL Server, Azure SQL or H2. Tables are created on first use. |
 | On-call | `obs.full.oncall.*` | Critical alerts in the listed `environments` are sent to the on-call tool, and resolved there when they clear. PagerDuty uses Events v2 with a dedup key per alert; Opsgenie opens and closes alerts by alias; ServiceNow creates an incident and resolves the same incident later. |
 | Detailed JVM view | `obs.full.jmx.*` | Every `interval` (default 30 s), memory pools, garbage collectors, loaded classes, open files, web sessions, Tomcat request processors and JDBC pools. |
@@ -73,6 +74,16 @@ Alerts are on for every environment by default. An administrator can turn them o
 - **History:** each change is written to Events.
 - **In the settings file:** `obs.instances[n].alerting.enabled=false` with `alerting.off-until`, `off-by`, `off-at` and `off-reason`.
 
+### Dismissing a warning
+
+On the **Alerts** tab, an administrator can **Dismiss** an open warning, one at a time, for example a disk known to be nearly full that is already being dealt with.
+
+- **While its problem lasts:** the warning stays dismissed. No reminder is sent, it is left out of the open alerts and of the environment's warning count, so the card goes back to green when nothing else is wrong. It is still updated (last seen, checks), and the **Dismissed** filter shows it with who dismissed it and when.
+- **When the problem clears:** it is resolved as usual. The history keeps who dismissed it.
+- **If it turns critical:** it opens again, and the critical alert is sent as usual. Critical alerts cannot be dismissed: use a known issue or **Turn alerts off** for those.
+- **Open again** puts a dismissed warning back among the open alerts (no message is sent again).
+- Dismissed warnings are kept over a restart of the service. Each dismissal is written to Events.
+
 ### Enterprise LLM
 
 `obs.ai.llm.provider=openai-compatible` with `endpoint`, `api-key`, optional `proxy`, `headers.<name>`, `timeout`, `reasoning-effort` and `allow-log-text=false` to keep log text out of prompts. **Configuration → AI → Test connection** checks the connection; an error answer says what it means (key refused, model not found, quota reached) with the provider's own message.
@@ -108,7 +119,7 @@ This produces `target/ebx-data-observability.jar` and runs the unit tests.
 
 | Phase | Tests | What they cover |
 |---|---|---|
-| `test` (surefire, `*Test`) | `ConfigBindTest`, `ConfigValidatorTest`, `PropertiesFileEditorTest`, `IgnoreRuleServiceTest`, `AlertEngineTest`, `EbxJsonTest`, `LogTailerTest`, `AppServerTest`, `StartupStatusTest`, `RedactionTest`, `NotificationFormatTest` | Properties binding (Lite and `obs.full.*`), configuration warnings, file editing that keeps comments, known-issue rules, the alert life cycle and the JVM / Tomcat / database alerts, EBX response parsing, EBX / Tomcat / JBoss / Liberty / access log parsing, recognizing each application server and reading its JMX figures, the STARTING status of an EBX that is starting, AI redaction |
+| `test` (surefire, `*Test`) | `ConfigBindTest`, `ConfigValidatorTest`, `PropertiesFileEditorTest`, `IgnoreRuleServiceTest`, `AlertEngineTest`, `EbxJsonTest`, `LogTailerTest`, `AppServerTest`, `StartupStatusTest`, `RedactionTest`, `NotificationFormatTest`, `DiskProbeTest`, `DeepDatabaseProbeTest` | Properties binding (Lite and `obs.full.*`), configuration warnings, file editing that keeps comments, known-issue rules, the alert life cycle and the JVM / Tomcat / database alerts, EBX response parsing, EBX / Tomcat / JBoss / Liberty / access log parsing, recognizing each application server and reading its JMX figures, the STARTING status of an EBX that is starting, AI redaction, the disk checks (space, read time, write test that never writes in EBX folders), the read-only database space statements |
 | `integration-test` + `verify` (failsafe, `*IT`) | `CollectorIT`, `JmxIT`, `ApplicationIT` | Full collection cycles against a fake EBX: Lite checks, Tomcat and JBoss logs and HTTP 5xx; deeper database checks and archive on H2, failover. Also remote JMX against a test JMX port, and the whole service on a random port (roles, report API, edition switch, known-issue API, saved views and the series of several environments, Prometheus, MCP) |
 
 The harness lives in `src/test/java/com/on/ebx/observability/harness`:
@@ -279,6 +290,39 @@ Database monitoring is on by default. To keep the module away from the repositor
 
 This stops the database ping and the heartbeat alerts for that environment. In Full it also stops the deeper database checks, and that environment's standby can then only be activated by hand (automatic failover needs the database).
 
+### Disks of EBX: repository and log folders
+
+Every `obs.thresholds.disk-interval` (default 1 min), each environment's EBX repository folder and EBX log folder are checked:
+
+- **Space:** used percent and free space of the disk holding the folder, and how fast it fills: a straight line through the last hour of figures, shown after 30 minutes, with when the disk would be full at that pace (a disk whose free space grows says *not filling*).
+- **Disk test (on by default):** in a `disk-test` folder the service makes inside each of the two folders, a 64 KB file is written and forced to the disk (**write time**: what EBX does when it writes its indexes), read back straight from the disk, past the system's file cache where the system allows it (**read time**), and deleted. Each disk is so timed on its own, to 0.01 ms. Nothing else in EBX's folders is written; the `disk-test` folder holds no file between checks. The service's account needs write access to both folders; when the folder cannot be made, the panel says so and the read time is that of the folder's newest file instead.
+- With `obs.instances[n].storage.write-test=false` (or **Test the disks of the repository and log folders** unticked in the environment), there are no `disk-test` folders and nothing is written.
+
+| Key | Meaning |
+|---|---|
+| `obs.instances[n].storage.repository-dir` | The EBX repository folder (`ebx.repository.directory`, where EBX 6 keeps its indexes). Empty: read from `ebx.properties` (`${ebx.home}` and relative paths are resolved) |
+| `obs.instances[n].storage.write-test` | `true` (default): the disk test runs in a `disk-test` folder inside each folder. `false`: no disk test |
+| `obs.thresholds.disk-warning-percent` / `disk-critical-percent` | Used space that raises a warning (85) or a critical alert (95) |
+| `obs.thresholds.disk-read-slow` / `disk-write-slow` | A read slower than 2ms or a write slower than 10ms counts as slow; 3 slow checks in a row raise a warning. Also in **Configuration → Monitoring** |
+| `obs.thresholds.disk-interval` | How often the disks are checked (1m) |
+
+Alerts: `disk-full:<kind>`, `disk-slow:<kind>` and `disk-unreadable:<kind>` (`kind` is `repository` or `logs`); the advice says what to do. Each check has a 10 s limit: a folder that does not answer (a network share that is gone) is not asked again until it answers, so the other checks are never held up.
+
+The figures are what this service sees. When it runs on another machine and the folders are network shares, they measure the share and the network, not the EBX server's own disk: run the service on the EBX server for the server's figures. The folders are shown to administrators only; the screens of viewers show the figures without paths.
+
+### Database space (Full)
+
+In Full, every `obs.full.database.reclaim-interval` (1h) the service estimates how much space the EBX tables could give back, from read-only statistics. It never cleans anything: it says which tables to look at and what to run.
+
+| Database | Read from | Estimate |
+|---|---|---|
+| PostgreSQL | `pg_stat_user_tables`, `pg_total_relation_size` | Dead rows of each table, their share of its size; last (auto)vacuum |
+| SQL Server, Azure SQL | `sys.allocation_units`, `sys.database_files` | Pages reserved but unused per table, plus free space in the data files |
+| Oracle | `user_tables`, `user_segments` | Segment size minus rows × average row length (from the last statistics); last analysed |
+| H2 | - | Not available |
+
+Only tables starting with the EBX table prefix are listed (the 10 with the most to give back, 1 MB or more). The **Database space** frame shows the total, the tables and the usual action: `VACUUM (ANALYZE)` for PostgreSQL (only `VACUUM FULL` gives space back to the disk, and it locks the table), an index rebuild for SQL Server, `ALTER TABLE ... SHRINK SPACE` for Oracle. Plan them with your DBA. Above `obs.full.database.reclaim-note-mb` (1024) an advice note is added. The gauge `ebx_obs_db_reclaimable_mb` has the total.
+
 ### Failover to a hot standby EBX
 
 **Configuration → Failover.** The rules for automatic failover: failed checks in a row (5), cooldown (30m), and how long to wait for the take-over (5m). Below, one collapsible section per environment (with **Expand all** / **Collapse all**), each with its own standby settings, optional:
@@ -338,6 +382,8 @@ Each environment has a **name** (`label`) and an **id**:
 
 - The name is what the report and alerts show. Any text works, spaces and dots included: `Production EU 6.3`.
 - The id is the internal key for history, alerts and addresses. On screen it is made from the name (`production-eu-6-3`, with `-2` added if taken) and never changes, so renaming an environment keeps its history. In the file, keep `id` as it is and change `label`.
+
+In **EBX files**, **EBX repository folder** (empty: read from `ebx.properties`) and **Test the disks of the repository and log folders** (ticked by default) set the disks that are checked; see [Disks of EBX](#disks-of-ebx-repository-and-log-folders).
 
 **Find EBX on this machine** shows each EBX with its address. When its server listens on both HTTP and HTTPS, the card has an **Address** choice (HTTP first); the JMX port is filled in from the address picked, and follows the EBX address when you change its port later.
 
@@ -574,6 +620,7 @@ Other settings file: `set OBS_CONFIG=C:\path\my.properties` before starting. To 
 | `/actuator/prometheus` | metrics token or viewer (`obs.metrics.prometheus.public=true` opens it) | Prometheus scrape; metrics start with `ebx_obs_` |
 | `/actuator/health` | open | Liveness of the module itself |
 | `/api/v1/admin/diagnostics/{id}/...` | admin | Thread dump, class histogram, garbage collection and flight recording of an environment's EBX JVM |
+| `/api/v1/admin/alerts/{id}/dismiss`, `/reopen` | admin | `POST`: dismisses an open warning (409 for a critical alert or one no longer open), or opens it again |
 | `/api/v1/admin/service/status` | admin | Memory of this service (Java heap, history database, other Java memory), threads and uptime |
 | `/api/v1/admin/service/logs?days=1` | admin | The service's own log files as a zip (`days` 1, 7, 30, or 0 for all); `/logs/info?days=` gives their count and size |
 | `/api/v1/admin/diagnostics/{id}/logs` | admin | Log zips: `POST ?from=&to=&logs=critical\|full` starts one, `GET` lists them, `GET /{job}/download` downloads, `DELETE /{job}` cancels or deletes |
@@ -612,7 +659,8 @@ Useful series include:
 - `ebx_obs_jvm_threads`;
 - `ebx_obs_tomcat_busy_threads` (the server's busy request threads, whichever server it is: the name stays for existing dashboards);
 - `ebx_obs_tomcat_http_5xx` (the same for HTTP 5xx answers);
-- in Full, `ebx_obs_db_connections`, `ebx_obs_db_long_queries` and `ebx_obs_db_blocked_sessions`.
+- `ebx_obs_disk_used_percent`, `ebx_obs_disk_free_mb`, `ebx_obs_disk_read_ms` and `ebx_obs_disk_write_ms` (also labelled `kind`: `repository` or `logs`);
+- in Full, `ebx_obs_db_connections`, `ebx_obs_db_long_queries`, `ebx_obs_db_blocked_sessions` and `ebx_obs_db_reclaimable_mb`.
 
 Each one is labelled with `instance` and `environment`.
 
@@ -660,6 +708,7 @@ Arrange the **Overview** your way; it is saved for your sign-in (so it follows y
 - **Live trends** of an environment: each chart can be moved by its handle and resized by its corner the same way (a taller chart draws its line taller). The order and sizes are saved and apply to every environment.
 - **Layout**: *Standard*, *Compact* (more, smaller cards), *Environments first*, *Charts first*, or *Wall screen* (big text, full width). Tick **Tiles**, **Charts** and **Environments** to show or hide each section.
 - **Hide**: the eye button next to the handle of a tile, an Overview chart, a frame of an environment's detail (Memory pools, Garbage collectors, the application server's requests and pools, How long each check took...) or a live trend chart takes it off the screen. A **Hidden:** line takes its place, naming what is hidden: click a name to show it again, or **Show all**. A hidden chart is not drawn and asks the server for nothing; its data is still collected and its alerts still raised. **What needs attention** cannot be hidden. What is hidden in an environment's detail is hidden for every environment.
+- **No empty space**: the frames of an environment's detail are placed in their order where the columns they need are free highest up. A frame beside a taller one is stretched down to the next frame, and a few columns no other frame could use are given to the frame beside them, so no empty band is left between frames at any width.
 - **Reset layout** goes back to the standard layout: order, sizes and sections, and shows everything hidden.
 
 The layout belongs to the account: when several people share one sign-in (a wall screen, a shared viewer), a change by one of them shows for all of them.

@@ -1,5 +1,5 @@
 /* Drill-down for one environment. */
-import { $, RANGES, ago, api, chip, dur, envOpt, esc, gb, grip, hider, ic, level, nm, num, pct, safeUrl, state, time } from './core.js';
+import { $, RANGES, ago, api, chip, dur, envOpt, esc, gb, grip, hider, ic, level, meter, nm, num, pct, safeUrl, state, time } from './core.js';
 import { applyOrder, fitItems, isOff, masonry, offBarHtml, orderedKeys, patch, swap } from './layout.js';
 import { loadFleet, statusChip } from './fleet.js';
 import { alertingButton, alertsOffText, wireAlerting, wouldRaiseText } from './alerting.js';
@@ -23,8 +23,46 @@ export var CHARTS = [
   ['EBX response', 'health_latency_ms', ' ms'], ['Database response', 'db_latency_ms', ' ms'], ['Heap used', 'jvm_heap_percent', ' %'],
   ['GC time', 'jvm_gc_time_percent', ' %'], ['JVM CPU', 'jvm_cpu_percent', ' %'], ['Busy request threads', 'tomcat_busy_threads', ''],
   ['Requests per minute', 'http_requests_per_min', ''], ['HTTP 5xx per minute', 'http_5xx_per_min', ''], ['Repository heartbeat', 'db_heartbeat_ms', ' ms'],
-  ['Free machine RAM', 'machine_free_ram_mb', ' MB']
+  ['Free machine RAM', 'machine_free_ram_mb', ' MB'], ['Repository disk used', 'disk_repository_used_percent', ' %'],
+  ['Repository disk read', 'disk_repository_read_ms', ' ms'], ['Repository disk write', 'disk_repository_write_ms', ' ms'],
+  ['Log disk used', 'disk_logs_used_percent', ' %']
 ];
+var DISK_NAMES = { repository: 'EBX repository folder', logs: 'EBX log folder' };
+/** A disk time: 0.42 ms, 3.1 ms, 45 ms. */
+function diskMs(v) { return v === null || v === undefined ? null : (v < 1 ? v.toFixed(2) : v < 10 ? v.toFixed(1) : String(Math.round(v))) + ' ms'; }
+/** One disk of EBX: how full, how fast it fills, and the read and write times of the disk test. */
+function diskBlock(d) {
+  var head = '<div class="dkhead"><b>' + esc(DISK_NAMES[d.kind] || d.kind) + '</b>' + (d.status === 'OK' ? '' : ' ' + chip('ERROR')) + '</div>';
+  if (d.status !== 'OK') return '<div class="disk">' + head + '<div class="hint tcrit">' + esc(d.error || '') + '</div></div>';
+  var r = d.fillMbPerHour;
+  var fill = r === null || r === undefined ? 'measured after 30 minutes' : Math.abs(r) < 1 ? 'stable' : r < 0 ? 'not filling'
+    : '+' + gb(r * 24) + ' a day' + (d.freeMb ? ' · full in about ' + dur(Math.round(d.freeMb / r * 3600)) : '');
+  return '<div class="disk">' + head +
+    '<div class="inline">' + meter(d.usedPercent) + '<span>' + pct(d.usedPercent) + ' used · ' + gb(d.freeMb) + ' free of ' + gb(d.totalMb) + '</span></div>' +
+    '<div class="facts" style="margin-top:8px">' +
+    fact('chart', 'Filling', fill) +
+    fact('file', 'Read time', diskMs(d.readMs)) +
+    fact('zap', 'Write time', d.writeTest ? (d.writeMs === null || d.writeMs === undefined ? 'failed' : diskMs(d.writeMs)) : 'off') +
+    '</div>' + (d.error ? '<div class="hint twarn" style="margin-top:6px">' + esc(d.error) + '</div>' : '') +
+    (!d.writeTest ? '<div class="hint" style="margin-top:6px"><span>The disk test is off for this environment (Configuration, Environments, Edit).</span></div>' : '') +
+    (d.slowInARow > 0 ? '<div class="hint twarn"><span>Slow</span> <span translate="no">' + esc(d.slowInARow) + '</span> <span>checks in a row</span></div>' : '') +
+    '</div>';
+}
+/** Space the repository database could give back (Full edition), from its statistics; nothing is cleaned by this service. */
+function reclaimBody(r) {
+  if (r.status === 'OFF') return '<div class="muted">' + esc(r.error || 'Not available for this database type') + '</div>';
+  if (r.status !== 'OK') return '<div class="hint tcrit">' + esc(r.error || '') + '</div>';
+  var rows = (r.tables || []).map(function (t) {
+    return '<tr><td translate="no">' + esc(t.table) + '</td><td class="right">' + gb(t.sizeMb) + '</td><td class="right"><b>' + gb(t.reclaimableMb) + '</b></td>' +
+      '<td class="right">' + (t.deadRows === null || t.deadRows === undefined ? '-' : num(t.deadRows)) + '</td><td translate="no">' + esc(t.lastCleaned || '-') + '</td></tr>';
+  }).join('');
+  return '<div class="inline"><span class="big">' + gb(r.reclaimableMb) + '</span><span class="muted">' + (r.databaseMb ? ' of ' + gb(r.databaseMb) : '') + '</span></div>' +
+    '<div class="hint"><span>could be given back, estimated from the database statistics.</span></div>' +
+    (rows ? '<div class="scrollx" style="margin-top:8px"><table><thead><tr><th>Table</th><th class="right">Size</th><th class="right">Could give back</th><th class="right">Dead rows</th><th>Last cleaned or analysed</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '') +
+    (!rows ? '<div class="hint" style="margin-top:8px"><span>No EBX table has space worth giving back.</span></div>' : '') +
+    (rows && r.how ? '<div class="fix" style="margin-top:8px">' + ic('check', 'sm') + ' <span translate="no">' + esc(r.how) + '</span></div>' : '') +
+    '<div class="hint" style="margin-top:6px"><span>This service only reads the statistics: it never cleans the database.</span></div>';
+}
 export function renderDetail(id, scroll) {
   var box = $('detail');
   var s = id && (state.fleet.instances || []).filter(function (x) { return x.id === id; })[0];
@@ -94,6 +132,8 @@ export function renderDetail(id, scroll) {
     }
   }
 
+  if ((s.disks || []).length) sec('disks', 6, 'db', 'Disks', s.disks.map(diskBlock).join(''));
+  if (s.reclaim) sec('dbspace', 6, 'layers', 'Database space', reclaimBody(s.reclaim));
   var timings = s.timings || {};
   var slowMs = (state.fleet && state.fleet.slowCheckMs) || 10000;
   var maxMs = Math.max.apply(null, Object.keys(timings).map(function (k) { return timings[k]; }).concat([1]));

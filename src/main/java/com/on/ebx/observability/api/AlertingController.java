@@ -1,5 +1,6 @@
 package com.on.ebx.observability.api;
 
+import com.on.ebx.observability.alert.Alert;
 import com.on.ebx.observability.alert.AlertEngine;
 import com.on.ebx.observability.collect.CollectorService;
 import com.on.ebx.observability.config.ConfigService;
@@ -8,6 +9,7 @@ import com.on.ebx.observability.store.ObsStore;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -24,7 +26,8 @@ import java.util.Map;
 /**
  * Switches the alerts of one environment off or on (administrators). Off: the environment is still checked and its
  * status shown, but no alert is opened or sent, and the ones open are closed without a message. Optionally for a
- * number of hours, after which they come back on by themselves.
+ * number of hours, after which they come back on by themselves. Also dismisses one warning (Alerts screen), or opens it
+ * again.
  */
 @RestController
 public class AlertingController {
@@ -93,5 +96,21 @@ public class AlertingController {
         out.put("until", al.getOffUntil());
         out.put("message", text);
         return out;
+    }
+
+    /** Dismisses an open warning: quiet while its problem lasts, resolved when it clears, open again if it turns critical. */
+    @PostMapping("/api/v1/admin/alerts/{id}/dismiss")
+    public Alert dismiss(@PathVariable String id, Authentication who) {
+        Alert a = alerts.dismiss(id, who == null ? "admin" : who.getName());
+        collector.runCycle(false);   // the cards and counts follow at once
+        return a;
+    }
+
+    /** Opens a dismissed warning again. */
+    @PostMapping("/api/v1/admin/alerts/{id}/reopen")
+    public Alert reopen(@PathVariable String id, Authentication who) {
+        Alert a = alerts.reopen(id, who == null ? "admin" : who.getName());
+        collector.runCycle(false);
+        return a;
     }
 }

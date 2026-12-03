@@ -226,15 +226,91 @@ export function patch(c, html, wire) {
 export function moving() { return !!drag || !!rsz; }
 
 // ------------------------------------------------------------------ masonry: tiles of a grid packed without gaps
-// Each tile spans as many thin grid rows as its height needs (plus the gap), so a short tile no longer leaves an empty
-// band under it when its row neighbour is tall. Heights are followed with a ResizeObserver: nothing is measured on
-// refresh, and a tile is touched only when its height changes. Order and drag and drop are unchanged.
+// The tiles are placed by this code, in their order, each where the columns it needs are free highest up (a skyline).
+// No empty space is left between them: a tile is widened over the few columns beside it that no other tile could use,
+// and a tile with free space under it (a taller neighbour) is stretched down to the next tile. Heights are followed
+// with observers, and a pass writes styles only when a place changes, so refreshes cost next to nothing.
 var MASONRY_ROW = 4;
 var masonryGrids = [];
-function masonryFit(el, height, gap) {
-  if (el.classList.contains('dragging')) return;
-  var span = 'span ' + Math.max(1, Math.ceil((height + gap) / MASONRY_ROW));
-  if (el.style.gridRowEnd !== span) el.style.gridRowEnd = span;
+/** The tile's width in columns at this screen width (the span-N class, following the stylesheet's breakpoints). */
+function baseSpan(el, cols) {
+  var m = /\bspan-(\d+)\b/.exec(el.className), n = m ? Number(m[1]) : cols;
+  if (window.matchMedia('(max-width: 760px)').matches) n = cols;
+  else if (n === 4 && window.matchMedia('(max-width: 1150px)').matches) n = 6;
+  return Math.min(n, cols);
+}
+/** The height the tile's content needs (not the stretched height). */
+function naturalHeight(el) {
+  if (el.classList.contains('dragph')) return el.offsetHeight;
+  var r = el.getBoundingClientRect(), scale = el.offsetHeight ? r.height / el.offsetHeight : 1, last = el.lastElementChild;
+  while (last && /absolute|fixed/.test(getComputedStyle(last).position)) last = last.previousElementSibling;
+  if (!last || !scale) return el.offsetHeight;
+  var cs = getComputedStyle(el);
+  return (last.getBoundingClientRect().bottom - r.top) / scale + (parseFloat(getComputedStyle(last).marginBottom) || 0) +
+    (parseFloat(cs.paddingBottom) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+}
+/** Where each tile goes: [column, span, row, rows] per tile, in grid units. Exported for the tests of the layout. */
+export function packTiles(tiles, cols) {
+  var top = [], owner = [], out = [], i, c;
+  for (c = 0; c < cols; c++) { top.push(0); owner.push(null); }
+  tiles.forEach(function (t, n) {
+    var s = Math.min(t.span, cols), best = 0, y = Infinity;
+    for (c = 0; c + s <= cols; c++) {
+      var h = Math.max.apply(null, top.slice(c, c + s));
+      if (h < y) { y = h; best = c; }
+    }
+    // the smallest tile still to come: columns beside this one fewer than that would stay empty, so this one takes them
+    var rest = tiles.slice(n + 1).map(function (x) { return Math.min(x.span, cols); });
+    var smallest = rest.length ? Math.min.apply(null, rest) : Infinity;
+    var left = 0, right = 0;
+    for (c = best - 1; c >= 0 && top[c] <= y; c--) left++;
+    for (c = best + s; c < cols && top[c] <= y; c++) right++;
+    if (left > 0 && left < smallest) { best -= left; s += left; }
+    if (right > 0 && right < smallest) s += right;
+    // a tile above with free space down to this one is stretched to meet it
+    for (c = best; c < best + s; c++) {
+      var o = owner[c];
+      if (o && top[c] < y) {
+        var free = true;
+        for (i = o.c; i < o.c + o.s; i++) if (owner[i] !== o) free = false;
+        if (free) { o.rows = y - o.y; for (i = o.c; i < o.c + o.s; i++) top[i] = y; }
+      }
+    }
+    var rec = { c: best, s: s, y: y, rows: t.rows };
+    for (c = best; c < best + s; c++) { top[c] = y + t.rows; owner[c] = rec; }
+    out.push(rec);
+  });
+  // the last tiles of each column end level with the lowest one
+  var bottom = Math.max.apply(null, top);
+  owner.forEach(function (o) {
+    if (!o) return;
+    for (i = o.c; i < o.c + o.s; i++) if (owner[i] !== o) return;
+    o.rows = bottom - o.y;
+  });
+  return out.map(function (o) { return [o.c, o.s, o.y, o.rows]; });
+}
+function pack(grid) {
+  grid._masonry.queued = false;
+  if (!grid.isConnected) return;
+  var gap = grid._masonry.gap, cols = columns(grid);
+  var tiles = Array.prototype.filter.call(grid.children, function (el) {
+    return el.nodeType === 1 && !el.classList.contains('dragging') && getComputedStyle(el).display !== 'none';
+  });
+  var spec = tiles.map(function (el) {
+    return { span: baseSpan(el, cols), rows: Math.max(1, Math.ceil((naturalHeight(el) + gap) / MASONRY_ROW)) };
+  });
+  packTiles(spec, cols).forEach(function (p, i) {
+    var el = tiles[i], col = (p[0] + 1) + ' / span ' + p[1], row = (p[2] + 1) + ' / span ' + p[3];
+    var min = el.classList.contains('dragph') ? '' : (p[3] * MASONRY_ROW - gap) + 'px';
+    if (el.style.gridColumn !== col) el.style.gridColumn = col;
+    if (el.style.gridRow !== row) el.style.gridRow = row;
+    if (el.style.minHeight !== min) el.style.minHeight = min;
+  });
+}
+function schedulePack(grid) {
+  if (!grid._masonry || grid._masonry.queued) return;
+  grid._masonry.queued = true;
+  requestAnimationFrame(function () { if (grid._masonry) pack(grid); });
 }
 /** Packs the tiles of a grid (the environment details); safe to call again on the same grid. */
 export function masonry(grid) {
@@ -242,33 +318,35 @@ export function masonry(grid) {
   // grids that left the page (another environment opened): stop following their tiles
   masonryGrids = masonryGrids.filter(function (g) {
     if (g.isConnected) return true;
-    g._masonry.ro.disconnect(); g._masonry.mo.disconnect(); g._masonry = null;
+    g._masonry.ro.disconnect(); g._masonry.mo.disconnect(); window.removeEventListener('resize', g._masonry.onResize); g._masonry = null;
     return false;
   });
   var gap = parseFloat(getComputedStyle(grid).columnGap) || 14;
-  var ro = new ResizeObserver(function (entries) {
-    entries.forEach(function (e) {
-      var box = e.borderBoxSize && e.borderBoxSize[0];
-      masonryFit(e.target, box ? box.blockSize : e.target.offsetHeight, gap);
-    });
-  });
-  var watch = function (el) { if (el.nodeType === 1) ro.observe(el); };
+  var ro = new ResizeObserver(function () { schedulePack(grid); });
+  var watch = function (el) { if (el.nodeType === 1) { ro.observe(el); Array.prototype.forEach.call(el.children, function (x) { ro.observe(x); }); } };
   var mo = new MutationObserver(function (list) {
     list.forEach(function (m) {
-      m.addedNodes.forEach(watch);
-      m.removedNodes.forEach(function (el) { if (el.nodeType === 1) ro.unobserve(el); });
+      if (m.target === grid) {
+        m.addedNodes.forEach(watch);
+        m.removedNodes.forEach(function (el) { if (el.nodeType === 1) ro.unobserve(el); });
+      } else if (m.target.parentElement === grid) {
+        m.addedNodes.forEach(function (el) { if (el.nodeType === 1) ro.observe(el); });
+      }
     });
+    schedulePack(grid);
   });
   Array.prototype.forEach.call(grid.children, watch);
-  mo.observe(grid, { childList: true });
-  grid._masonry = { ro: ro, mo: mo, gap: gap };
+  mo.observe(grid, { childList: true, subtree: true });
+  var onResize = function () { schedulePack(grid); };
+  window.addEventListener('resize', onResize);
+  grid._masonry = { ro: ro, mo: mo, gap: gap, onResize: onResize, queued: false };
   grid.classList.add('masonry');
   masonryGrids.push(grid);
+  schedulePack(grid);
 }
-/** Spans set again from the tiles' heights (after a drag, whose end clears a tile's inline style). */
+/** Places set again (after a drag, whose end clears a tile's inline style). */
 function masonryRefit(grid) {
-  if (!grid || !grid._masonry) return;
-  Array.prototype.forEach.call(grid.children, function (el) { masonryFit(el, el.offsetHeight, grid._masonry.gap); });
+  if (grid && grid._masonry) schedulePack(grid);
 }
 // card sizes: width in grid columns (1-3, never more than the row has), height in px (empty = natural)
 function sizeKey(c, el) { return c.dataset.sort + ':' + el.dataset.key; }

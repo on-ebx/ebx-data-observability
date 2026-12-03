@@ -125,6 +125,11 @@ public class ObsConfig {
         public Standby getStandby() { return standby; }
         public void setStandby(Standby standby) { this.standby = standby == null ? new Standby() : standby; }
 
+        /** obs.instances[n].storage.*: the disks of EBX (repository folder, log folder) and their write test */
+        private Storage storage = new Storage();
+        public Storage getStorage() { return storage; }
+        public void setStorage(Storage storage) { this.storage = storage == null ? new Storage() : storage; }
+
         /** obs.instances[n].alerting.*: alerts of this environment on (default) or switched off by an administrator */
         private Alerting alerting = new Alerting();
         public Alerting getAlerting() { return alerting; }
@@ -1161,9 +1166,28 @@ public class ObsConfig {
          * ago, the environment shows STARTING instead of a critical "down" alert. Needs JMX; 0 turns it off.
          */
         private Duration startupGrace = Duration.ofMinutes(10);
+        /** Disk of the EBX repository or log folder in use: warning, then critical, at this percentage. */
+        private int diskWarningPercent = 85;
+        private int diskCriticalPercent = 95;
+        /** Reading the test file straight from the disk (not from memory) slower than this counts as slow. */
+        private Duration diskReadSlow = Duration.ofMillis(2);
+        /** Writing the test file and forcing it to the disk slower than this counts as slow. */
+        private Duration diskWriteSlow = Duration.ofMillis(10);
+        /** How often the disks are checked (not at every check: once a minute is enough for space and latency). */
+        private Duration diskInterval = Duration.ofMinutes(1);
 
         public Duration getStartupGrace() { return startupGrace; }
         public void setStartupGrace(Duration startupGrace) { this.startupGrace = startupGrace; }
+        public int getDiskWarningPercent() { return diskWarningPercent; }
+        public void setDiskWarningPercent(int v) { this.diskWarningPercent = v; }
+        public int getDiskCriticalPercent() { return diskCriticalPercent; }
+        public void setDiskCriticalPercent(int v) { this.diskCriticalPercent = v; }
+        public Duration getDiskReadSlow() { return diskReadSlow; }
+        public void setDiskReadSlow(Duration v) { this.diskReadSlow = v; }
+        public Duration getDiskWriteSlow() { return diskWriteSlow; }
+        public void setDiskWriteSlow(Duration v) { this.diskWriteSlow = v; }
+        public Duration getDiskInterval() { return diskInterval; }
+        public void setDiskInterval(Duration v) { this.diskInterval = v; }
 
         public Duration getSlowCheck() { return slowCheck; }
         public void setSlowCheck(Duration slowCheck) { this.slowCheck = slowCheck; }
@@ -1217,7 +1241,17 @@ public class ObsConfig {
         private Duration longQuery = Duration.ofMinutes(5);
         private int connectionsPercent = 80;
         private Duration interval = Duration.ofMinutes(5);
+        /**
+         * Space the database could give back (dead rows, unused pages), estimated from its own statistics with the
+         * read-only account: how often, and from what size it is worth a note. The service never cleans anything itself.
+         */
+        private Duration reclaimInterval = Duration.ofHours(1);
+        private int reclaimNoteMb = 1024;
 
+        public Duration getReclaimInterval() { return reclaimInterval; }
+        public void setReclaimInterval(Duration reclaimInterval) { this.reclaimInterval = reclaimInterval; }
+        public int getReclaimNoteMb() { return reclaimNoteMb; }
+        public void setReclaimNoteMb(int reclaimNoteMb) { this.reclaimNoteMb = reclaimNoteMb; }
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
         public Duration getLongQuery() { return longQuery; }
@@ -1228,6 +1262,22 @@ public class ObsConfig {
         public void setInterval(Duration interval) { this.interval = interval; }
     }
 
+
+    /**
+     * The disks of an environment (obs.instances[n].storage.*). The EBX repository folder is read from ebx.properties
+     * (ebx.repository.directory) unless repository-dir names it; the log folder is log-dir. The disk test (on unless
+     * write-test=false) writes, forces to disk, reads back and deletes a small file in a disk-test folder of its own
+     * inside each of them, so each disk is timed separately; nothing else in EBX's folders is ever written.
+     */
+    public static class Storage {
+        private String repositoryDir;
+        private boolean writeTest = true;
+
+        public String getRepositoryDir() { return repositoryDir; }
+        public void setRepositoryDir(String repositoryDir) { this.repositoryDir = repositoryDir == null || repositoryDir.isBlank() ? null : repositoryDir.trim(); }
+        public boolean isWriteTest() { return writeTest; }
+        public void setWriteTest(boolean writeTest) { this.writeTest = writeTest; }
+    }
 
     /** Copy of metrics, events and alerts in a database of choice (EBX-supported databases). */
     public static class Archive {

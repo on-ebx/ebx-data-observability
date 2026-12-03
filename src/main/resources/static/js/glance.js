@@ -81,6 +81,11 @@ export function renderEnvs(list) {
         (h.status === 'STANDBY' ? ' <span class="muted" title="' + esc(h.error || '') + '">DR, ready to take over</span>' : '') + (p.ebxVersion ? ' <span class="muted">v' + esc(p.ebxVersion) + '</span>' : '')],
       ['db', 'Database', statusChip(d.status, s, 'database') + (d.status === 'UP' ? ' <span class="muted">' + esc(d.product) + ' · ' + esc(d.latencyMs) + ' ms</span>' : '')]
     ];
+    // the disks of EBX: the fullest one on the meter, each by name after it
+    var dks = (s.disks || []).filter(function (x) { return x.status === 'OK' && x.usedPercent !== null && x.usedPercent !== undefined; });
+    var worst = dks.reduce(function (m, x) { return m === null || x.usedPercent > m ? x.usedPercent : m; }, null);
+    if (dks.length) rows.push(['db', 'Disk', '<span class="inline">' + meter(worst) + '<span>' + dks.map(function (x) { return (x.kind === 'logs' ? 'Logs ' : 'Repository ') + pct(x.usedPercent); }).join(' · ') + '</span></span>' + why(s, 'disk')]);
+    else if ((s.disks || []).length) rows.push(['db', 'Disk', statusChip('ERROR', s, 'disk')]);
     if (jv.status === 'OK') rows.push(['mem', 'Heap', '<span class="inline">' + meter(heap) + '<span>' + pct(heap) + ' of ' + gb(jv.heapMaxMb) + '</span></span>' + why(s, 'jvm')]);
     else if (jv.status && jv.status !== 'OFF') rows.push(['mem', 'JVM', statusChip('ERROR', s, 'jvm')]);
     if (tc.enabled) rows.push(['server', 'App Server', esc(srvVersion(s)) + ' · ' + esc(tc.requests) + ' req · ' + (tc.errors5xx ? '<b style="color:var(--crit)">' + esc(tc.errors5xx) + ' 5xx</b>' : '0 5xx') + (busyThreads(jv) ? ' · threads ' + esc(busyThreads(jv)) : '') + why(s, 'tomcat')]);

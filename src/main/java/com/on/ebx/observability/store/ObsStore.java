@@ -92,6 +92,9 @@ public class ObsStore {
             s.execute("CREATE TABLE IF NOT EXISTS alerts(id VARCHAR PRIMARY KEY, instance VARCHAR, environment VARCHAR, rule_key VARCHAR, "
                     + "severity VARCHAR, status VARCHAR, title VARCHAR, detail VARCHAR, first_seen BIGINT, last_seen BIGINT, "
                     + "last_notified BIGINT, resolved_at BIGINT, occurrences BIGINT, suppressed_by VARCHAR)");
+            // who dismissed a warning, and when (added later: stores made before get the columns here)
+            s.execute("ALTER TABLE alerts ADD COLUMN IF NOT EXISTS dismissed_by VARCHAR");
+            s.execute("ALTER TABLE alerts ADD COLUMN IF NOT EXISTS dismissed_at BIGINT");
             s.execute("CREATE TABLE IF NOT EXISTS proposals(id VARCHAR PRIMARY KEY, ts BIGINT, client VARCHAR, payload VARCHAR, status VARCHAR, decided_by VARCHAR)");
             // per-user screen preferences (the Overview layout)
             s.execute("CREATE TABLE IF NOT EXISTS prefs(username VARCHAR, name VARCHAR, value VARCHAR, updated BIGINT, PRIMARY KEY(username, name))");
@@ -395,7 +398,7 @@ public class ObsStore {
             n += s.executeUpdate("DELETE FROM samples");
             n += s.executeUpdate("DELETE FROM samples_1m");
             n += s.executeUpdate("DELETE FROM events");
-            n += s.executeUpdate("DELETE FROM alerts WHERE status <> 'OPEN'");
+            n += s.executeUpdate("DELETE FROM alerts WHERE status NOT IN ('OPEN', 'DISMISSED')");
             n += s.executeUpdate("DELETE FROM proposals WHERE status <> 'PENDING'");
             s.execute("CHECKPOINT");
         } catch (SQLException e) {
@@ -722,7 +725,9 @@ public class ObsStore {
 
     // ---------------------------------------------------------------- alerts
     public synchronized void saveAlert(Alert a) {
-        String sql = "INSERT OR REPLACE INTO alerts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        String sql = "INSERT OR REPLACE INTO alerts (id, instance, environment, rule_key, severity, status, title, detail, first_seen, "
+                + "last_seen, last_notified, resolved_at, occurrences, suppressed_by, dismissed_by, dismissed_at) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, a.getId());
             ps.setString(2, a.getInstance());
@@ -738,6 +743,8 @@ public class ObsStore {
             setMs(ps, 12, a.getResolvedAt());
             ps.setLong(13, a.getOccurrences());
             ps.setString(14, a.getSuppressedBy());
+            ps.setString(15, a.getDismissedBy());
+            setMs(ps, 16, a.getDismissedAt());
             ps.executeUpdate();
         } catch (SQLException e) {
             LOG.warn("alert save failed: {}", e.getMessage());
@@ -800,6 +807,8 @@ public class ObsStore {
         a.setResolvedAt(instMs(rs, "resolved_at"));
         a.setOccurrences(rs.getLong("occurrences"));
         a.setSuppressedBy(rs.getString("suppressed_by"));
+        a.setDismissedBy(rs.getString("dismissed_by"));
+        a.setDismissedAt(instMs(rs, "dismissed_at"));
         return a;
     }
 
@@ -922,7 +931,7 @@ public class ObsStore {
         }
         try (PreparedStatement a = conn.prepareStatement("DELETE FROM samples WHERE ts < ?");
              PreparedStatement b = conn.prepareStatement("DELETE FROM events WHERE ts < ?");
-             PreparedStatement c = conn.prepareStatement("DELETE FROM alerts WHERE status <> 'OPEN' AND last_seen < ?")) {
+             PreparedStatement c = conn.prepareStatement("DELETE FROM alerts WHERE status NOT IN ('OPEN', 'DISMISSED') AND last_seen < ?")) {
             a.setLong(1, cutoff);
             b.setLong(1, cutoff);
             c.setLong(1, cutoff);

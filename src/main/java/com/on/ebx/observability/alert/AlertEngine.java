@@ -1,5 +1,6 @@
 package com.on.ebx.observability.alert;
 
+import com.on.ebx.observability.collect.DiskProbe;
 import com.on.ebx.observability.collect.Probes;
 import com.on.ebx.observability.collect.Snapshot;
 import com.on.ebx.observability.config.ObsConfig;
@@ -15,6 +16,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -45,14 +47,64 @@ public class AlertEngine {
         this.store = store;
         this.ignore = ignore;
         this.notifier = notifier;
-        for (Alert a : store.alerts("OPEN", null, 1000)) {
-            active.put(a.key(), a);
+        for (String status : List.of("OPEN", "DISMISSED")) {
+            for (Alert a : store.alerts(status, null, 1000)) {
+                active.put(a.key(), a);
+            }
         }
         LOG.info("{} open alerts restored", active.size());
     }
 
+    /** The open alerts (dismissed warnings left out). */
     public List<Alert> open() {
-        return new ArrayList<>(active.values());
+        return active.values().stream().filter(a -> a.getStatus() == Alert.Status.OPEN).toList();
+    }
+
+    /**
+     * Dismisses an open warning: it stays quiet (no message, not counted in the environment's status) while its problem
+     * lasts, and is resolved as usual when the problem clears. It opens again if the problem turns critical. Critical
+     * alerts cannot be dismissed: a known-issue rule or switching the environment's alerts off are the ways for those.
+     */
+    public synchronized Alert dismiss(String id, String by) {
+        Alert a = activeById(id);
+        if (a.getStatus() == Alert.Status.DISMISSED) {
+            return a;
+        }
+        if (a.getSeverity() != Alert.Severity.WARNING) {
+            throw new IllegalStateException("Only warnings can be dismissed. For a critical alert, add a known issue or turn the environment's alerts off.");
+        }
+        Instant now = Instant.now();
+        a.setStatus(Alert.Status.DISMISSED);
+        a.setDismissedBy(by);
+        a.setDismissedAt(now);
+        store.saveAlert(a);
+        store.event(a.getInstance(), "alert:" + a.getRuleKey(), "alert", "INFO", "Warning dismissed by " + by + ": " + a.getTitle(), null, now);
+        LOG.info("ALERT DISMISSED {} {} by {}", a.getInstance(), a.getRuleKey(), by);
+        return a;
+    }
+
+    /** Opens a dismissed warning again (no message is sent: it was already sent when the warning opened). */
+    public synchronized Alert reopen(String id, String by) {
+        Alert a = activeById(id);
+        if (a.getStatus() != Alert.Status.DISMISSED) {
+            return a;
+        }
+        Instant now = Instant.now();
+        a.setStatus(Alert.Status.OPEN);
+        a.setDismissedBy(null);
+        a.setDismissedAt(null);
+        store.saveAlert(a);
+        store.event(a.getInstance(), "alert:" + a.getRuleKey(), "alert", "INFO", "Warning opened again by " + by + ": " + a.getTitle(), null, now);
+        return a;
+    }
+
+    private Alert activeById(String id) {
+        for (Alert a : active.values()) {
+            if (a.getId().equals(id)) {
+                return a;
+            }
+        }
+        throw new IllegalStateException("This alert is no longer open: it was resolved, or the environment's alerts were turned off.");
     }
 
     public List<Candidate> candidates(ObsConfig cfg, ObsConfig.Instance in, Snapshot s) {
@@ -104,6 +156,10 @@ public class AlertEngine {
             }
         } else if (j != null && "ERROR".equals(j.status()) && !down) {
             c.add(new Candidate("jmx-unreachable", Alert.Severity.WARNING, "Cannot read memory and threads of " + id + " over JMX", j.error()));
+        }
+
+        for (Snapshot.Disk disk : s.getDisks()) {
+            c.addAll(diskCandidates(id, disk, th));
         }
 
         Snapshot.DeepDatabase dd = s.getDeepDatabase();
@@ -217,6 +273,10 @@ public class AlertEngine {
                 continue;
             }
             boolean escalated = a.getSeverity() == Alert.Severity.WARNING && sev == Alert.Severity.CRITICAL;
+            if (escalated && a.getStatus() == Alert.Status.DISMISSED) {
+                // a dismissed warning that turns critical is open again, and said
+                a.setStatus(Alert.Status.OPEN);
+            }
             a.setSeverity(sev);
             a.setTitle(c.title());
             a.setDetail(c.detail());
@@ -255,7 +315,7 @@ public class AlertEngine {
         int warn = 0;
         int beforeStart = 0;
         for (Alert a : active.values()) {
-            if (a.getInstance().equals(in.getId())) {
+            if (a.getInstance().equals(in.getId()) && a.getStatus() != Alert.Status.DISMISSED) {
                 if (a.getSeverity() == Alert.Severity.CRITICAL) {
                     crit++;
                     if (starting && EBX_DOWN.equals(a.getRuleKey())) {
@@ -269,6 +329,64 @@ public class AlertEngine {
         s.setOpenCritical(crit);
         s.setOpenWarning(warn);
         s.setOverall(overall(starting, crit - beforeStart, warn));
+    }
+
+    /** What a disk of EBX is called in alerts and advice. */
+    public static String diskName(String kind) {
+        return DiskProbe.LOGS.equals(kind) ? "EBX log folder" : "EBX repository folder";
+    }
+
+    /**
+     * Alerts for one disk: almost full (warning, then critical), slow or not answering three checks in a row (warning),
+     * not readable (warning). Keys per kind of folder, so the repository and log disks have their own alerts.
+     */
+    static List<Candidate> diskCandidates(String envName, Snapshot.Disk d, ObsConfig.Thresholds th) {
+        List<Candidate> c = new ArrayList<>();
+        String what = diskName(d.kind());
+        if ("ERROR".equals(d.status())) {
+            if (d.slowInARow() >= 3) {
+                c.add(new Candidate("disk-slow:" + d.kind(), Alert.Severity.WARNING, "The disk of the " + what + " of " + envName + " does not answer", d.error()));
+            } else {
+                c.add(new Candidate("disk-unreadable:" + d.kind(), Alert.Severity.WARNING, "Cannot check the " + what + " of " + envName, d.error()));
+            }
+            return c;
+        }
+        if (d.usedPercent() != null) {
+            String detail = String.format("%.0f %% used, %s free of %s", d.usedPercent(), size(d.freeMb()), size(d.totalMb()))
+                    + (d.fillMbPerHour() != null && d.fillMbPerHour() > 0 && d.freeMb() != null
+                    ? String.format("; at the last hour's pace it is full in about %s", hours(d.freeMb() / d.fillMbPerHour())) : "");
+            if (d.usedPercent() >= th.getDiskCriticalPercent()) {
+                c.add(new Candidate("disk-full:" + d.kind(), Alert.Severity.CRITICAL, "The disk of the " + what + " of " + envName + " is almost full", detail));
+            } else if (d.usedPercent() >= th.getDiskWarningPercent()) {
+                c.add(new Candidate("disk-full:" + d.kind(), Alert.Severity.WARNING, "The disk of the " + what + " of " + envName + " is filling up", detail));
+            }
+        }
+        if (d.slowInARow() >= 3) {
+            c.add(new Candidate("disk-slow:" + d.kind(), Alert.Severity.WARNING, "The disk of the " + what + " of " + envName + " is slow",
+                    "Read " + ms(d.readMs()) + (d.writeMs() == null ? "" : ", write " + ms(d.writeMs()))
+                            + " (limits " + th.getDiskReadSlow().toMillis() + " ms read, " + th.getDiskWriteSlow().toMillis()
+                            + " ms write), " + d.slowInARow() + " checks in a row"));
+        }
+        return c;
+    }
+
+    /** A disk time: 0.42 ms, 3.1 ms, 45 ms. */
+    static String ms(Double v) {
+        if (v == null) {
+            return "-";
+        }
+        return (v < 1 ? String.format(Locale.ROOT, "%.2f", v) : v < 10 ? String.format(Locale.ROOT, "%.1f", v) : String.valueOf(Math.round(v))) + " ms";
+    }
+
+    private static String size(Long mb) {
+        if (mb == null) {
+            return "-";
+        }
+        return mb >= 1024 ? String.format("%.1f GB", mb / 1024d) : mb + " MB";
+    }
+
+    private static String hours(double h) {
+        return h < 48 ? Math.round(h) + " h" : Math.round(h / 24) + " days";
     }
 
     /**

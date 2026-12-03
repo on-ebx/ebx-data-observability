@@ -1,0 +1,425 @@
+package com.on.ebx.observability.collect;
+
+import com.on.ebx.observability.config.EbxPropertiesReader;
+import com.on.ebx.observability.config.ObsConfig;
+import com.on.ebx.observability.store.ObsStore;
+import jakarta.annotation.PreDestroy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.file.DirectoryStream;
+import java.nio.file.FileStore;
+import java.nio.file.Files;
+import java.nio.file.OpenOption;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * The disks of EBX, seen from this service: the EBX repository folder (ebx.repository.directory, where EBX keeps its
+ * indexes) and the EBX log folder. For each: free space and use, how fast it fills, and the disk test: in a folder of
+ * its own inside each one ({@value #TEST_FOLDER}), a small file is written and forced to the disk (the write time),
+ * read back straight from the disk, not from memory (the read time), and deleted. Each disk is so timed separately.
+ * The test is on unless obs.instances[n].storage.write-test=false; then the read time is that of a small part of the
+ * folder's newest file. Nothing else is written in EBX's folders.
+ *
+ * <p>Checked every obs.thresholds.disk-interval (1 min), each folder on its own bounded thread with a time limit, so a
+ * share that hangs never holds the environment's check. Over a network share the figures are those of the share.
+ */
+@Component
+public class DiskProbe {
+
+    private static final Logger LOG = LoggerFactory.getLogger(DiskProbe.class);
+    public static final String REPOSITORY = "repository";
+    public static final String LOGS = "logs";
+    static final int SAMPLE_BYTES = 64 * 1024;
+    /** A folder that does not answer within this time is reported, and not asked again until it answers. */
+    static final Duration LIMIT = Duration.ofSeconds(10);
+    private static final long MB = 1024L * 1024;
+    private static final int MAX_LISTED = 500;
+    /** Direct I/O (reads past the system's file cache) where the JDK offers it; null otherwise. */
+    private static final OpenOption DIRECT = directOption();
+    /** The folder of the disk test, made inside the repository and log folders. */
+    public static final String TEST_FOLDER = "disk-test";
+    /** The fill rate needs this much history (shorter spans turn a deleted file into a wild figure). */
+    static final Duration FILL_MIN_SPAN = Duration.ofMinutes(30);
+    static final Duration FILL_WINDOW = Duration.ofMinutes(60);
+
+    /** A folder to check: its kind, the folder itself and whether the disk test runs in it. */
+    record Folder(String kind, Path dir, boolean writeTest) {
+        Path testDir() {
+            return dir.resolve(TEST_FOLDER);
+        }
+    }
+
+    private final ObsStore store;
+    private final ThreadPoolExecutor pool;
+    private final Map<String, Future<Snapshot.Disk>> hung = new ConcurrentHashMap<>();
+    private final Map<String, Deque<long[]>> freeHistory = new ConcurrentHashMap<>();
+    private final Map<String, Integer> slowInARow = new ConcurrentHashMap<>();
+    private final Map<String, Long> lastRun = new ConcurrentHashMap<>();
+    private final Map<String, List<Snapshot.Disk>> last = new ConcurrentHashMap<>();
+
+    public DiskProbe(ObsStore store) {
+        this.store = store;
+        AtomicInteger n = new AtomicInteger();
+        this.pool = new ThreadPoolExecutor(1, 4, 60, TimeUnit.SECONDS, new ArrayBlockingQueue<>(32), r -> {
+            Thread t = new Thread(r, "obs-disk-" + n.incrementAndGet());
+            t.setDaemon(true);
+            return t;
+        });
+    }
+
+    @PreDestroy
+    void stop() {
+        pool.shutdownNow();
+    }
+
+    /** The disks of an environment: measured when due (or forced), otherwise the last figures. */
+    public List<Snapshot.Disk> check(ObsConfig cfg, ObsConfig.Instance in, boolean force) {
+        ObsConfig.Thresholds th = cfg.getThresholds();
+        Duration every = th.getDiskInterval() == null ? Duration.ofMinutes(1) : th.getDiskInterval();
+        long now = System.currentTimeMillis();
+        Long at = lastRun.get(in.getId());
+        List<Snapshot.Disk> prev = last.get(in.getId());
+        if (!force && prev != null && at != null && now - at < every.toMillis()) {
+            return prev;
+        }
+        lastRun.put(in.getId(), now);
+        List<Snapshot.Disk> out = new ArrayList<>();
+        for (Folder f : folders(in)) {
+            out.add(measure(in, f, th, now));
+        }
+        last.put(in.getId(), out);
+        return out;
+    }
+
+    /** Forgets an environment (removed from the settings). */
+    public void forget(String instanceId) {
+        lastRun.remove(instanceId);
+        last.remove(instanceId);
+    }
+
+    /** The folders of an environment: the repository folder (set, or read from ebx.properties) and the log folder. */
+    static List<Folder> folders(ObsConfig.Instance in) {
+        List<Folder> out = new ArrayList<>();
+        String repo = repositoryDir(in);
+        boolean test = in.getStorage() == null || in.getStorage().isWriteTest();
+        if (repo != null) {
+            out.add(new Folder(REPOSITORY, Path.of(repo), test));
+        }
+        if (in.getLogDir() != null && !in.getLogDir().isBlank()) {
+            out.add(new Folder(LOGS, Path.of(in.getLogDir().trim()), test));
+        }
+        return out;
+    }
+
+    /** obs.instances[n].storage.repository-dir, or ebx.repository.directory of the environment's ebx.properties. */
+    public static String repositoryDir(ObsConfig.Instance in) {
+        if (in.getStorage() != null && in.getStorage().getRepositoryDir() != null) {
+            return in.getStorage().getRepositoryDir();
+        }
+        if (in.getEbxProperties() == null || in.getEbxProperties().isBlank()) {
+            return null;
+        }
+        try {
+            return EbxPropertiesReader.repositoryDirectory(in.getEbxProperties().trim());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private Snapshot.Disk measure(ObsConfig.Instance in, Folder f, ObsConfig.Thresholds th, long now) {
+        String key = in.getId() + '|' + f.kind();
+        Future<Snapshot.Disk> stuck = hung.get(key);
+        Snapshot.Disk d;
+        if (stuck != null && !stuck.isDone()) {
+            d = failed(f, "The disk has not answered for more than " + LIMIT.toSeconds() + " s", slow(key, true));
+        } else {
+            hung.remove(key);
+            Future<Snapshot.Disk> job;
+            try {
+                job = pool.submit(() -> read(f));
+            } catch (RejectedExecutionException e) {
+                return failed(f, "Too many disk checks waiting; skipped this time", slowInARow.getOrDefault(key, 0));
+            }
+            try {
+                d = job.get(LIMIT.toMillis(), TimeUnit.MILLISECONDS);
+            } catch (TimeoutException e) {
+                hung.put(key, job);
+                d = failed(f, "The disk did not answer within " + LIMIT.toSeconds() + " s", slow(key, true));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return failed(f, "interrupted", slowInARow.getOrDefault(key, 0));
+            } catch (Exception e) {
+                d = failed(f, "Check failed: " + e.getClass().getSimpleName(), slowInARow.getOrDefault(key, 0));
+            }
+        }
+        if (!"OK".equals(d.status())) {
+            return d;
+        }
+        boolean isSlow = over(d.readMs(), th.getDiskReadSlow()) || over(d.writeMs(), th.getDiskWriteSlow());
+        int streak = slow(key, isSlow);
+        Double rate = fillRate(key, now, d.freeMb());
+        d = new Snapshot.Disk(d.kind(), d.status(), d.totalMb(), d.freeMb(), d.usedPercent(), d.readMs(), d.writeMs(), rate,
+                d.writeTest(), d.error(), streak);
+        String m = "disk_" + f.kind() + "_";
+        if (d.usedPercent() != null) {
+            store.sample(in.getId(), m + "used_percent", null, d.usedPercent());
+        }
+        store.sample(in.getId(), m + "free_mb", null, d.freeMb());
+        if (d.readMs() != null) {
+            store.sample(in.getId(), m + "read_ms", null, d.readMs());
+        }
+        if (d.writeMs() != null) {
+            store.sample(in.getId(), m + "write_ms", null, d.writeMs());
+        }
+        return d;
+    }
+
+    /** A time in ms above a limit (limits under 1 ms are compared to the 0.01 ms). */
+    static boolean over(Double ms, Duration limit) {
+        return ms != null && limit != null && ms * 1_000_000 > limit.toNanos();
+    }
+
+    private int slow(String key, boolean isSlow) {
+        return slowInARow.merge(key, isSlow ? 1 : 0, (a, b) -> b == 0 ? 0 : a + 1);
+    }
+
+    /**
+     * MB per hour the free space shrinks (negative: it grows): the slope of a straight line through the last hour's
+     * figures, once they cover at least half an hour. A line, not first against last, so one file written or deleted
+     * just then does not make the figure jump.
+     */
+    private Double fillRate(String key, long now, long freeMb) {
+        Deque<long[]> h = freeHistory.computeIfAbsent(key, k -> new ArrayDeque<>());
+        synchronized (h) {
+            h.addLast(new long[] {now, freeMb});
+            while (h.size() > 1 && now - h.peekFirst()[0] > FILL_WINDOW.toMillis()) {
+                h.pollFirst();
+            }
+            return slope(h, now);
+        }
+    }
+
+    /** Shrinking MB per hour of (time ms, free MB) points by least squares; null with less than FILL_MIN_SPAN of points. */
+    static Double slope(Iterable<long[]> points, long now) {
+        double n = 0;
+        double sx = 0;
+        double sy = 0;
+        double sxx = 0;
+        double sxy = 0;
+        long first = Long.MAX_VALUE;
+        for (long[] p : points) {
+            double x = (p[0] - now) / 3_600_000d;
+            n++;
+            sx += x;
+            sy += p[1];
+            sxx += x * x;
+            sxy += x * p[1];
+            first = Math.min(first, p[0]);
+        }
+        if (n < 3 || now - first < FILL_MIN_SPAN.toMillis()) {
+            return null;
+        }
+        double den = n * sxx - sx * sx;
+        if (den == 0) {
+            return null;
+        }
+        double perHour = (n * sxy - sx * sy) / den;
+        return Math.round(-perHour * 10) / 10d;
+    }
+
+    private static Snapshot.Disk failed(Folder f, String why, int streak) {
+        return new Snapshot.Disk(f.kind(), "ERROR", null, null, null, null, null, null, f.writeTest(), why, streak);
+    }
+
+    /** Space, read time and the write test of one folder (runs on the disk thread; errors name no path: viewers see them). */
+    static Snapshot.Disk read(Folder f) {
+        Path dir = f.dir();
+        if (!Files.isDirectory(dir)) {
+            return failed(f, "The folder cannot be reached from this service", 0);
+        }
+        long total;
+        long free;
+        try {
+            FileStore fs = Files.getFileStore(dir);
+            total = fs.getTotalSpace() / MB;
+            free = fs.getUsableSpace() / MB;
+        } catch (Exception e) {
+            return failed(f, "The disk space cannot be read: " + e.getClass().getSimpleName(), 0);
+        }
+        Double used = total > 0 ? Math.round((total - free) * 1000d / total) / 10d : null;
+        Double readMs = null;
+        Double writeMs = null;
+        String note = null;
+        if (f.writeTest()) {
+            try {
+                double[] rw = diskTest(f.testDir());
+                writeMs = rw[0];
+                readMs = rw[1];
+            } catch (Exception e) {
+                note = "Disk test failed: " + e.getClass().getSimpleName()
+                        + (Files.isDirectory(f.testDir()) ? "" : " (the " + TEST_FOLDER + " folder cannot be made: this service's account needs write access)");
+            }
+        }
+        if (readMs == null) {
+            try {
+                readMs = timeRead(dir);
+            } catch (Exception e) {
+                note = (note == null ? "" : note + "; ") + "The folder cannot be read: " + e.getClass().getSimpleName();
+            }
+        }
+        return new Snapshot.Disk(f.kind(), "OK", total, free, used, readMs, writeMs, null, f.writeTest(), note, 0);
+    }
+
+    /** Lists the folder (and one subfolder when it holds no file) and reads up to 64 KB of its newest file. */
+    static double timeRead(Path dir) throws Exception {
+        long t0 = System.nanoTime();
+        Path newest = newestFile(dir);
+        if (newest == null) {
+            Path sub = firstSubfolder(dir);
+            newest = sub == null ? null : newestFile(sub);
+        }
+        if (newest != null) {
+            try (InputStream in = Files.newInputStream(newest)) {
+                in.readNBytes(SAMPLE_BYTES);
+            }
+        }
+        return ms(System.nanoTime() - t0);
+    }
+
+    /** Nanoseconds as ms rounded to 0.01. */
+    static double ms(long nanos) {
+        return Math.max(0, Math.round(nanos / 10_000d) / 100d);
+    }
+
+    private static Path newestFile(Path dir) throws Exception {
+        Path best = null;
+        long bestAt = Long.MIN_VALUE;
+        int n = 0;
+        try (DirectoryStream<Path> ds = Files.newDirectoryStream(dir)) {
+            for (Path p : ds) {
+                if (++n > MAX_LISTED) {
+                    break;
+                }
+                if (Files.isRegularFile(p)) {
+                    long at = Files.getLastModifiedTime(p).toMillis();
+                    if (at > bestAt) {
+                        bestAt = at;
+                        best = p;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private static Path firstSubfolder(Path dir) throws Exception {
+        int n = 0;
+        try (DirectoryStream<Path> ds = Files.newDirectoryStream(dir)) {
+            for (Path p : ds) {
+                if (++n > MAX_LISTED) {
+                    break;
+                }
+                if (Files.isDirectory(p)) {
+                    return p;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The disk test in its own folder (made when missing): writes 64 KB and forces it to the disk (what EBX does when it
+     * writes its indexes), then reads it back straight from the disk, past the system's file cache when the system
+     * allows it, and deletes it. Returns {write ms, read ms}.
+     */
+    static double[] diskTest(Path testDir) throws Exception {
+        Files.createDirectories(testDir);
+        Path file = testDir.resolve("ebx-observability-" + ProcessHandle.current().pid() + ".tmp");
+        byte[] data = new byte[SAMPLE_BYTES];
+        ThreadLocalRandom.current().nextBytes(data);
+        try {
+            long t0 = System.nanoTime();
+            try (FileChannel ch = FileChannel.open(file, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
+                    StandardOpenOption.TRUNCATE_EXISTING)) {
+                ByteBuffer b = ByteBuffer.wrap(data);
+                while (b.hasRemaining()) {
+                    ch.write(b);
+                }
+                ch.force(true);
+            }
+            double write = ms(System.nanoTime() - t0);
+            return new double[] {write, readBack(file)};
+        } finally {
+            try {
+                Files.deleteIfExists(file);
+            } catch (Exception e) {
+                LOG.debug("disk test file not deleted: {}", e.getMessage());
+            }
+        }
+    }
+
+    /** Reads the test file with direct I/O (no file cache), or normally where the file system refuses it. */
+    static double readBack(Path file) throws Exception {
+        int block;
+        try {
+            block = (int) Math.max(512, Files.getFileStore(file).getBlockSize());
+        } catch (Exception e) {
+            block = 4096;
+        }
+        ByteBuffer buf = ByteBuffer.allocateDirect(SAMPLE_BYTES + block).alignedSlice(block);
+        buf.limit(SAMPLE_BYTES);
+        try {
+            if (DIRECT == null) {
+                throw new UnsupportedOperationException("no direct I/O in this JDK");
+            }
+            long t0 = System.nanoTime();
+            try (FileChannel ch = FileChannel.open(file, StandardOpenOption.READ, DIRECT)) {
+                while (buf.hasRemaining() && ch.read(buf) > 0) {
+                    // read on
+                }
+            }
+            return ms(System.nanoTime() - t0);
+        } catch (UnsupportedOperationException | IOException e) {
+            LOG.debug("direct read not possible here, reading through the file cache: {}", e.getMessage());
+            long t0 = System.nanoTime();
+            byte[] back = Files.readAllBytes(file);
+            if (back.length != SAMPLE_BYTES) {
+                throw new IllegalStateException("read back " + back.length + " bytes");
+            }
+            return ms(System.nanoTime() - t0);
+        }
+    }
+
+    /** com.sun.nio.file.ExtendedOpenOption.DIRECT, looked up so that a JDK without it still runs (normal reads then). */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static OpenOption directOption() {
+        try {
+            Class<? extends Enum> type = (Class<? extends Enum>) Class.forName("com.sun.nio.file.ExtendedOpenOption");
+            return (OpenOption) Enum.valueOf(type, "DIRECT");
+        } catch (ReflectiveOperationException | IllegalArgumentException | ClassCastException e) {
+            return null;
+        }
+    }
+}

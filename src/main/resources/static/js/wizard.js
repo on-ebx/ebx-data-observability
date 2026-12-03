@@ -21,6 +21,8 @@ export function openWizard(i) {
   $('wPwd').placeholder = i.password && i.password !== '(not set)' ? 'keep ' + i.password : 'not set';
   $('wLogDir').value = i.logDir || '';
   $('wProps').value = i.ebxProperties || '';
+  $('wRepoDir').value = i.repositoryDir || '';
+  $('wDiskTest').checked = i.diskTest !== false;
   $('wDbUrl').value = i.databaseUrl || '';
   $('wDbUser').value = i.databaseUser || ''; $('wDbPwd').value = '';
   $('wDbPwd').placeholder = i.databasePassword && i.databasePassword !== '(not set)' ? 'keep ' + i.databasePassword : '';
@@ -53,7 +55,7 @@ function slugId(label) {
 }
 function instanceForm() {
   return { id: state.editingId || null, label: val('wLabel'), environment: val('wEnv'), baseUrl: val('wUrl'), user: val('wUser'), password: val('wPwd'),
-    logDir: val('wLogDir'), ebxProperties: val('wProps'), databaseEnabled: $('wDbOn').checked,
+    logDir: val('wLogDir'), ebxProperties: val('wProps'), repositoryDir: val('wRepoDir'), diskTest: $('wDiskTest').checked, databaseEnabled: $('wDbOn').checked,
     databaseSource: val('wDbUrl') ? 'url' : 'auto', serverLogDir: val('wServerLogs'), serverType: val('wServerType') || 'auto',
     jmxClientJar: val('wJmxClientJar'), tlsCertificate: tlsPin,
     jmxEnabled: jmxMode() !== 'off', jmxLocal: jmxMode() === 'local', jmxLocalMatch: val('wJmxMatch'),

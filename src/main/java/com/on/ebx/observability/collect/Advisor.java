@@ -126,15 +126,39 @@ public final class Advisor {
                 default -> { }
             }
         }
-        if (cfg.getThresholds().getSlowCheck() != null) {
-            long limit = cfg.getThresholds().getSlowCheck().toMillis();
-            s.getTimings().forEach((name, ms) -> {
-                if (ms > limit) {
+        ObsConfig.Thresholds th = cfg.getThresholds();
+        for (Snapshot.Disk disk : s.getDisks()) {
+            String what = DiskProbe.LOGS.equals(disk.kind()) ? "EBX log folder" : "EBX repository folder";
+            if ("ERROR".equals(disk.status())) {
+                a.add(new Snapshot.Advice("WARNING", "disk", "The " + what + " could not be checked: " + disk.error() + ".",
+                        "Check that the folder exists and that this service's account can read it (obs.instances[n].log-dir, "
+                                + "ebx-properties or storage.repository-dir). Over a network share, check the share."));
+            } else if (disk.usedPercent() != null && disk.usedPercent() >= th.getDiskWarningPercent()) {
+                a.add(new Snapshot.Advice(disk.usedPercent() >= th.getDiskCriticalPercent() ? "ERROR" : "WARNING", "disk",
+                        "The disk of the " + what + " is " + Math.round(disk.usedPercent()) + " % full.",
+                        DiskProbe.LOGS.equals(disk.kind())
+                                ? "Archive or delete old EBX and server log files, or give the disk more space."
+                                : "EBX writes its indexes there and stops when the disk is full: free space (old backups, archives, exports) or extend the disk."));
+            } else if (disk.slowInARow() >= 3) {
+                a.add(new Snapshot.Advice("WARNING", "disk", "The disk of the " + what + " has been slow for " + disk.slowInARow() + " checks.",
+                        "Exclude the EBX repository folder from antivirus scans, look for other heavy disk activity on that server, "
+                                + "and ask the storage team about the volume (SAN, network share). If the disk is fine for EBX, raise the "
+                                + "limits (Configuration > Monitoring: disk read and write limits)."));
+            }
+        }
+        Snapshot.Reclaim rc = s.getReclaim();
+        if (rc != null && "OK".equals(rc.status()) && rc.reclaimableMb() != null && cfg.isFullEdition()
+                && rc.reclaimableMb() >= cfg.getFull().getDatabase().getReclaimNoteMb()) {
+            a.add(new Snapshot.Advice("INFO", "database", "The repository database could give back about "
+                    + Math.round(rc.reclaimableMb()) + " MB" + (rc.tables().isEmpty() ? "" : ", mostly in " + rc.tables().get(0).table()) + ".",
+                    rc.how()));
+        }
+        if (th.getSlowCheck() != null) {
+            // a starting EBX's health wait is expected (CollectorService.slowChecks)
+            CollectorService.slowChecks(s.getTimings(), th.getSlowCheck(), Probes.STARTING.equals(s.getHealth().status())).forEach((name, ms) ->
                     a.add(new Snapshot.Advice("WARNING", "timing", name + " took " + String.format("%.1f s", ms / 1000d) + ".",
                             "EBX or the database answers slowly. Check heap, GC and " + srv + " threads; the check is cut off at the environment timeout ("
-                                    + in.getTimeout().toSeconds() + " s)."));
-                }
-            });
+                                    + in.getTimeout().toSeconds() + " s).")));
         }
         return a;
     }

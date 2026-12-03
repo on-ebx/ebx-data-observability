@@ -9,14 +9,14 @@ if defined OBS_BASE (set "BASE=%OBS_BASE%") else set "BASE=%APP_HOME%"
 set "RUNFILE=%BASE%\ebx-data-observability.run.cmd"
 goto %1
 
-rem ---- Java 21+: .\jre, then JAVA_HOME, then the PATH ------------------------
+rem ---- Java 17+: .\jre, then JAVA_HOME, then the PATH ------------------------
 :find_java
 set "JAVA="
 if exist "%APP_HOME%\jre\bin\java.exe" set "JAVA=%APP_HOME%\jre\bin\java.exe"
 if not defined JAVA if defined JAVA_HOME if exist "%JAVA_HOME%\bin\java.exe" set "JAVA=%JAVA_HOME%\bin\java.exe"
 if not defined JAVA for /f "delims=" %%j in ('where java 2^>nul') do if not defined JAVA set "JAVA=%%j"
 if not defined JAVA (
-  echo Java was not found. Install Java 21 or later ^(for example Eclipse Temurin 21^),
+  echo Java was not found. Install Java 17 or later ^(Java 21 recommended, for example Eclipse Temurin 21^),
   echo set JAVA_HOME, or copy a Java runtime into "%APP_HOME%\jre".
   exit /b 1
 )
@@ -25,9 +25,9 @@ for /f "tokens=3" %%v in ('call "%JAVA%" -version 2^>^&1 ^| findstr /i version')
 set "JAVA_MAJOR=0"
 for /f "delims=." %%m in ("%JAVA_VERSION%") do set "JAVA_MAJOR=%%m"
 set /a JAVA_MAJOR=%JAVA_MAJOR% 2>nul
-if %JAVA_MAJOR% lss 21 (
-  echo Java %JAVA_VERSION% found at "%JAVA%", but Java 21 or later is needed.
-  echo Install Java 21, set JAVA_HOME, or copy a Java 21 runtime into "%APP_HOME%\jre".
+if %JAVA_MAJOR% lss 17 (
+  echo Java %JAVA_VERSION% found at "%JAVA%", but Java 17 or later is needed.
+  echo Install Java 17 or later ^(21 recommended^), set JAVA_HOME, or copy a Java runtime into "%APP_HOME%\jre".
   exit /b 1
 )
 rem Java options: OBS_JAVA_OPTS, else java-options= of start-options.properties, else the default

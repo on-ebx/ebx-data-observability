@@ -14,7 +14,7 @@ rem
 rem Port and data folder: start-options.properties next to this script (port=, home=),
 rem over obs.server.port and obs.home of the settings file. --port / --home win over both.
 rem
-rem Needs Java 21 or later. Looked for in this order: .\jre (a runtime copied
+rem Needs Java 17 or later (21 recommended). Looked for in this order: .\jre (a runtime copied
 rem next to this script), %JAVA_HOME%, then java on the PATH.
 rem Optional environment variables:
 rem   OBS_CONFIG      settings file   (default: .\ebx-data-observability.properties)

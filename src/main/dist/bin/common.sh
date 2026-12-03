@@ -6,7 +6,7 @@
 #           developer scripts (scripts/) use the project folder, with the jar built in target/.
 BASE="${OBS_BASE:-$APP_HOME}"
 
-# ---- Java 21+: ./jre, then JAVA_HOME, then the PATH
+# ---- Java 17+: ./jre, then JAVA_HOME, then the PATH
 find_java() {
   JAVA=""
   for j in "$APP_HOME/jre/bin/java" "$APP_HOME/jre/Contents/Home/bin/java" "${JAVA_HOME:+$JAVA_HOME/bin/java}"; do
@@ -14,16 +14,16 @@ find_java() {
   done
   [ -z "$JAVA" ] && JAVA="$(command -v java 2>/dev/null || true)"
   if [ -z "$JAVA" ]; then
-    echo "Java was not found. Install Java 21 or later (for example Eclipse Temurin 21),"
+    echo "Java was not found. Install Java 17 or later (Java 21 recommended, for example Eclipse Temurin 21),"
     echo "set JAVA_HOME, or copy a Java runtime into $APP_HOME/jre."
     return 1
   fi
   JAVA_VERSION="$("$JAVA" -version 2>&1 | sed -n 's/.*version "\([^"]*\)".*/\1/p' | head -1)"
   major="$(echo "$JAVA_VERSION" | cut -d. -f1)"
   case "$major" in ''|*[!0-9]*) major=0 ;; esac
-  if [ "$major" -lt 21 ]; then
-    echo "Java $JAVA_VERSION found at $JAVA, but Java 21 or later is needed."
-    echo "Install Java 21, set JAVA_HOME, or copy a Java 21 runtime into $APP_HOME/jre."
+  if [ "$major" -lt 17 ]; then
+    echo "Java $JAVA_VERSION found at $JAVA, but Java 17 or later is needed."
+    echo "Install Java 17 or later (21 recommended), set JAVA_HOME, or copy a Java runtime into $APP_HOME/jre."
     return 1
   fi
   # Java options: OBS_JAVA_OPTS, else java-options= of start-options.properties, else the default.

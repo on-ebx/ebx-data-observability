@@ -24,7 +24,7 @@ Created at the first start, in this folder: `ebx-data-observability.properties` 
 
 ## Requirements
 
-- **Java 21 or later**. A JRE is enough. To read memory from an EBX on the same machine without a JMX port,
+- **Java 17 or later** (Java 21 recommended). A JRE is enough. To read memory from an EBX on the same machine without a JMX port,
   the service uses the JDK's Attach API when it runs on a JDK, and a built-in backup (Byte Buddy) on a JRE.
   The scripts look for Java in this order:
   1. a runtime copied into `jre/` in this folder (makes the package fully self-contained),

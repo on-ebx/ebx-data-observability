@@ -14,7 +14,7 @@
 # Port and data folder: start-options.properties next to this script (port=, home=),
 # over obs.server.port and obs.home of the settings file. --port / --home win over both.
 #
-# Needs Java 21 or later. Looked for in this order: ./jre (a runtime copied
+# Needs Java 17 or later (21 recommended). Looked for in this order: ./jre (a runtime copied
 # next to this script), $JAVA_HOME, then java on the PATH.
 # Optional environment variables:
 #   OBS_CONFIG      settings file   (default: ./ebx-data-observability.properties)

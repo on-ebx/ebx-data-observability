@@ -21,6 +21,8 @@ Every edition provides:
 - an **MCP server**, so AI assistants (Claude, Copilot, ChatGPT and others) can ask about EBX health;
 - optional AI incident summaries.
 
+What changed in each version, and what to know before upgrading: [Release notes](#release-notes).
+
 ## Editions: one code base, one switch
 
 `obs.edition` in `ebx-data-observability.properties` chooses the edition, and the application name follows it:
@@ -816,6 +818,49 @@ Every rule needs:
 When a rule expires, it stops matching and a warning appears. Rules that would match everything are refused. So are rules that hide "EBX down" or "database down" in production.
 
 You can add, search, test and remove rules on the **Known issues** screen. **Test** works before a rule is added: paste a log line in **Try it on a message**, and it says whether the rule you are writing matches it (or why a regular expression is invalid), and lists the saved rules that already match the same line, highlighted in the table, so a duplicate is seen before it is added. Without a scope or source in the form, saved rules are compared on their text only. You can also add a rule from any event with the **Known issue** button. To match an alert rather than a log line, set the rule's source to `alert:<rule>`, for example `alert:table-stale`.
+
+## Release notes
+
+The version is the one in `pom.xml`, the name of the release zip (`ebx-data-observability-<version>.zip`) and the release tag (`v<version>`). Every change adds its line here, under the next version, in the same words as the screens.
+
+### 1.1.0
+
+**New**
+
+- **Disks of EBX:** the EBX repository folder and the EBX log folder are checked every minute: space used, how fast they fill, and a disk test (a small file written and forced to the disk, read back and deleted, in a `disk-test` folder inside each). Alerts for a disk almost full, slow or unreadable; limits in **Configuration → Monitoring**. See [Disks of EBX](#disks-of-ebx-repository-and-log-folders).
+- **Database space (Full):** how much space the EBX tables could give back, the tables with the most, and what to run (for example `VACUUM (ANALYZE)`), from the database's own statistics. Read-only: it never cleans the database.
+- **Dismiss a warning** from the **Alerts** tab (administrators): quiet until its problem clears, open again if it turns critical.
+- **Sign-in page** in the ON EBX style, with a language choice. **Sign out** (the icon at the top right) for everyone; with single sign-on it can also end the company sign-in (`obs.security.sso.logout-url`).
+- **Configuration → Properties file** colour-coded as you type; the lines of settings with a warning or an error are marked after **Validate and save**.
+- **Java 17** support (Java 21 recommended); CI builds and tests on both.
+- **Free AI quick setup** (Gemini, Groq, Ollama) and clearer AI errors.
+- **Your layout:** hide frames and charts and show them again in one click, reorder and resize live charts, **My views** with charts from several environments, and detail frames that leave no empty space.
+- **Known issues:** try a rule on a message before adding it, and see which saved rules already match. The environment wizard offers **Save** once its test has finished.
+- **Diagnostics:** the memory and the log files of this service; a tool tip on every figure.
+
+**Improved**
+
+- Passwords are stored encrypted by default (`obs.secrets.mode=encrypted`).
+- Security hardening, library upgrades, faster screens and colour icons.
+- The session is kept in its cookie only, never in an address.
+
+**Fixed**
+
+- The size of the history database read 0 on Windows with Java 17.
+- A refused API call was sent on to the sign-in page (with single sign-on, to the identity provider) instead of getting `401`.
+- The fill rate of a disk could show a wild figure (for example "-1164 GB a day") right after a file was deleted.
+
+**Upgrading from 1.0.0**
+
+- **Sign-in:** people now get the sign-in page instead of the browser's password box. Scripts and tools calling `/api/...` or `/actuator/...` keep using HTTP basic sign-in or the metrics token.
+- **Disk test:** it writes a small file in a `disk-test` folder inside the EBX repository and log folders, so this service's account needs write access there. Turn it off per environment with `obs.instances[n].storage.write-test=false`.
+- **Passwords:** plain passwords in the settings file are encrypted at the first start (`obs.secrets.mode=encrypted`); set `obs.secrets.mode=plain` to keep them as they are.
+- **Single sign-on:** to end the company sign-in on **Sign out**, set `obs.security.sso.logout-url` and register `<address>/signed-out.html` as a sign-out return address at the identity provider.
+- **Eclipse:** after pulling, run **Maven → Update Project** so the project compiles for Java 17, then `mvn clean verify`.
+
+### 1.0.0
+
+First release, in two editions (Lite and Full, one switch): health of EBX, its repository database, its logs and its application server (Tomcat, JBoss EAP, Liberty), JVM memory and threads over JMX; business-critical data checks (Full); alerts by email, Teams, Slack and webhooks, with known-issue rules and alerts turned off per environment; failover to a hot standby EBX and DR environments; single sign-on (OIDC and SAML 2.0); HTTPS; encrypted passwords; diagnostics (thread dumps, flight recordings, log files); Prometheus and OTLP metrics; an MCP server for AI assistants and optional AI summaries; a guided first-run setup; English, French and Spanish.
 
 ## Notes on EBX REST details
 

@@ -106,6 +106,11 @@ README.md · `src/main/dist/README.md` (release package) · `static/js/README.md
 the `EBX Observability - User Guide.pdf` at the root, made from it (LibreOffice:
 `soffice --headless --convert-to pdf`) · the online user guide kept by the project owner.
 
+Release notes: every change adds a line to **Release notes** in README.md, under the next version (New, Improved,
+Fixed, and Upgrading when something behaves differently for an administrator), and the short list in
+`src/main/dist/README.md`. The user guide and the online guide have a Release notes chapter for what people see on the
+screens. The version is the one in `pom.xml`; the release tag is `v<version>`.
+
 ## Way of working
 
 - One branch per change from `main` (`feature/…`, `fix/…`, `refactor/…`), a pull request, the CI build green.

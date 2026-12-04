@@ -113,6 +113,29 @@ All three run the start script with `--foreground`, so the same Java search and 
 Stop it, replace `ebx-data-observability.jar` (and the scripts) with the new ones, start it again. Settings and
 history stay: they are in `ebx-data-observability.properties` and `observability-data/`.
 
+## Release notes
+
+### 1.1.0
+
+- **New:** checks of the disks of EBX (space, fill rate, read and write times); database space that could be given
+  back (Full); dismiss a warning from the Alerts tab; a sign-in page with a language choice and Sign out for
+  everyone (also of single sign-on, with `obs.security.sso.logout-url`); the properties file colour-coded; Java 17
+  support (21 recommended); free AI quick setup; hide frames and charts, My views; this service's memory and logs in
+  Diagnostics.
+- **Improved:** passwords encrypted by default, security hardening, faster screens.
+- **Fixed:** the history database size read 0 on Windows with Java 17; refused API calls went to the sign-in page
+  instead of getting 401.
+- **Before upgrading from 1.0.0:** people now sign in on the sign-in page (scripts keep HTTP basic); the disk test
+  writes a small file in a `disk-test` folder inside the EBX repository and log folders, so this service's account
+  needs write access there (`obs.instances[n].storage.write-test=false` turns it off); plain passwords in the
+  settings file are encrypted at the first start.
+
+### 1.0.0
+
+First release: EBX, database, logs, application server and JVM health; business data checks (Full); alerts and
+known issues; failover; single sign-on; HTTPS; diagnostics; Prometheus and OTLP metrics; MCP server and AI
+summaries; guided setup; English, French and Spanish.
+
 ## Building this package
 
 From the project folder: `mvn clean package` (add `-DskipTests` to skip the tests). It writes one application jar,

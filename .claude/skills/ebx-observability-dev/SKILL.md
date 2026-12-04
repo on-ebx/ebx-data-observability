@@ -68,6 +68,9 @@ Re-read "Rules for security" in `AGENTS.md`. Reuse the existing pieces instead o
 Update every place that describes the change, in the same words:
 
 - `README.md` (feature section, settings table, endpoints, tests, layout)
+- **Release notes** in `README.md`: a line under the next version (New, Improved, Fixed; Upgrading when an
+  administrator must do or know something); the short list in `src/main/dist/README.md`; and, for what people see on
+  the screens, the Release notes chapter of the user guide and of the online guide
 - `src/main/dist/README.md` when the release package or its scripts change
 - `static/js/README.md` when a module is added or its purpose changes
 - the settings template
@@ -80,7 +83,7 @@ Writing: "ON EBX" (never "TIBCO"), no customer names, no timelines, short plain 
 
 ## 7. Finish
 
-1. Checklist: tests green; js-check green; three languages; docs; no secret, password or customer name in code, tests,
+1. Checklist: tests green; js-check green; three languages; docs and release notes; no secret, password or customer name in code, tests,
    logs or docs; screens checked.
 2. Stage the files and give the commit message:
 

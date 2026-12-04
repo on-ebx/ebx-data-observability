@@ -65,6 +65,7 @@ export function renderSso(s) {
   $('ssoAdminUsers').value = s.adminUsers || ''; $('ssoViewerUsers').value = s.viewerUsers || '';
   $('ssoGroupsAttr').value = s.groupsAttribute || ''; $('ssoGroupsAttr').placeholder = s.defaultGroupsAttribute || 'groups';
   $('ssoDirect').value = s.directAccess || 'any';
+  $('ssoLogout').value = s.logoutUrl || '';
   $('ssoEntity').oninput = ssoShow;
   ssoShow();
   ssoState();
@@ -90,6 +91,7 @@ export function init() {
     var v = { 'obs.security.sso.type': t, 'obs.security.sso.label': val('ssoLabel'), 'obs.security.sso.admin-groups': val('ssoAdminGroups'),
       'obs.security.sso.viewer-groups': val('ssoViewerGroups'), 'obs.security.sso.admin-users': val('ssoAdminUsers'), 'obs.security.sso.viewer-users': val('ssoViewerUsers'),
       'obs.security.sso.groups-attribute': val('ssoGroupsAttr'), 'obs.security.sso.direct-access': $('ssoDirect').value,
+      'obs.security.sso.logout-url': val('ssoLogout'),
       'obs.security.sso.oidc.issuer-uri': val('ssoIssuer'), 'obs.security.sso.oidc.client-id': val('ssoClient'),
       'obs.security.sso.oidc.scopes': val('ssoScopes'), 'obs.security.sso.oidc.username-claim': val('ssoUserClaim'),
       'obs.security.sso.saml2.idp-metadata-uri': val('ssoMeta'), 'obs.security.sso.saml2.entity-id': val('ssoEntity'),

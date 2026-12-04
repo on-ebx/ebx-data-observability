@@ -5,32 +5,34 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sign in</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="signin.css">
 </head>
-<body class="setup">
-  <div class="top">
-    <img class="brand" src="images/on-ebx-logo.svg" alt="ON EBX">
+<body class="auth">
+  <header class="auth-bar">
+    <img src="images/on-ebx-logo-white.svg" alt="ON EBX">
     <span class="divider"></span>
-    <div class="title" id="appName">EBX Observability</div>
-  </div>
-  <main class="setup-main signin">
-    <div class="panel">
-      <h2>Sign in</h2>
-      <div id="signinError" class="pathbad hidden"></div>
+    <span class="app" id="barName" translate="no">EBX Observability</span>
+    <span class="lang-slot" id="langSlot"></span>
+  </header>
+  <main class="auth-main">
+    <section class="auth-card">
+      <h1><span>Welcome to</span> <span id="appName" translate="no">EBX Observability</span></h1>
+      <div id="signinError" class="auth-error hidden" role="alert"></div>
       <div id="ssoBox" class="hidden">
-        <a class="btn ssobtn" id="ssoGo" href="#">Single sign-on</a>
-        <p class="hint" id="ssoHint">With your company account.</p>
-        <button type="button" class="secondary hidden" id="ssoReload">Reload</button>
+        <a class="auth-sso" id="ssoGo" href="#">Single sign-on</a>
+        <p class="auth-hint" id="ssoHint">With your company account.</p>
+        <p class="auth-hint"><button type="button" class="auth-btn secondary hidden" id="ssoReload">Reload</button></p>
       </div>
-      <div id="orLine" class="or hidden"><span>or with a built-in account</span></div>
+      <div id="orLine" class="auth-or hidden"><span>or with a built-in account</span></div>
       <form id="directBox" class="hidden" method="post" action="login/direct">
-        <div class="field"><label for="u">User</label><input id="u" name="username" autocomplete="username" required></div>
-        <div class="field"><label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required></div>
-        <button type="submit">Sign in</button>
+        <div class="auth-row"><label for="u">User</label><input id="u" name="username" autocomplete="username" required></div>
+        <div class="auth-row"><label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required></div>
+        <div class="auth-foot"><button type="submit" class="auth-btn" id="goBtn">Sign in</button></div>
       </form>
-      <p id="noWay" class="hint hidden">Sign-in with the built-in accounts is not allowed from here; use single sign-on.</p>
-    </div>
+      <p id="noWay" class="auth-hint hidden">Sign-in with the built-in accounts is not allowed from here; use single sign-on.</p>
+    </section>
   </main>
+  <script src="fields.js"></script>
   <script src="signin.js"></script>
 </body>
 </html>

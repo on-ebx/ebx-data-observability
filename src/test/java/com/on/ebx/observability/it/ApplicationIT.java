@@ -19,6 +19,12 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.client.EntityExchangeResult;
 import org.springframework.test.web.servlet.client.RestTestClient;
 
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -161,6 +167,55 @@ class ApplicationIT {
 
     private As viewer() {
         return new As(h -> h.setBasicAuth("viewer", VIEWER_PWD));
+    }
+
+    /**
+     * People sign in on the sign-in page (not the browser's password box), so the sign-in is a session that Sign out
+     * ends; scripts calling the API still use HTTP basic, and get no Sign out (the browser would send it again).
+     */
+    @Test
+    void peopleSignInOnThePageAndCanSignOut() throws Exception {
+        HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
+        String base = "http://localhost:" + port;
+        // a browser opening the report: the sign-in page, not a password box
+        HttpResponse<String> page = http.send(HttpRequest.newBuilder(URI.create(base + "/")).header("Accept", "text/html").build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(page.statusCode()).isEqualTo(302);
+        assertThat(page.headers().firstValue("Location").orElse("")).endsWith("/signin.html");
+        assertThat(page.headers().firstValue("WWW-Authenticate")).isEmpty();
+        // what the sign-in and signed-out pages need loads without signing in
+        for (String open : new String[] {"/signin.html", "/signin.css", "/signin.js", "/fields.js", "/fonts/work-sans.woff2", "/fonts/bitter.woff2",
+                "/signed-out.html", "/signed-out.js", "/images/on-ebx-logo-white.svg", "/i18n/messages_fr.properties"}) {
+            assertThat(http.send(HttpRequest.newBuilder(URI.create(base + open)).build(), HttpResponse.BodyHandlers.discarding()).statusCode())
+                    .as(open).isEqualTo(200);
+        }
+        // a script calling the API: asked for HTTP basic as before
+        HttpResponse<String> script = http.send(HttpRequest.newBuilder(URI.create(base + "/api/v1/fleet")).build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(script.statusCode()).isEqualTo(401);
+        assertThat(script.headers().firstValue("WWW-Authenticate").orElse("")).startsWith("Basic");
+
+        // the sign-in page's form: a session
+        String form = "username=viewer&password=" + URLEncoder.encode(VIEWER_PWD, StandardCharsets.UTF_8);
+        HttpResponse<String> in = http.send(HttpRequest.newBuilder(URI.create(base + "/login/direct"))
+                .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(form)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(in.statusCode()).isEqualTo(302);
+        assertThat(in.headers().firstValue("Location").orElse("")).doesNotContain("error");
+        String cookie = in.headers().allValues("Set-Cookie").stream().filter(c -> c.startsWith("JSESSIONID=")).findFirst().orElseThrow().split(";")[0];
+        HttpRequest me = HttpRequest.newBuilder(URI.create(base + "/api/v1/me")).header("Cookie", cookie).header("X-Requested-With", "XMLHttpRequest").build();
+        HttpResponse<String> signedIn = http.send(me, HttpResponse.BodyHandlers.ofString());
+        assertThat(signedIn.statusCode()).isEqualTo(200);
+        assertThat(mapper.readTree(signedIn.body()).path("signOut").asBoolean()).isTrue();
+
+        // Sign out: the session ends
+        HttpResponse<String> out = http.send(HttpRequest.newBuilder(URI.create(base + "/logout")).header("Cookie", cookie).header("Accept", "text/html").build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(out.statusCode()).isEqualTo(302);
+        assertThat(out.headers().firstValue("Location").orElse("")).endsWith("/signed-out.html");
+        assertThat(http.send(me, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(401);
+
+        // HTTP basic: no Sign out offered
+        assertThat(mapper.readTree(viewer().getForObject("/api/v1/me")).path("signOut").asBoolean()).isFalse();
     }
 
     @Test

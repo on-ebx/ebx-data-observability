@@ -1,0 +1,64 @@
+/* Sign-in and signed-out pages: the look of the ON EBX sign-in page (Bitter and Work Sans, a blue bar, a white card on
+   a purple-to-teal background). Standalone: these pages do not load app.css. Fonts: SIL Open Font License (fonts/). */
+@font-face { font-family: "Work Sans"; font-style: normal; font-weight: 100 900; font-display: swap; src: url(fonts/work-sans.woff2) format("woff2"); }
+@font-face { font-family: Bitter; font-style: normal; font-weight: 100 900; font-display: swap; src: url(fonts/bitter.woff2) format("woff2"); }
+
+:root {
+  --bar: #0e4f9e;
+  --btn: #1f5fbf;
+  --btn-off: #a8c0ef;
+  --text: #1e1e1e;
+  --label: #6f6f6f;
+  --line: #d0d0d0;
+  --crit: #c4262e;
+}
+* { box-sizing: border-box; }
+.hidden { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body.auth {
+  font: 14px/1.45 "Work Sans", -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: var(--text);
+  display: flex; flex-direction: column; min-height: 100%;
+  background:
+    radial-gradient(38% 30% at 92% 22%, rgba(255, 255, 255, .45), transparent 70%),
+    radial-gradient(45% 35% at 8% 88%, rgba(255, 255, 255, .28), transparent 70%),
+    radial-gradient(60% 50% at 85% 85%, rgba(56, 196, 214, .55), transparent 70%),
+    linear-gradient(160deg, #8c12ff 0%, #6a2cf2 35%, #4f55e6 65%, #2a9cc8 100%) fixed;
+}
+.auth-bar { height: 48px; background: var(--bar); color: #fff; display: flex; align-items: center; gap: 12px; padding: 0 16px; flex: none; }
+.auth-bar img { height: 28px; display: block; }
+.auth-bar .divider { width: 1px; height: 22px; background: rgba(255, 255, 255, .35); }
+.auth-bar .app { font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.auth-bar .lang-slot { margin-left: auto; }
+.auth-bar select.lang { font: 14px "Work Sans", sans-serif; color: #fff; background: transparent; border: 1px solid rgba(255, 255, 255, .45);
+  border-radius: 6px; padding: 5px 8px; cursor: pointer; }
+.auth-bar select.lang option { color: var(--text); }
+.auth-main { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px 16px; }
+.auth-card { width: 100%; max-width: 540px; background: #fff; border-radius: 16px; box-shadow: 0 1px 1px #c0c0c0, 0 18px 50px rgba(30, 10, 80, .18);
+  padding: 36px 40px 22px; }
+.auth-card h1 { font: 700 28px/1.2 Bitter, Georgia, serif; letter-spacing: -.48px; text-align: center; margin: 0 0 28px; }
+.auth-card p { margin: 0 0 12px; }
+.auth-row { display: grid; grid-template-columns: 38% 1fr; align-items: center; gap: 8px 16px; margin-bottom: 14px; }
+.auth-row label { color: var(--label); }
+.auth-row label::after { content: " *"; color: var(--crit); }
+.auth-row input { font: 14px "Work Sans", sans-serif; height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 4px; width: 100%; color: var(--text); }
+.auth-row input:focus, .auth-sso:focus-visible, .auth-btn:focus-visible, select.lang:focus-visible { outline: 2px solid var(--btn); outline-offset: 1px; }
+.auth-foot { border-top: 1px solid var(--line); margin-top: 22px; padding-top: 16px; display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.auth-btn { font: 500 14px "Work Sans", sans-serif; color: #fff; background: var(--btn); border: 0; border-radius: 8px; padding: 8px 20px; cursor: pointer; text-decoration: none; display: inline-block; }
+/* pale until both boxes are filled (the form's own check), but never disabled: a browser filling in a saved password
+   hides it from scripts until the page is clicked */
+form:invalid .auth-btn { background: var(--btn-off); }
+.auth-btn.secondary { background: #fff; color: var(--btn); border: 1px solid var(--line); }
+.auth-sso { display: block; text-align: center; font: 500 15px "Work Sans", sans-serif; color: #fff; background: var(--btn); border-radius: 8px;
+  padding: 11px 16px; text-decoration: none; }
+.auth-hint { color: var(--label); font-size: 13px; text-align: center; margin: 8px 0 0; }
+.auth-or { display: flex; align-items: center; gap: 12px; color: var(--label); font-size: 13px; margin: 22px 0 18px; }
+.auth-or::before, .auth-or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.auth-error { color: var(--crit); background: #fdecee; border-radius: 6px; padding: 8px 12px; margin-bottom: 16px; }
+.auth-done { text-align: center; }
+.auth-done .auth-foot { justify-content: center; }
+@media (max-width: 520px) {
+  .auth-card { padding: 28px 20px 18px; border-radius: 12px; }
+  .auth-card h1 { font-size: 24px; }
+  .auth-row { grid-template-columns: 1fr; gap: 4px; }
+  .auth-bar .app, .auth-bar .divider { display: none; }
+}

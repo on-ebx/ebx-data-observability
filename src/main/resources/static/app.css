@@ -521,7 +521,7 @@ select.lang { width: auto; padding: 4px 26px 4px 9px; font-size: 13px; font-weig
 .fdesc { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
 .fgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 0 14px; align-items: start; }
 .fgrid > .wide { grid-column: span 2; }
-.fgrid > .full { grid-column: 1 / -1; }
+.fgrid > .full, .grid3 > .full { grid-column: 1 / -1; }
 .fgrid > .hint { margin: -6px 0 12px; }
 .fgrid > .fbtn { align-self: end; margin-bottom: 12px; }
 @media (max-width: 520px) { .fgrid > .wide { grid-column: 1 / -1; } }
@@ -721,8 +721,10 @@ body.is-resizing, body.is-resizing * { cursor: nwse-resize !important; user-sele
 .diag .logjob .lw { display: inline-flex; align-items: center; gap: 6px; }
 .diag .logjob .meter { width: 120px; }
 .top .edition:empty { display: none; }
-.top .signout { margin-left: 10px; font-size: 13px; color: inherit; opacity: .85; }
-.top .signout:hover { opacity: 1; text-decoration: underline; }
+.top .signout { margin-left: 6px; color: inherit; opacity: .8; display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; border-radius: 6px; }
+.top .signout:hover, .top .signout:focus-visible { opacity: 1; background: var(--main-soft); color: var(--main); }
+.top .signout .i { width: 18px; height: 18px; }
 /* sign-in page and single sign-on steps */
 .signin .panel { max-width: 420px; margin: 40px auto; }
 .signin .ssobtn { width: 100%; justify-content: center; padding: 10px 14px; text-decoration: none; }

@@ -1,6 +1,6 @@
 /* EBX Observability / EBX Data Observability - live report and configuration.
  * Native ES modules, no build step, no external libraries. Each file is one area of the screen; this one starts the page. */
-import { $, api, state } from './core.js';
+import { $, api, ic, state } from './core.js';
 import { init as init_config } from './config.js';
 import { applyPreset, loadLayoutFromServer, init as init_layout } from './layout.js';
 import { show, init as init_shell } from './shell.js';
@@ -64,7 +64,8 @@ api('GET', 'api/v1/me').then(function (me) {
   $('user').textContent = me.user + (me.admin ? ' · admin' : ' · viewer');
   if (me.signOut) {
     var out = document.createElement('a');
-    out.href = 'logout'; out.className = 'signout'; out.textContent = 'Sign out';
+    out.href = 'logout'; out.className = 'signout'; out.title = 'Sign out'; out.setAttribute('aria-label', 'Sign out');
+    out.innerHTML = ic('signout');
     $('user').after(out);
   }
   $('checkNow').classList.toggle('hidden', !me.admin);

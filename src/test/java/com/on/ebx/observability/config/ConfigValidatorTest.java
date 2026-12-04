@@ -30,6 +30,19 @@ class ConfigValidatorTest {
         return ws.stream().anyMatch(w -> w.level() == level && w.key().contains(keyPart));
     }
 
+    /** The identity provider's sign-out address must be https (http only on localhost). */
+    @Test
+    void theSignOutAddressOfTheIdentityProviderMustBeHttps() throws Exception {
+        String oidc = BASE + "obs.security.sso.type=oidc\nobs.security.sso.oidc.issuer-uri=https://idp.example.com\n"
+                + "obs.security.sso.oidc.client-id=obs\nobs.security.sso.admin-users=jane\n";
+        assertThat(has(validate(oidc), ConfigValidator.Level.WARNING, "logout-url")).isFalse();
+        assertThat(has(validate(oidc + "obs.security.sso.logout-url=https://idp.example.com/logout?post_logout_redirect_uri={return}\n"),
+                ConfigValidator.Level.WARNING, "logout-url")).isFalse();
+        assertThat(has(validate(oidc + "obs.security.sso.logout-url=http://localhost:8080/logout\n"), ConfigValidator.Level.WARNING, "logout-url")).isFalse();
+        assertThat(has(validate(oidc + "obs.security.sso.logout-url=http://idp.example.com/logout\n"), ConfigValidator.Level.WARNING, "logout-url")).isTrue();
+        assertThat(has(validate(oidc + "obs.security.sso.logout-url=javascript:alert(1)\n"), ConfigValidator.Level.WARNING, "logout-url")).isTrue();
+    }
+
     @Test
     void timeAllowedToStartMustBeSensible() throws Exception {
         assertThat(has(validate(BASE), ConfigValidator.Level.WARNING, "startup-grace")).isFalse();

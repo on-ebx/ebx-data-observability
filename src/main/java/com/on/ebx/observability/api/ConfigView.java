@@ -86,11 +86,11 @@ public class ConfigView {
 
     public record SsoView(String type, String running, String label, String groupsAttribute, String defaultGroupsAttribute,
                           String adminGroups, String viewerGroups, String adminUsers, boolean enabled, String directAccess,
-                          String viewerUsers, OidcView oidc, Saml2View saml2) {
+                          String viewerUsers, String logoutUrl, OidcView oidc, Saml2View saml2) {
 
         SsoView forViewer() {
             return new SsoView(type, running, label, groupsAttribute, defaultGroupsAttribute, null, null, null, enabled, directAccess,
-                    null, new OidcView(null, null, null, oidc.scopes(), oidc.usernameClaim()), new Saml2View(null, null, null, null));
+                    null, null, new OidcView(null, null, null, oidc.scopes(), oidc.usernameClaim()), new Saml2View(null, null, null, null));
         }
     }
 
@@ -213,7 +213,7 @@ public class ConfigView {
         ObsConfig.Saml2 sa = s.getSaml2();
         return new SsoView(s.effectiveType(), sso.running(), s.getLabel(), s.getGroupsAttribute(), ObsConfig.Sso.DEFAULT_GROUP_ATTRIBUTES,
                 s.getAdminGroups(), s.getViewerGroups(), s.getAdminUsers(), s.isEnabled(), s.effectiveDirectAccess(), s.getViewerUsers(),
-                new OidcView(o.getIssuerUri(), o.getClientId(), SecretResolver.describe(o.getClientSecret()), o.getScopes(), o.getUsernameClaim()),
+                s.getLogoutUrl(), new OidcView(o.getIssuerUri(), o.getClientId(), SecretResolver.describe(o.getClientSecret()), o.getScopes(), o.getUsernameClaim()),
                 new Saml2View(sa.getIdpMetadataUri(), sa.getEntityId(), sa.getSigningKeyFile(), sa.getSigningCertificateFile()));
     }
 

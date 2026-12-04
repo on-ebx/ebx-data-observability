@@ -5,20 +5,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Signed out</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="signin.css">
 </head>
-<body class="setup">
-  <div class="top">
-    <img class="brand" src="images/on-ebx-logo.svg" alt="ON EBX">
+<body class="auth">
+  <header class="auth-bar">
+    <img src="images/on-ebx-logo-white.svg" alt="ON EBX">
     <span class="divider"></span>
-    <div class="title">EBX Observability</div>
-  </div>
-  <main class="setup-main">
-    <div class="panel">
-      <h2>You are signed out</h2>
-      <p>Your session in the report has ended. Your company sign-in may still be open in this browser: sign out there too on a shared computer.</p>
-      <p><a class="btn" href="./">Sign in again</a></p>
-    </div>
+    <span class="app" id="barName" translate="no">EBX Observability</span>
+    <span class="lang-slot" id="langSlot"></span>
+  </header>
+  <main class="auth-main">
+    <section class="auth-card auth-done">
+      <h1>You are signed out</h1>
+      <p>Your session in the report has ended.</p>
+      <p>If you signed in with your company account, that sign-in may still be open in this browser: sign out there too on a shared computer.</p>
+      <div class="auth-foot"><a class="auth-btn" href="./">Sign in again</a></div>
+    </section>
   </main>
+  <script src="fields.js"></script>
+  <script src="signed-out.js"></script>
 </body>
 </html>

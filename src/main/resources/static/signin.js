@@ -4,7 +4,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var errors = {
     direct: 'Wrong user or password.',
-    'direct-off': 'Sign-in with the built-in accounts is not allowed from here: use single sign-on.',
+    'direct-off': 'Sign-in with the built-in accounts is not allowed from here; use single sign-on.',
     sso: 'Single sign-on did not work. Try again, or ask an administrator of EBX Observability.'
   };
   var framed = false;
@@ -19,7 +19,7 @@
   fetch('api/v1/signin-info', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
     .then(function (r) { return r.json(); })
     .then(function (i) {
-      if (i.appName) { $('appName').textContent = i.appName; document.title = 'Sign in · ' + i.appName; }
+      if (i.appName) { $('appName').textContent = i.appName; $('barName').textContent = i.appName; document.title = 'Sign in · ' + i.appName; }
       if (i.sso) {
         $('ssoGo').textContent = i.label || 'Single sign-on';
         $('ssoGo').href = i.start;

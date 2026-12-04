@@ -459,6 +459,11 @@ public class ConfigValidator {
                         + "cookie is then Secure): turn HTTPS on in Server and storage, or put the service behind an HTTPS proxy. Plain HTTP works on localhost only."));
             }
         }
+        String out = s.getLogoutUrl();
+        if (out != null && !out.matches("(?i)https://[^\\s]+|http://(localhost|127\\.0\\.0\\.1)([:/][^\\s]*)?")) {
+            w.add(new Warning(Level.WARNING, p + ".logout-url", "The identity provider's sign-out address must start with https:// "
+                    + "(http:// only on localhost); Sign out ends only this service's session until it is fixed."));
+        }
         boolean direct = !"off".equals(s.effectiveDirectAccess());
         if (blank(s.getAdminGroups()) && blank(s.getAdminUsers())) {
             w.add(new Warning(direct || !s.isEnabled() ? Level.WARNING : Level.ERROR, p + ".admin-users",

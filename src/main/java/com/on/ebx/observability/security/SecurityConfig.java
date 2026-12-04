@@ -4,6 +4,8 @@ import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
 import com.on.ebx.observability.store.ObsStore;
+import jakarta.servlet.DispatcherType;
+import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
@@ -24,6 +26,7 @@ import org.springframework.security.web.authentication.LoginUrlAuthenticationEnt
 import org.springframework.security.web.authentication.www.BasicAuthenticationEntryPoint;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
+import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
 import org.springframework.util.ClassUtils;
 
 import java.net.URLEncoder;
@@ -72,6 +75,8 @@ public class SecurityConfig {
                 .csrf(c -> c.disable())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
                 .authorizeHttpRequests(a -> {
+                    // the error page of a refused request (a 401 sent to a script) is shown as it is, not sent to sign in
+                    a.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll();
                     a.requestMatchers(mcpPath, mcpPath + "/**").permitAll();
                     a.requestMatchers("/actuator/health", "/actuator/health/**").permitAll();
                     if (openPrometheus) {
@@ -81,7 +86,7 @@ public class SecurityConfig {
                     }
                     a.requestMatchers(HttpMethod.GET, "/api/v1/theme", "/api/v1/signin-info").permitAll();
                     a.requestMatchers(HttpMethod.GET, "/favicon.ico", "/favicon.svg", "/images/**", "/app.css", "/setup.html", "/setup.js", "/fields.js", "/i18n/**",
-                            "/signed-out.html", "/signin.html", "/signin.js", "/sso-test-done.html", "/sso-test-done.js").permitAll();
+                            "/signed-out.html", "/signin.html", "/signin.js", "/signin.css", "/signed-out.js", "/fonts/**", "/sso-test-done.html", "/sso-test-done.js").permitAll();
                     // first-run setup: the controller itself allows it only while needed, from this machine or for an admin
                     a.requestMatchers("/api/v1/setup/**").permitAll();
                     a.requestMatchers("/api/v1/admin/**", "/sso/test").hasRole("ADMIN");
@@ -104,7 +109,7 @@ public class SecurityConfig {
                 // direct sign-in: HTTP basic for scripts and tools, and the form of the sign-in page for people
                 .httpBasic(Customizer.withDefaults())
                 .formLogin(f -> f.loginPage("/signin.html").loginProcessingUrl("/login/direct").failureUrl("/signin.html?error=direct").permitAll())
-                .logout(l -> l.logoutUrl("/logout").logoutSuccessUrl("/signed-out.html").invalidateHttpSession(true).deleteCookies("JSESSIONID"))
+                .logout(l -> l.logoutUrl("/logout").logoutSuccessHandler(new SsoLogout(live)).invalidateHttpSession(true).deleteCookies("JSESSIONID"))
                 .headers(h -> h
                         // who may show the report in a frame (obs.security.embed.allowed-sites), and the content security policy
                         .frameOptions(f -> f.disable())
@@ -114,14 +119,20 @@ public class SecurityConfig {
             singleSignOn(http, sso, live, ssoState, store);
         }
         http.exceptionHandling(e -> e.authenticationEntryPoint(entryPoint(live, ssoState)));
+        // the address to come back to after signing in is kept for pages only: a refused script or page call makes no session
+        HttpSessionRequestCache comeBack = new HttpSessionRequestCache();
+        comeBack.setRequestMatcher(req -> !forScripts(req) && !"XMLHttpRequest".equals(req.getHeader("X-Requested-With")));
+        http.requestCache(c -> c.requestCache(comeBack));
         return http.build();
     }
 
     /**
      * Where someone who is not signed in goes, decided at each request so switching single sign-on on or off applies
-     * at once: the page's own calls get 401 (the page then reloads); with single sign-on on, people go to the sign-in
-     * page when direct sign-in is allowed for them (choice of single sign-on or a built-in account), else straight to
-     * the identity provider; with it off, the browser asks for a built-in account (HTTP basic) as before.
+     * at once: the page's own calls get 401 (the page then reloads); scripts and tools calling /api or /actuator are
+     * asked for a built-in account over HTTP basic. People go to the sign-in page: with single sign-on off, for a
+     * built-in account (a session, so Sign out ends it; the browser's own password box could not be signed out of);
+     * with it on, for the choice of single sign-on or a built-in account when direct sign-in is allowed for them, else
+     * straight to the identity provider. Inside a frame (EBX), the sign-in page comes back to the framed address.
      */
     private static AuthenticationEntryPoint entryPoint(Supplier<ObsConfig.Sso> live, SsoState state) {
         BasicAuthenticationEntryPoint basic = new BasicAuthenticationEntryPoint();
@@ -135,11 +146,9 @@ public class SecurityConfig {
             boolean ssoOn = state.active(sso);
             if (xhr) {
                 status.commence(req, res, ex);
-            } else if (!ssoOn) {
-                basic.commence(req, res, ex);
-            } else if (req.getServletPath().startsWith("/api/") || req.getServletPath().startsWith("/actuator/")) {
+            } else if (forScripts(req)) {
                 // scripts and tools: a built-in account over HTTP basic, when direct sign-in is allowed for them
-                if (DirectAccessFilter.allowed(state, sso, req)) {
+                if (!ssoOn || DirectAccessFilter.allowed(state, sso, req)) {
                     basic.commence(req, res, ex);
                 } else {
                     status.commence(req, res, ex);
@@ -149,12 +158,21 @@ public class SecurityConfig {
                 // new window, then comes back to the framed address
                 String back = req.getRequestURI().substring(req.getContextPath().length()) + (req.getQueryString() == null ? "" : "?" + req.getQueryString());
                 res.sendRedirect(req.getContextPath() + "/signin.html?then=" + URLEncoder.encode(back, StandardCharsets.UTF_8));
-            } else if (DirectAccessFilter.allowed(state, sso, req)) {
+            } else if (!ssoOn || DirectAccessFilter.allowed(state, sso, req)) {
                 signinPage.commence(req, res, ex);
             } else {
                 new LoginUrlAuthenticationEntryPoint(startPath(sso)).commence(req, res, ex);
             }
         };
+    }
+
+    /**
+     * A call of the API or of the actuator (scripts, tools, Prometheus), from the request's path without the context
+     * path: the servlet path is empty here (the application is mapped to the whole site), so it cannot tell.
+     */
+    static boolean forScripts(HttpServletRequest req) {
+        String path = req.getRequestURI().substring(req.getContextPath().length());
+        return path.startsWith("/api/") || path.startsWith("/actuator/");
     }
 
     /** Where a single sign-on starts: /oauth2/authorization/sso or /saml2/authenticate/sso. */

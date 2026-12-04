@@ -400,6 +400,16 @@ Only that exact certificate is accepted for that environment, and only while it 
 
 Edit as many rows as you like in **Configuration → Business-critical data**. Changed rows are highlighted and a bar shows **Save all changes** and **Undo changes**. Edits stay in place when the list refreshes or when you save one row with its own button; the browser warns before you leave with unsaved changes.
 
+### Signing in and out
+
+People sign in on the service's own sign-in page, with the built-in **admin** or **viewer** account (or, when it is on, single sign-on, below). The sign-in lasts as a session of 8 hours (`server.servlet.session.timeout`), kept in a cookie only.
+
+- **The sign-in page** has the look of the ON EBX sign-in page (the Bitter and Work Sans fonts, shipped with the service under the SIL Open Font License, in `static/fonts`) and a language choice at the top right (English, Français, Español), remembered in the browser for the report too.
+- **Sign out**: the sign-out icon at the top right, next to the user name, ends the session and shows *You are signed out*. Opening the report again asks to sign in. With single sign-on, set `obs.security.sso.logout-url` to also end the company sign-in (below).
+- **Wrong passwords** count towards the sign-in limit of the address they come from, as for scripts.
+- **Scripts and tools** (`curl`, Prometheus, monitoring tools) calling `/api/...` or `/actuator/...` keep signing in with HTTP basic, or the metrics token. A refused call gets `401` with `WWW-Authenticate: Basic`, and no session is made for it.
+- **Signed in through the browser's own password box** (before this version, or by opening an API address in the browser): there is no **Sign out**, because the browser sends that password again with every request until it is closed. Close the browser to sign out.
+
 ### Single sign-on: OIDC and SAML 2.0
 
 By default people sign in with the built-in **admin** and **viewer** accounts. With single sign-on they use their company account instead: Microsoft Entra ID, Okta, Ping, ADFS, Keycloak, Google or any other OIDC or SAML 2.0 identity provider. **Only login IDs mapped to the admin or viewer role get in.** The built-in accounts can stay as a direct way in.
@@ -440,6 +450,7 @@ While single sign-on is off, the built-in accounts always work, so nobody is loc
 | `obs.security.sso.groups-attribute` | groups, roles, memberOf, Entra ID and ADFS group and role claims | Claims or attributes holding the groups |
 | `obs.security.sso.direct-access` | `any` | Direct sign-in with the built-in accounts: `any`, `local` or `off` |
 | `obs.security.sso.label` | | Text of the single sign-on button |
+| `obs.security.sso.logout-url` | | The identity provider's sign-out address. After **Sign out**, people who signed in with single sign-on go there, so their company sign-in ends too (built-in accounts still see the signed-out page). `{return}` = this service's signed-out page, `{id_token}` = the OIDC ID token, both URL-encoded. Examples: Entra ID `https://login.microsoftonline.com/<tenant id>/oauth2/v2.0/logout?post_logout_redirect_uri={return}`; Okta `https://<org>.okta.com/oauth2/v1/logout?id_token_hint={id_token}&post_logout_redirect_uri={return}`; Keycloak `https://<host>/realms/<realm>/protocol/openid-connect/logout?id_token_hint={id_token}&post_logout_redirect_uri={return}`. Register the signed-out page (`<address>/signed-out.html`) as an allowed sign-out return address at the identity provider. Must be `https://` (`http://` only on localhost). Set in **Configuration → Sign-in** |
 | `obs.security.sso.oidc.issuer-uri` / `client-id` / `client-secret` | | The OIDC registration |
 | `obs.security.sso.oidc.scopes` | `openid,profile,email` | Scopes asked for |
 | `obs.security.sso.oidc.username-claim` | `preferred_username` | Claim used as the login ID |

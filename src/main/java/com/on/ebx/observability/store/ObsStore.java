@@ -300,13 +300,21 @@ public class ObsStore {
     public long sizeOnDisk() {
         long n = 0;
         for (Path p : List.of(dbFile, dbFile.resolveSibling(dbFile.getFileName() + ".wal"))) {
-            try {
-                n += Files.exists(p) ? Files.size(p) : 0;
-            } catch (Exception ignored) {
-                // a file being rewritten
-            }
+            n += sizeOf(p);
         }
         return n;
+    }
+
+    /**
+     * A file's size, 0 when it is missing. Read from its attributes only: on Windows, Java 17 answers Files.exists by
+     * opening the file, which fails while DuckDB holds it open, so the size would read 0.
+     */
+    static long sizeOf(Path p) {
+        try {
+            return Files.size(p);
+        } catch (Exception e) {
+            return 0;   // missing (no write-ahead log right after a checkpoint), or a file being rewritten
+        }
     }
 
     /** Memory DuckDB holds outside the Java heap, and its limit (obs.store.memory-limit), in bytes; -1 when unknown. */

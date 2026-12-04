@@ -860,6 +860,13 @@ public class ObsConfig {
          * anywhere, also for scripts and monitoring tools), local (from this machine only) or off.
          */
         private String directAccess = "any";
+        /**
+         * The identity provider's sign-out address. After Sign out, people who signed in with single sign-on are sent
+         * there, so the company sign-in ends too; {return} = this service's signed-out page and {id_token} = the OIDC ID
+         * token (most providers want it as id_token_hint), both filled in URL-encoded. Empty: only this service's
+         * session ends.
+         */
+        private String logoutUrl;
         private Oidc oidc = new Oidc();
         private Saml2 saml2 = new Saml2();
 
@@ -906,6 +913,8 @@ public class ObsConfig {
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
         public String getDirectAccess() { return directAccess; }
         public void setDirectAccess(String directAccess) { this.directAccess = directAccess; }
+        public String getLogoutUrl() { return logoutUrl; }
+        public void setLogoutUrl(String logoutUrl) { this.logoutUrl = logoutUrl == null || logoutUrl.isBlank() ? null : logoutUrl.trim(); }
         public Oidc getOidc() { return oidc; }
         public void setOidc(Oidc oidc) { this.oidc = oidc; }
         public Saml2 getSaml2() { return saml2; }

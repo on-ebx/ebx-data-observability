@@ -12,6 +12,7 @@ import com.on.ebx.observability.notify.NotificationService;
 import com.on.ebx.observability.security.SsoState;
 import com.on.ebx.observability.store.ObsStore;
 import com.on.ebx.observability.store.StoredEvent;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -244,18 +245,26 @@ public class ApiController {
     }
 
     @GetMapping("/me")
-    public Map<String, Object> me(Authentication auth) {
+    public Map<String, Object> me(Authentication auth, HttpServletRequest req) {
         List<String> roles = auth.getAuthorities().stream().map(GrantedAuthority::getAuthority).toList();
         ObsConfig.Sso saved = config.get().getSecurity().getSso();
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("user", auth.getName());
         out.put("admin", roles.contains("ROLE_ADMIN"));
         out.put("roles", roles);
-        // with single sign-on on, sign-ins are sessions that can be ended (Sign out)
         boolean ssoOn = sso.active(saved);
         out.put("sso", ssoOn ? saved.effectiveType() : null);
-        out.put("signOut", ssoOn);
+        out.put("signOut", canSignOut(req));
         return out;
+    }
+
+    /**
+     * Whether Sign out can end this sign-in: yes for a session (the sign-in page, single sign-on), no for HTTP basic,
+     * whose password the browser sends again with every request until it is closed.
+     */
+    static boolean canSignOut(HttpServletRequest req) {
+        String h = req.getHeader("Authorization");
+        return h == null || !h.regionMatches(true, 0, "Basic ", 0, 6);
     }
 
     @GetMapping("/theme")

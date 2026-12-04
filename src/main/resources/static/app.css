@@ -851,3 +851,31 @@ svg.vchart.small { height: 120px; }
 [data-key="dbspace"] .fix { color: #145C40; background: var(--ok-bg); border-radius: 6px; padding: 8px 10px; font-size: 13px; display: flex; gap: 6px; align-items: flex-start; }
 
 #alertRows .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+
+/* Configuration > Properties file: the text box over a colour-coded copy of the same text (js/rawfile.js). Same font,
+   size, padding, line height and no wrapping, so every character lies exactly over its coloured twin. */
+.propsed { position: relative; margin-top: 10px; border: 1px solid var(--input-border); border-radius: 4px; background: #fbfbfd; }
+.propsed-hl, .propsed-in { font: 12.5px/1.55 var(--mono); padding: 8px 10px; margin: 0; white-space: pre; tab-size: 4; letter-spacing: 0; word-spacing: 0; }
+.propsed-hl { position: absolute; inset: 0; overflow: hidden; color: var(--text); pointer-events: none; border: 1px solid transparent; }
+.propsed-in { position: relative; display: block; width: 100%; min-height: 240px; resize: vertical; overflow: auto; border: 1px solid transparent;
+  background: transparent; color: transparent; caret-color: var(--text); -webkit-text-fill-color: transparent; }
+.propsed-in::selection { background: rgba(127, 23, 255, .22); color: transparent; -webkit-text-fill-color: transparent; }
+.propsed-in:focus { outline: 2px solid var(--main); outline-offset: -1px; }
+.pr-key { color: #1f4fbf; }
+.pr-sep { color: #8a8a99; }
+.pr-val { color: #1e1e2a; }
+.pr-num { color: #a3500d; }
+.pr-bool { color: #8a2be2; }
+.pr-secret { color: #0f7a5a; }
+.pr-url { color: #0b6e99; }
+.pr-comment { color: #6b7280; }
+.pr-ref-key { color: #3f5f9f; }
+.pr-section { color: var(--main); }
+.pr-rule { color: #b9a6e8; }
+.pr-restart { color: var(--warn); }
+.pr-off, .pr-off .pr-key, .pr-off .pr-sep, .pr-off [class^="pr-"] { color: #9aa0ab; }
+.pr-off .pr-key { color: #7d93c4; }
+.pr-line { display: inline-block; min-width: 100%; }
+.pr-warning { background: var(--warn-bg); box-shadow: inset 3px 0 var(--warn); }
+.pr-error { background: var(--crit-bg); box-shadow: inset 3px 0 var(--crit); }
+.propsed-key { display: flex; flex-wrap: wrap; gap: 4px 12px; font: 11.5px var(--mono); margin-top: 6px; }

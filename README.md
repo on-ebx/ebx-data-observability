@@ -144,6 +144,8 @@ Rule for new tests: do not assert on elapsed time in a `*Test` or `*IT`; put tim
 
 All settings are in `ebx-data-observability.properties`, in the folder you start from. To use another file, set `OBS_CONFIG=/path/to/file`. The file is split into 16 numbered sections, each explained in place; commented `#obs....` lines are examples you switch on by removing the `#`. The Configuration screen edits the same file and keeps your comments (a setting switched on from a screen replaces its commented example). Warnings about the configuration appear on every screen.
 
+**Configuration → Properties file** shows the whole file as text, colour-coded as you type: setting names, values (numbers and durations, true or false, addresses, `ENC(...)` and `env:` / `file:` / `vault:` references each in their own colour), comments, section titles, `(restart)`, and commented examples in grey. After **Validate and save**, the lines of the settings that got a warning or an error are marked in amber or red. The colouring is done in the browser on the text box itself (no library), so typing, copy and paste and undo work as in any text box.
+
 ### Passwords: encrypted by default
 
 `obs.secrets.mode` chooses how passwords are written:

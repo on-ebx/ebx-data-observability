@@ -70,5 +70,30 @@ else {
     if (grid.some(r => r.includes(-1))) bad('packTiles: empty space left in ' + JSON.stringify(k) + ' at ' + cols + ' columns');
   }
 }
-console.log(problems ? problems + ' problem(s)' : files.length + ' modules: every name declared, imported or a browser global; imports exported; no imported name assigned; top-level names unique; tiles packed without overlap or empty space');
+// the colours of the properties file (rawfile.js): the coloured copy must be exactly the typed text, or it would not
+// line up under the text box; and each kind of line gets its colour
+const rf = parsed['rawfile.js'];
+const rfNames = ['rawEsc', 'rawSpan', 'rawComment', 'rawValueClass', 'rawPair', 'highlightProperties'];
+const rfDecls = rf ? rf.body.map(n => n.type === 'ExportNamedDeclaration' ? n.declaration : n)
+  .filter(d => d && d.type === 'FunctionDeclaration' && rfNames.includes(d.id.name)) : [];
+if (rfDecls.length !== rfNames.length) bad('rawfile.js: the highlighter functions were not all found');
+else {
+  const src = fs.readFileSync(path.join(dir, 'rawfile.js'), 'utf8');
+  const highlight = new Function(rfDecls.map(d => src.slice(d.range[0], d.range[1])).join('\n') + '; return highlightProperties;')();
+  const plain = h => h.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  const template = fs.readFileSync(path.join(__dirname, '../../src/main/resources/setup/ebx-data-observability.template.properties'), 'utf8');
+  const samples = [template, template.replace(/\n/g, '\r\n'), '', 'a', 'key=a<b>&c', 'k = v \\\n  more \\\n  end\nx=1', '#obs.a=1\n! bang\n  obs.b : 2',
+    'obs.mail.password=ENC(abc==)\nobs.ai.llm.api-key=env:KEY\nobs.interval=5s\nobs.x=true\nobs.u=https://h/p?a=1&b=2'];
+  for (const s of samples) {
+    const h = highlight(s, { 'obs.interval': 'WARNING' });
+    if (plain(h) !== s + '\n') bad('rawfile.js: the coloured copy changes the text of ' + JSON.stringify(s.slice(0, 40)));
+    if ((h.match(/<span/g) || []).length !== (h.match(/<\/span>/g) || []).length) bad('rawfile.js: unbalanced spans');
+  }
+  const kinds = highlight('# 2. WEB SERVER: PORTS AND HTTPS   (restart)\n#=====================\n# plain comment about obs.interval\n#obs.a.b=1\n'
+    + 'obs.mail.password=ENC(abc==)\nobs.ai.llm.api-key=vault:k\nobs.interval=5s\nobs.x=true\nobs.u=https://h\nobs.n=EBX', { 'obs.interval': 'ERROR' }).split('\n');
+  const expect = [[0, 'pr-section'], [0, 'pr-restart'], [1, 'pr-rule'], [2, 'pr-comment'], [2, 'pr-ref-key'], [3, 'pr-off'], [4, 'pr-secret'], [5, 'pr-secret'],
+    [6, 'pr-num'], [6, 'pr-error'], [7, 'pr-bool'], [8, 'pr-url'], [9, 'pr-val'], [9, 'pr-key']];
+  for (const [line, cls] of expect) if (!kinds[line].includes('"' + cls) && !kinds[line].includes(' ' + cls + '"')) bad('rawfile.js: line ' + line + ' has no ' + cls + ': ' + kinds[line]);
+}
+console.log(problems ? problems + ' problem(s)' : files.length + ' modules: every name declared, imported or a browser global; imports exported; no imported name assigned; top-level names unique; tiles packed without overlap or empty space; the properties file coloured without changing its text');
 process.exit(problems ? 1 : 0);

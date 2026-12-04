@@ -622,7 +622,8 @@
         <div class="panel admin-only">
           <div class="row" style="align-items:center"><div><h3 style="margin:0">ebx-data-observability.properties</h3><div class="hint">Every screen writes this same file, keeping your comments.</div></div>
             <div class="auto"><button class="secondary" id="rawLoad">Load</button></div><div class="auto"><button id="rawSave">Validate and save</button></div></div>
-          <textarea id="raw" rows="24" style="margin-top:10px" spellcheck="false"></textarea>
+          <div class="propsed"><pre class="propsed-hl" id="rawHl" aria-hidden="true" translate="no"></pre><textarea id="raw" class="propsed-in" rows="24" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="ebx-data-observability.properties"></textarea></div>
+          <div class="propsed-key hint" translate="no"><span class="pr-key">obs.setting</span><span class="pr-sep">=</span><span class="pr-val">value</span> <span class="pr-num">5m</span> <span class="pr-bool">true</span> <span class="pr-secret">ENC(...)</span> <span class="pr-url">https://...</span> <span class="pr-comment"># comment</span> <span class="pr-off">#obs.example=off</span> <span class="pr-restart">(restart)</span></div>
           <div id="rawMsg" class="hint"></div>
         </div>
       </div>

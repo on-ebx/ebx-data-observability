@@ -29,7 +29,7 @@ class SetupStatusTest {
     void onlyThoseAllowedLearnTheFileAndTheEnvironments() throws Exception {
         try (TestEnv env = new TestEnv(dir, "")) {
             SetupService setup = mock(SetupService.class);
-            SetupController c = new SetupController(setup, null, null, env.config, mock(LocalJvmLocator.class));
+            SetupController c = new SetupController(setup, null, null, env.config, mock(LocalJvmLocator.class), null);
 
             when(setup.needed()).thenReturn(false);
             assertThat(c.status(from("10.0.0.9"))).containsOnlyKeys("needed", "allowed").containsEntry("allowed", false);

@@ -214,8 +214,84 @@
     });
   };
 
+  // ---------------------------------------------------------------- step 3: who gets email, and the mail server
+  var EMAILS = /^\s*[^@\s,]+@[^@\s,]+\.[^@\s,]+\s*(,\s*[^@\s,]+@[^@\s,]+\.[^@\s,]+\s*)*,?\s*$/;
+  var PRESETS = {
+    m365: { host: 'smtp.office365.com', port: '587', login: true, hint: 'Microsoft 365: sign in with the mailbox that sends the alerts (the sender address); its administrator may need to allow SMTP for it.' },
+    google: { host: 'smtp.gmail.com', port: '587', login: true, hint: 'Google Workspace: sign in with the mailbox that sends the alerts and an app password (Google account, Security, App passwords).' },
+    relay: { host: '', port: '25', login: false, hint: 'Company mail relay: type its name; it usually needs no user or password from inside the company network.' }
+  };
+  function firstEmail(v) { var m = /[^@\s,]+@[^@\s,]+\.[^@\s,]+/.exec(v || ''); return m ? m[0] : ''; }
+  function addresses() { return [$('sCrit').value.trim(), ($('sSame').checked ? '' : $('sWarn').value.trim())].filter(Boolean); }
+  // each address box is checked as it is left (and before going on), so a typo shows next to it, not later
+  function checkEmail(inp) {
+    var v = inp.value.trim(), bad = !!v && !EMAILS.test(v);
+    inp.classList.toggle('invalid', bad);
+    inp.setAttribute('aria-invalid', bad ? 'true' : 'false');
+    return !bad;
+  }
+  // warnings to the same address: the box follows the first one and cannot be typed in
+  function syncSame() {
+    var same = $('sSame').checked;
+    $('sWarn').disabled = same;
+    if (same) { $('sWarn').value = $('sCrit').value; $('sWarn').classList.remove('invalid'); }
+    $('sWarn').placeholder = same ? 'Same as serious problems' : 'ebx-team@company.com';
+    mailState();
+  }
+  // the sender and the user follow the first address until they are typed in themselves
+  function suggest() {
+    var to = firstEmail($('sCrit').value), domain = to.split('@')[1];
+    if (!$('sFrom').dataset.typed) $('sFrom').value = domain ? 'ebx-observability@' + domain : '';
+    var preset = PRESETS[$('mailPresets').dataset.on || ''];
+    if (preset && preset.login && !$('sMUser').dataset.typed) $('sMUser').value = $('sFrom').value;
+  }
+  // what the mail server box says: not needed yet, needed, or ready to test
+  function mailState() {
+    var need = addresses().length > 0, host = $('sHost').value.trim();
+    $('mailBox').classList.toggle('needed', need && !host);
+    $('mailNeed').textContent = !need ? 'Only needed to send email. Ask your IT team, or pick the service your company uses:'
+      : host ? 'Send a test email to check it before going on.' : 'Needed to send the emails above. Ask your IT team, or pick the service your company uses:';
+    $('mailTest').disabled = !need || !host;
+  }
+  $('sCrit').addEventListener('input', function () { if ($('sSame').checked) $('sWarn').value = $('sCrit').value; suggest(); mailState(); });
+  $('sWarn').addEventListener('input', mailState);
+  ['sCrit', 'sWarn', 'sFrom'].forEach(function (id) { $(id).addEventListener('blur', function () { checkEmail($(id)); }); });
+  $('sSame').onchange = function () { syncSame(); if (!$('sSame').checked) { $('sWarn').value = ''; $('sWarn').focus(); } };
+  $('sFrom').addEventListener('input', function () { $('sFrom').dataset.typed = $('sFrom').value ? '1' : ''; suggest(); });
+  $('sMUser').addEventListener('input', function () { $('sMUser').dataset.typed = $('sMUser').value ? '1' : ''; });
+  $('sHost').addEventListener('input', mailState);
+  document.querySelectorAll('[data-preset]').forEach(function (b) {
+    b.onclick = function () {
+      var p = PRESETS[b.dataset.preset];
+      $('mailPresets').dataset.on = b.dataset.preset;
+      document.querySelectorAll('[data-preset]').forEach(function (x) { x.classList.toggle('on', x === b); });
+      $('sHost').value = p.host;
+      $('sPort').value = p.port;
+      if (!p.login) { $('sMUser').value = ''; $('sMPwd').value = ''; $('sMUser').dataset.typed = ''; }
+      $('presetHint').textContent = p.hint;
+      suggest(); mailState();
+      (p.host ? (p.login ? $('sMPwd') : $('mailTest')) : $('sHost')).focus();
+    };
+  });
+  $('mailTest').onclick = function () {
+    var to = firstEmail($('sCrit').value) || firstEmail($('sWarn').value);
+    $('mailTest').disabled = true;
+    $('mailRes').innerHTML = '<span class="muted">Sending a test email to <span translate="no">' + esc(to) + '</span>...</span>';
+    api('POST', 'api/v1/setup/mail-test', { host: $('sHost').value.trim(), port: $('sPort').value ? Number($('sPort').value) : null, from: $('sFrom').value.trim() || null,
+      user: $('sMUser').value.trim() || null, password: $('sMPwd').value || null, to: to }).then(function (r) {
+      $('mailRes').innerHTML = '<span class="' + (r.ok ? 'pathok' : 'pathbad') + '">' + ic(r.ok ? 'check' : 'warn') + '<span>' + esc(r.message) + '</span></span>';
+    }).catch(function (e) { $('mailRes').innerHTML = '<span class="pathbad">' + ic('warn') + '<span>' + esc(e.message) + '</span></span>'; })
+      .then(function () { mailState(); });
+  };
+  syncSame();
+  // the usual port is chosen until another one is (587, with STARTTLS)
+  if (!$('sPort').value) $('sPort').value = '587';
+
   // ---------------------------------------------------------------- steps 3 and 4
   $('go4').onclick = function () {
+    syncSame();
+    var bad = ['sCrit', 'sWarn', 'sFrom'].filter(function (id) { return !checkEmail($(id)); })[0];
+    if (bad) { toast('Check the email address: name@company.com, several separated by commas.', true); $(bad).focus(); return; }
     var ed = document.querySelector('input[name="sEd"]:checked').value;
     var line = function (k, v) { return '<span class="ic">' + ic('check') + '</span><span class="k">' + k + '</span><span class="v">' + v + '</span>'; };
     $('summary').innerHTML = line('Watching', ed === 'full' ? 'EBX health and business data' : 'EBX health') +

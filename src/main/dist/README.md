@@ -122,7 +122,8 @@ history stay: they are in `ebx-data-observability.properties` and `observability
   Configuration → AI, without a restart.
 - **Improved:** the top of an environment's details (name, state colour, license circle); AI answers end with a
   reminder that they can contain mistakes; the limits in Configuration → Monitoring in three groups.
-- **Fixed:** the version of an EBX 5 environment was not shown; Turn alerts off / on, its dialog and the Alerts off notes, and the advice in What needs attention, were
+- **Improved:** the first-run setup's Alerts step (same address for warnings, mail server presets and a test email).
+- **Fixed:** port 465 mail servers (SSL); the version of an EBX 5 environment was not shown; Turn alerts off / on, its dialog and the Alerts off notes, and the advice in What needs attention, were
   in English only (in French a sentence could come out half translated); now also in French and Spanish.
 
 ### 1.1.0

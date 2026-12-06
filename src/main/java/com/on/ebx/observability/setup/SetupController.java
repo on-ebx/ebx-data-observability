@@ -6,6 +6,8 @@ import com.on.ebx.observability.api.InstanceForm;
 import com.on.ebx.observability.collect.EnvironmentCheck;
 import com.on.ebx.observability.collect.LocalJvmLocator;
 import com.on.ebx.observability.config.ConfigService;
+import com.on.ebx.observability.config.ObsConfig;
+import com.on.ebx.observability.notify.NotificationService;
 import com.on.ebx.observability.security.ClientAddress;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -29,6 +31,8 @@ import java.security.MessageDigest;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * The first-run setup screens' API. Open without a login, but only while setup is needed
@@ -50,13 +54,18 @@ public class SetupController {
     private final EnvironmentCheck check;
     private final ConfigService config;
     private final LocalJvmLocator locator;
+    private final NotificationService notifier;
+    /** When the last test email was sent (System.nanoTime): one every few seconds at most. */
+    private final AtomicLong lastMailTest = new AtomicLong();
 
-    public SetupController(SetupService setup, EnvironmentForms forms, EnvironmentCheck check, ConfigService config, LocalJvmLocator locator) {
+    public SetupController(SetupService setup, EnvironmentForms forms, EnvironmentCheck check, ConfigService config, LocalJvmLocator locator,
+                           NotificationService notifier) {
         this.setup = setup;
         this.forms = forms;
         this.check = check;
         this.config = config;
         this.locator = locator;
+        this.notifier = notifier;
     }
 
     /**
@@ -97,6 +106,38 @@ public class SetupController {
     public Map<String, Object> certificate(HttpServletRequest req, @RequestBody Map<String, String> body) {
         require(req, true);
         return EnvironmentsController.peekCertificate(body);
+    }
+
+    /** The mail server typed in the Alerts step, before anything is saved. */
+    public record MailForm(String host, Integer port, String from, String user, String password, String to) { }
+
+    /** Sends a test email with the mail server typed in the Alerts step (nothing is saved). */
+    @PostMapping("/mail-test")
+    public NotificationService.MailTest mailTest(HttpServletRequest req, @RequestBody MailForm f) {
+        require(req, true);
+        if (f.host() == null || f.host().isBlank()) {
+            throw new IllegalArgumentException("Type the mail server first.");
+        }
+        String to = f.to() == null ? "" : f.to().trim();
+        if (!to.matches("[^@\\s,]+@[^@\\s,]+\\.[^@\\s,]+")) {
+            throw new IllegalArgumentException("Type an email address to send the test to.");
+        }
+        if (f.port() != null && (f.port() < 1 || f.port() > 65535)) {
+            throw new IllegalArgumentException("The port is a number from 1 to 65535, usually 587.");
+        }
+        if (f.user() != null && !f.user().isBlank() && (f.password() == null || f.password().isEmpty())) {
+            throw new IllegalArgumentException("Type the password of the mail user, or leave the user empty if the server needs no sign-in.");
+        }
+        long now = System.nanoTime(), last = lastMailTest.get();
+        if (last != 0 && now - last < TimeUnit.SECONDS.toNanos(5) || !lastMailTest.compareAndSet(last, now)) {
+            throw new IllegalStateException("A test email was just sent; wait a few seconds.");
+        }
+        ObsConfig.Mail m = new ObsConfig.Mail();
+        m.setHost(f.host().trim());
+        m.setPort(f.port() == null ? 587 : f.port());
+        m.setFrom(f.from());
+        m.setUser(f.user());
+        return notifier.testMail(m, f.password(), to);
     }
 
     @PostMapping("/complete")

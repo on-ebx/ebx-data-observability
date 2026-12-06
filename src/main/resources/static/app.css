@@ -404,6 +404,42 @@ a.btn { text-decoration: none; }
 .spin { width: 22px; height: 22px; border: 3px solid var(--main-soft); border-top-color: var(--main); border-radius: 50%; animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (max-width: 760px) { .trow { grid-template-columns: 18px 1fr; } .trow .muted { grid-column: 2; } }
+/* setup forms: label, box and hint of the fields side by side line up, whatever the length of a label or the browser
+   (each field spans three rows of a shared grid; without subgrid support they simply flow, as before) */
+.setup .optional { font-weight: 400; font-size: 14px; }
+.setup .sstep > h2 { flex-wrap: wrap; justify-content: flex-start; column-gap: 8px; }
+.sgrid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); column-gap: 18px; }
+.sgrid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); column-gap: 14px; }
+@supports (grid-template-rows: subgrid) {
+  .setup .grid3, .sgrid2, .sgrid3 { grid-auto-rows: auto; row-gap: 0; }
+  .setup .grid3 > .field, .sgrid2 > .field, .sgrid3 > .field { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 0; align-content: start; }
+  .setup .grid3 > .field > label, .sgrid2 > .field > .lrow, .sgrid3 > .field > label { align-self: end; }
+}
+.setup .field input:not([type=checkbox]):not([type=radio]), .setup .field select { width: 100%; box-sizing: border-box; min-height: 40px; }
+.setup .grid3 > .field > label.plain { grid-row: 2; align-self: center; }
+.lrow { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+.lrow > label { margin-bottom: 0; }
+.lrow label.same { font-size: 13px; color: var(--muted); cursor: pointer; }
+.lrow label.same input { width: auto; min-height: 0; margin: 0; }
+.setup input:disabled { background: #F6F6F9; color: var(--muted); }
+.setup input.invalid { border-color: var(--crit); box-shadow: 0 0 0 3px var(--crit-bg); }
+.mailbox { margin-top: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px 4px; background: linear-gradient(180deg, #FAFAFC, var(--panel) 70%); }
+.mailbox.needed { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+.mailbox.needed #mailNeed { color: var(--warn); }
+.mlhead { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
+.mlhead b { font-size: 15px; }
+.mlhead .hint { margin-top: 1px; }
+.mic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: color-mix(in srgb, var(--c-net, #0284C7) 12%, #fff); color: var(--c-net, #0284C7); flex: 0 0 auto; }
+.presets { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px 48px; }
+.presets button.on { border-color: var(--main); color: var(--main); background: var(--main-soft); }
+.mtest { align-self: end; }
+.sgrid3 > .field.mtest > button { grid-row: 2; }
+.mtest button { width: 100%; min-height: 40px; justify-content: center; }
+#presetHint:empty, #mailRes:empty { display: none; }
+#presetHint { margin: -4px 0 10px; }
+#mailRes { margin: 0 0 12px; }
+#mailRes .pathok, #mailRes .pathbad { font-size: 13px; align-items: flex-start; }
+@media (max-width: 760px) { .presets { margin-left: 0; } }
 a.btn.secondary-link { background: #fff; border-color: var(--input-border); color: var(--text); text-decoration: none; }
 
 /* field help ("?" next to a label) and its tooltip */

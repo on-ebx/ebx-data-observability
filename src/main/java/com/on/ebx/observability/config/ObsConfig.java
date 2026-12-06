@@ -1184,6 +1184,10 @@ public class ObsConfig {
         private Duration diskWriteSlow = Duration.ofMillis(10);
         /** How often the disks are checked (not at every check: once a minute is enough for space and latency). */
         private Duration diskInterval = Duration.ofMinutes(1);
+        /** An EBX license with this many days left or fewer raises a warning (read from kernel.log). */
+        private int licenseWarningDays = 30;
+        /** An EBX license with this many days left or fewer, or expired, raises a critical alert. */
+        private int licenseCriticalDays = 7;
 
         public Duration getStartupGrace() { return startupGrace; }
         public void setStartupGrace(Duration startupGrace) { this.startupGrace = startupGrace; }
@@ -1196,6 +1200,10 @@ public class ObsConfig {
         public Duration getDiskWriteSlow() { return diskWriteSlow; }
         public void setDiskWriteSlow(Duration v) { this.diskWriteSlow = v; }
         public Duration getDiskInterval() { return diskInterval; }
+        public int getLicenseWarningDays() { return licenseWarningDays; }
+        public void setLicenseWarningDays(int licenseWarningDays) { this.licenseWarningDays = licenseWarningDays; }
+        public int getLicenseCriticalDays() { return licenseCriticalDays; }
+        public void setLicenseCriticalDays(int licenseCriticalDays) { this.licenseCriticalDays = licenseCriticalDays; }
         public void setDiskInterval(Duration v) { this.diskInterval = v; }
 
         public Duration getSlowCheck() { return slowCheck; }

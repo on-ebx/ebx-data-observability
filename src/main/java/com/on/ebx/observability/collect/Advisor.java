@@ -10,6 +10,10 @@ import java.util.Locale;
  * Explains every status that is not OK in plain words, with a suggested fix.
  * Shown as tooltips and in the "What needs attention" list of each environment,
  * and available to AI assistants through MCP.
+ *
+ * <p>The screens translate these texts: each sentence written here has the same English text in
+ * static/i18n/messages.properties, whole or with {0}, {1} where a value goes (AdvisorTextsTest checks it). Write whole
+ * sentences, not sentences put together from pieces, so that each language can order its words.
  */
 public final class Advisor {
 
@@ -129,6 +133,7 @@ public final class Advisor {
         ObsConfig.Thresholds th = cfg.getThresholds();
         for (Snapshot.Disk disk : s.getDisks()) {
             String what = DiskProbe.LOGS.equals(disk.kind()) ? "EBX log folder" : "EBX repository folder";
+            // "The EBX log folder ..." and "The EBX repository folder ...": each a sentence of its own in messages.properties
             if ("ERROR".equals(disk.status())) {
                 a.add(new Snapshot.Advice("WARNING", "disk", "The " + what + " could not be checked: " + disk.error() + ".",
                         "Check that the folder exists and that this service's account can read it (obs.instances[n].log-dir, "
@@ -145,6 +150,18 @@ public final class Advisor {
                                 + "and ask the storage team about the volume (SAN, network share). If the disk is fine for EBX, raise the "
                                 + "limits (Configuration > Monitoring: disk read and write limits)."));
             }
+        }
+        Snapshot.License lic = s.getEbx() == null ? null : s.getEbx().license();
+        if (lic != null && !"OK".equals(lic.status())) {
+            String why = switch (lic.status()) {
+                case "EXPIRED" -> "The EBX license has expired.";
+                case "MISSING" -> "EBX has no license key.";
+                // the days left and the end date are in the license circle at the top of the details: only what to do here
+                default -> "Renew the EBX license";
+            };
+            a.add(new Snapshot.Advice("WARNING".equals(lic.status()) ? "WARNING" : "ERROR", "license", why,
+                    "Ask your ON EBX contact for a new license key, and put it in the license file EBX reads (ebx.license.file in "
+                            + "ebx.properties). EBX checks the license when it starts."));
         }
         Snapshot.Reclaim rc = s.getReclaim();
         if (rc != null && "OK".equals(rc.status()) && rc.reclaimableMb() != null && cfg.isFullEdition()

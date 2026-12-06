@@ -13,7 +13,7 @@
 
     <groupId>com.on.ebx.observability</groupId>
     <artifactId>ebx-data-observability</artifactId>
-    <version>1.1.0</version>
+    <version>1.2.0</version>
     <name>ebx-data-observability</name>
     <description>Health, data, database, JVM and Tomcat observability for one or many EBX environments; one code base with a Lite and a Full edition selected by obs.edition.</description>
 

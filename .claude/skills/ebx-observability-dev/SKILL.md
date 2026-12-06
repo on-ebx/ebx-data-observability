@@ -47,6 +47,8 @@ Read `AGENTS.md` first: it holds the rules. This skill is the way to apply them,
 3. Text: each sentence in its own text node; dynamic parts in `<span translate="no">`. Add `ui.<key>=English` to
    `i18n/messages.properties` and the same key translated in `messages_fr.properties` and `messages_es.properties`
    (append at the end; check that the English text is not already a key with another meaning). Help: `help.<fieldId>`.
+   Texts the server writes for the screens (the advice of `collect/Advisor`) follow the same rule: whole sentences,
+   each with its key, values as `{0}`; `AdvisorTextsTest` fails when one is missing.
 4. Check: `cd tools/js-check && npm install && node check.js`; run the service, open the screen in English, French
    and Spanish, at desktop and phone width (no sideways scroll), with `obs.ui.modules=true` and without.
 

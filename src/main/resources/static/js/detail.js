@@ -1,5 +1,5 @@
 /* Drill-down for one environment. */
-import { $, RANGES, ago, api, chip, dur, envOpt, esc, gb, grip, hider, ic, level, meter, nm, num, pct, safeUrl, state, time } from './core.js';
+import { $, RANGES, ago, api, chip, dur, envOpt, esc, gb, grip, hider, ic, level, licenseBadge, meter, nm, num, pct, safeUrl, startupText, state, time } from './core.js';
 import { applyOrder, fitItems, isOff, masonry, offBarHtml, orderedKeys, patch, swap } from './layout.js';
 import { loadFleet, statusChip } from './fleet.js';
 import { alertingButton, alertsOffText, wireAlerting, wouldRaiseText } from './alerting.js';
@@ -10,6 +10,22 @@ import { loadCharts, openModal } from './charts.js';
 import { gcTip, tipAttr, tipFor, tipText } from './tips.js';
 
 // ------------------------------------------------------------------ drill-down for one environment
+/**
+ * The start-up times EBX writes in kernel.log (only when this service reads its log folder): the last start-up (when
+ * EBX had started) and the average of the last ones. The license is shown large in the bar above (licenseBadge).
+ */
+function ebxFacts(s) {
+  var e = s.ebx;
+  if (!e) return '';
+  var out = '', l = e.license, st = e.startups;
+  if (st) {
+    out += factHtml('clock', 'Last start-up', '<span class="startup" translate="no">' + esc(startupText(st.lastSeconds)) + '</span><span class="since-dash" aria-hidden="true"> – </span><span class="since" title="' + esc(time(st.lastAt)) + '">' + esc(ago(st.lastAt)) + '</span>');
+    out += factHtml('chart', 'Average start-up (last ' + st.count + ')', '<span class="startup" translate="no">' + esc(startupText(st.averageSeconds)) + '</span>');
+  }
+  return out;
+}
+/** A fact whose value is already HTML (built with esc()). */
+function factHtml(icon, k, html) { return '<span class="ic">' + ic(icon, 'sm') + '</span><span class="k"' + tipAttr(k.replace(/ \(last \d+\)$/, '')) + '>' + esc(k) + '</span><span class="v">' + html + '</span>'; }
 export function fact(icon, k, v) { return '<span class="ic">' + ic(icon, 'sm') + '</span><span class="k"' + tipAttr(k) + '>' + esc(k) + '</span><span class="v">' + (v === null || v === undefined || v === '' ? '<span class="muted">-</span>' : esc(v)) + '</span>'; }
 function ring(p, label, sub, tip) {
   var r = 32, c = 2 * Math.PI * r, v = Math.min(100, Math.max(0, p || 0));
@@ -72,11 +88,15 @@ export function renderDetail(id, scroll) {
   var heapMax = p.maxHeapMb || j.heapMaxMb, heapUsed = p.usedHeapMb || j.heapUsedMb;
   var ramUsedPct = p.machineRamMb && p.machineFreeRamMb !== null && p.machineFreeRamMb !== undefined ? 100 * (p.machineRamMb - p.machineFreeRamMb) / p.machineRamMb : null;
   var adv = s.advice || [];
-  var head = '<div class="row" style="align-items:center"><div><h2 style="margin:0">' + ic('monitor') +
-    '<a href="' + safeUrl(s.ebxUrl) + '" target="_blank" rel="noopener noreferrer" style="color:inherit" translate="no">' + esc(nm(s.id)) + '</a> ' + chip(s.environment, 'envtag') + ' ' + chip(s.overall) +
-    (s.alertsOff ? ' <span class="chip mutechip">' + ic('mute', 'sm') + 'Alerts off</span>' : '') + '</h2>' +
+  // the environment's name: a tile in the colour of its state, the name large (opens EBX), its chips
+  var tone = s.overall === 'OK' ? 'OK' : s.overall === 'WARNING' ? 'WARNING' : s.overall === 'CRITICAL' ? 'CRITICAL' : 'OFF';
+  var head = '<div class="row" style="align-items:center"><div class="envhead"><span class="envtile ' + tone + '">' + ic('monitor') + '</span><div class="envtext"><h2 class="envname">' +
+    '<a href="' + safeUrl(s.ebxUrl) + '" target="_blank" rel="noopener noreferrer" title="Open EBX" translate="no">' + esc(nm(s.id)) + ic('ext', 'sm') + '</a>' +
+    '<span class="envchips">' + chip(s.environment, 'envtag') + chip(s.overall) +
+    (s.alertsOff ? '<span class="chip mutechip">' + ic('mute', 'sm') + 'Alerts off</span>' : '') + '</span></h2>' +
     '<div class="hint">Checked ' + ago(s.collectedAt) + ' · took ' + esc(s.cycleMs) + ' ms' + (s.dataCollectedAt ? ' · data checked ' + ago(s.dataCollectedAt) : '') +
-    (s.alertsOff ? ' · ' + esc(alertsOffText(s.alertsOff)) + ' · ' + esc(wouldRaiseText(s.alertsOff)) : '') + '</div></div>' +
+    (s.alertsOff ? '<span> · </span><span>' + esc(alertsOffText(s.alertsOff)) + '</span><span> · </span><span>' + esc(wouldRaiseText(s.alertsOff)) + '</span>' : '') + '</div></div></div>' +
+    (s.ebx && s.ebx.license ? '<div class="licslot"' + tipAttr('License') + '>' + licenseBadge(s.ebx.license) + '</div>' : '') +
     '<div class="auto">' + alertingButton(s.id, nm(s.id), !!s.alertsOff) + '</div>' +
     '<div class="auto"><button class="secondary" id="aiOne">' + ic('spark', 'sm') + 'AI summary</button></div><div class="auto"><button class="secondary" id="closeDetail">Close</button></div></div>';
 
@@ -87,7 +107,7 @@ export function renderDetail(id, scroll) {
   sec('platform', 4, 'box', 'Platform', '<div class="facts">' +
     fact('layers', 'EBX version', p.ebxVersion) + fact('globe', 'Application server', p.tomcatVersion) + fact('coffee', 'Java', p.javaVersion ? p.javaVersion + (p.javaVendor ? ' (' + p.javaVendor + ')' : '') : null) +
     fact('monitor', 'Operating system', p.os) + fact('cpu', 'Processors', p.cpus) + fact('clock', 'Running since', p.startTime ? time(p.startTime) : null) +
-    fact('timer', 'Uptime', p.uptimeSeconds ? dur(p.uptimeSeconds) : null) + fact('hash', 'Process id', p.pid) + '</div>');
+    fact('timer', 'Uptime', p.uptimeSeconds ? dur(p.uptimeSeconds) : null) + fact('hash', 'Process id', p.pid) + ebxFacts(s) + '</div>');
   sec('memory', 4, 'mem', 'Memory',
     ring(heapMax ? 100 * heapUsed / heapMax : null, 'Heap ' + gb(heapUsed) + ' of ' + gb(heapMax), 'Allocated max heap (-Xmx) ' + gb(heapMax) + (p.committedHeapMb ? ' · committed ' + gb(p.committedHeapMb) : ''), 'Heap') +
     ring(j.oldGenAfterGcPercent, 'After garbage collection', 'Old generation still in use after the last GC: the real memory pressure', 'After garbage collection') +
@@ -181,7 +201,10 @@ var AI_FALLBACK = {
   budget: "Built-in summary: today's AI token budget is used up.",
   error: 'Built-in summary: the AI service did not answer.'
 };
-/** Shows an AI answer (summary or alert explanation) and, under it, where it came from or why the AI was not used. */
+/**
+ * Shows an AI answer (summary or alert explanation) and, under it, where it came from or why the AI was not used. An
+ * answer from the AI provider ends with a short reminder that it can be wrong (the built-in summary needs none).
+ */
 export function showAiAnswer(out, r) {
   out.textContent = r.summary || r.error || '';
   var foot = document.createElement('div');
@@ -189,6 +212,13 @@ export function showAiAnswer(out, r) {
     foot.className = 'hint';
     foot.textContent = '— ' + (r.source || '');
     foot.setAttribute('translate', 'no');
+    var note = document.createElement('div');
+    note.className = 'aidisclaimer';
+    note.innerHTML = ic('info', 'sm') + '<span>The answer comes from an external AI service and can contain mistakes. Check important details before acting on them.</span>';
+    foot.style.marginTop = '8px';
+    out.appendChild(foot);
+    out.appendChild(note);
+    return;
   } else {
     var s = document.createElement('div');
     s.className = r.fallbackReason === 'error' || r.fallbackReason === 'budget' ? 'pathwarn' : 'hint';

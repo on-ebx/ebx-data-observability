@@ -3,6 +3,7 @@ package com.on.ebx.observability.it;
 import com.on.ebx.observability.alert.Alert;
 import com.on.ebx.observability.collect.CollectorService;
 import com.on.ebx.observability.collect.DiskProbe;
+import com.on.ebx.observability.collect.EbxKernelLog;
 import com.on.ebx.observability.collect.JmxProbe;
 import com.on.ebx.observability.collect.LocalJvmLocator;
 import com.on.ebx.observability.collect.LogTailer;
@@ -76,7 +77,7 @@ class CollectorIT {
         registry = new SimpleMeterRegistry();
         collector = new CollectorService(env.config, probes, new LogTailer(), env.store, env.ignore, env.alerts,
                 new ObsMetrics(registry), jmx, full, new FailoverService(env.store, env.notifier, new StandbyClient(client, env.secrets),
-                        new RepositoryOwnership(probes)), new DiskProbe(env.store));
+                        new RepositoryOwnership(probes)), new DiskProbe(env.store), new EbxKernelLog());
     }
 
     private Snapshot prod() {

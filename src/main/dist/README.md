@@ -115,6 +115,16 @@ history stay: they are in `ebx-data-observability.properties` and `observability
 
 ## Release notes
 
+### 1.2.0
+
+- **New:** the EBX license of each environment (days left, end date, warning and critical alerts) and the EBX
+  start-up time (last, and average of the last 10), read from `kernel.log`; the MCP server switched on or off from
+  Configuration → AI, without a restart.
+- **Improved:** the top of an environment's details (name, state colour, license circle); AI answers end with a
+  reminder that they can contain mistakes; the limits in Configuration → Monitoring in three groups.
+- **Fixed:** the version of an EBX 5 environment was not shown; Turn alerts off / on, its dialog and the Alerts off notes, and the advice in What needs attention, were
+  in English only (in French a sentence could come out half translated); now also in French and Spanish.
+
 ### 1.1.0
 
 - **New:** checks of the disks of EBX (space, fill rate, read and write times); database space that could be given

@@ -314,6 +314,21 @@ Alerts: `disk-full:<kind>`, `disk-slow:<kind>` and `disk-unreadable:<kind>` (`ki
 
 The figures are what this service sees. When it runs on another machine and the folders are network shares, they measure the share and the network, not the EBX server's own disk: run the service on the EBX server for the server's figures. The folders are shown to administrators only; the screens of viewers show the figures without paths.
 
+### License and start-up time of EBX
+
+When this service reads the EBX log folder (`obs.instances[n].logs=shared-folder`), it also reads `kernel.log` and its dated older copies (also `.gz`) for two things EBX writes there:
+
+- **License:** the line EBX writes when it starts, for example `EBX(R) license [Trial - Evaluation only (expires in 16 days)]`. The card shows the days left and the end date; the bar at the top of the environment's details shows them large, in a green, orange or red circle; the days are counted from the day of that line. An expired license or a missing license key is always critical.
+- **Start-up time:** from the start of the EBX JVM (`VM start time` in the EBX configuration block, or EBX's own start line when it is missing) to `EBX(R) started and initialized.`, when EBX has finished starting. Times read as people say them (45 s, 1 min 50 s, 1 h 5 min). The **Platform** panel shows the last start-up (with how long ago it was) and the average of the last 10; while EBX is starting, the card says how long it usually takes.
+
+`kernel.log` is read from where the last check stopped, in pieces of 1 MB; each older copy is read once, and the folder is listed for new ones every 10 minutes, or right away when `kernel.log` rotates. Nothing is written in the log folder.
+
+| Key | Meaning |
+|---|---|
+| `obs.thresholds.license-warning-days` / `license-critical-days` | Days left on the license that raise a warning (30) or a critical alert (7). Also in **Configuration → Monitoring** |
+
+Alert: `ebx-license`; the advice says what to do. With no log folder, or no license line in the logs yet, nothing is shown.
+
 ### Database space (Full)
 
 In Full, every `obs.full.database.reclaim-interval` (1h) the service estimates how much space the EBX tables could give back, from read-only statistics. It never cleans anything: it says which tables to look at and what to run.
@@ -675,6 +690,7 @@ Useful series include:
 - `ebx_obs_tomcat_busy_threads` (the server's busy request threads, whichever server it is: the name stays for existing dashboards);
 - `ebx_obs_tomcat_http_5xx` (the same for HTTP 5xx answers);
 - `ebx_obs_disk_used_percent`, `ebx_obs_disk_free_mb`, `ebx_obs_disk_read_ms` and `ebx_obs_disk_write_ms` (also labelled `kind`: `repository` or `logs`);
+- `ebx_obs_license_days_left`, `ebx_obs_startup_seconds` (the last EBX start-up) and `ebx_obs_startup_average_seconds` (the last 10), when the EBX log folder is read;
 - in Full, `ebx_obs_db_connections`, `ebx_obs_db_long_queries`, `ebx_obs_db_blocked_sessions` and `ebx_obs_db_reclaimable_mb`.
 
 Each one is labelled with `instance` and `environment`.
@@ -698,7 +714,7 @@ The MCP server offers these tools:
 
 It also offers one resource per environment and the prompt `daily-health-brief`.
 
-The MCP server is on by default (`obs.ai.mcp.enabled=true`; `false` turns it off). It answers only assistants with a token: each client has its own (`obs.ai.mcp.tokens[n]`), so nothing connects until one is added. A token needs at least 32 random characters (for example `openssl rand -base64 32`); a shorter one is refused and shown as an error in Configuration. Ten wrong tokens from one address make it wait 15 minutes. Claude Desktop example, using the `mcp-remote` bridge:
+The MCP server is on by default (`obs.ai.mcp.enabled=true`; `false` turns it off). Administrators can also switch it off and on in **Configuration → AI** (**MCP server on**, then **Save**); it takes effect at once, without a restart. It answers only assistants with a token: each client has its own (`obs.ai.mcp.tokens[n]`), so nothing connects until one is added. A token needs at least 32 random characters (for example `openssl rand -base64 32`); a shorter one is refused and shown as an error in Configuration. Ten wrong tokens from one address make it wait 15 minutes. Claude Desktop example, using the `mcp-remote` bridge:
 
 ```json
 {
@@ -712,7 +728,7 @@ The MCP server is on by default (`obs.ai.mcp.enabled=true`; `false` turns it off
 }
 ```
 
-AI summaries (`obs.ai.llm.provider=anthropic|openai|azure-openai|openai-compatible|ollama`; see [Free AI to try summaries](#free-ai-to-try-summaries)) send only alert and event text, with emails and secrets masked. They are limited by `obs.ai.summary.daily-token-budget`. With `none`, a built-in summary is used.
+AI summaries (`obs.ai.llm.provider=anthropic|openai|azure-openai|openai-compatible|ollama`; see [Free AI to try summaries](#free-ai-to-try-summaries)) send only alert and event text, with emails and secrets masked. They are limited by `obs.ai.summary.daily-token-budget`. With `none`, a built-in summary is used. An answer from the AI provider ends with a reminder that it comes from an external AI service and can contain mistakes.
 
 ## Overview layout
 
@@ -822,6 +838,26 @@ You can add, search, test and remove rules on the **Known issues** screen. **Tes
 ## Release notes
 
 The version is the one in `pom.xml`, the name of the release zip (`ebx-data-observability-<version>.zip`) and the release tag (`v<version>`). Every change adds its line here, under the next version, in the same words as the screens.
+
+### 1.2.0
+
+**New**
+
+- **EBX license:** the days left and the end date of each environment's EBX license, on its card and, large in a green, orange or red circle, in the bar at the top of its details, read from `kernel.log`. A warning 30 days before the end and a critical alert 7 days before (an expired or missing license is critical); limits in **Configuration → Monitoring**. See [License and start-up time of EBX](#license-and-start-up-time-of-ebx).
+- **EBX start-up time:** the last start-up and the average of the last 10, in the **Platform** panel; while EBX starts, the card says how long it usually takes. New metrics `ebx_obs_license_days_left`, `ebx_obs_startup_seconds` and `ebx_obs_startup_average_seconds`.
+- **MCP server on or off** from **Configuration → AI** (administrators), at once, without a restart.
+
+**Improved**
+
+- **Configuration → Monitoring:** the limits in three groups (EBX and database, memory and requests, disks), each chosen from a list; **Time allowed to start** can be set to **Off**.
+- **AI summary** and **Explain**: an answer from the AI provider ends with a reminder that it comes from an external AI service and can contain mistakes.
+- The top of an environment's details: its name large, next to a tile in the colour of its state, and the license as a coloured circle with the days left, when it ends and its kind.
+
+**Fixed**
+
+- **Turn alerts off** and **Turn alerts on**, their dialog, messages and the *Alerts off* notes on cards were in English only; they are now in French and Spanish too. `tools/js-check` now checks that the texts of those screens have a translation.
+- **EBX 5:** its version was not shown (EBX 5 writes a build number such as `1103:0032` in its log lines); it is now read from the configuration block of `kernel.log` (`EBX(TM) product version`), and its start-up times are measured too.
+- **What needs attention** and the status tool tips (the advice and its suggested fix) were in English only, and in French a sentence could come out half translated ("The disk sur the EBX log folder..."); they are now in French and Spanish, and sentences are translated whole. `AdvisorTextsTest` and `tools/js-check` check both.
 
 ### 1.1.0
 

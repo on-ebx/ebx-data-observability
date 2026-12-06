@@ -51,6 +51,14 @@ public class ObsMetrics {
                 gauge("ebx.obs.disk.write.ms", k, d.writeMs());
             }
         }
+        Snapshot.Ebx ebx = s.getEbx();
+        if (ebx != null && ebx.license() != null && ebx.license().daysLeft() != null) {
+            gauge("ebx.obs.license.days.left", t, ebx.license().daysLeft());
+        }
+        if (ebx != null && ebx.startups() != null) {
+            gaugeIf("ebx.obs.startup.seconds", t, ebx.startups().lastSeconds());
+            gaugeIf("ebx.obs.startup.average.seconds", t, ebx.startups().averageSeconds());
+        }
         Snapshot.Reclaim rc = s.getReclaim();
         if (rc != null && rc.reclaimableMb() != null) {
             gauge("ebx.obs.db.reclaimable.mb", t, rc.reclaimableMb());

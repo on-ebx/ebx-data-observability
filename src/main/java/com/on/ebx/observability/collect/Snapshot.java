@@ -86,6 +86,25 @@ public class Snapshot {
     public record Disk(String kind, String status, Long totalMb, Long freeMb, Double usedPercent, Double readMs, Double writeMs,
                        Double fillMbPerHour, boolean writeTest, String error, int slowInARow) { }
 
+    /**
+     * What EBX writes in kernel.log when it starts (null when its log folder cannot be read): its license and how long
+     * it takes to start.
+     */
+    public record Ebx(License license, Startups startups) { }
+
+    /**
+     * The license, from the last "EBX(R) license [...]" line. status: OK, WARNING or CRITICAL (that many days left or
+     * fewer, obs.thresholds.license-*-days), EXPIRED or MISSING. text: the kind of license as EBX names it; expires: the
+     * end date (yyyy-MM-dd) when the line gives it, else null; seenAt: when EBX wrote the line.
+     */
+    public record License(String status, String text, String expires, Long daysLeft, Instant seenAt) { }
+
+    /**
+     * Start-up times, from the Java process start (VM start time) to "EBX(R) started and initialized.", in seconds:
+     * the last one (and when EBX was ready), and the average of the last ones (count of them, oldest first).
+     */
+    public record Startups(Double lastSeconds, Instant lastAt, Double averageSeconds, int count, List<Double> recentSeconds) { }
+
     /** One table that could give space back, with what the database's statistics say. */
     public record ReclaimTable(String table, Double sizeMb, Double reclaimableMb, Long deadRows, String lastCleaned) { }
 
@@ -132,6 +151,7 @@ public class Snapshot {
     private DeepDatabase deepDatabase;
     private Reclaim reclaim;
     private List<Disk> disks = new ArrayList<>();
+    private Ebx ebx;
     private String edition = "lite";
     private Platform platform;
     private JvmDetail jvmDetail;
@@ -164,6 +184,8 @@ public class Snapshot {
     public void setJvm(Jvm jvm) { this.jvm = jvm; }
     public Tomcat getTomcat() { return tomcat; }
     public void setTomcat(Tomcat tomcat) { this.tomcat = tomcat; }
+    public Ebx getEbx() { return ebx; }
+    public void setEbx(Ebx ebx) { this.ebx = ebx; }
     public List<Disk> getDisks() { return disks; }
     public void setDisks(List<Disk> disks) { this.disks = disks == null ? new ArrayList<>() : disks; }
     public Reclaim getReclaim() { return reclaim; }

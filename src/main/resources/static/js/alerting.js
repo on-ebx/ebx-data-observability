@@ -6,22 +6,26 @@ function whenText(iso) {
   if (!iso) return '';
   var d = new Date(iso);
   if (isNaN(d.getTime())) return iso;
-  return d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleString(document.documentElement.lang || undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
-/** One line for a card or a table: "Alerts off until 18 Nov, 14:00 · maintenance · by admin". */
+/**
+ * One line for a card or a table: "Alerts off until 18 Nov, 14:00 · maintenance · by admin". Built from parts the
+ * screens translate ("Alerts off until {0}", "{0} · {1}", "by {0}"), so the whole line reads in the chosen language.
+ */
 export function alertsOffText(off) {
   if (!off) return '';
-  return 'Alerts off ' + (off.until ? 'until ' + whenText(off.until) : 'until switched on') +
-    (off.reason ? ' · ' + off.reason : '') + (off.by ? ' · by ' + off.by : '');
+  var more = [off.reason, off.by ? 'by ' + off.by : null].filter(Boolean).join(' · ');
+  if (!off.until) return 'Alerts off until switched on' + (more ? ' · ' + more : '');
+  return 'Alerts off until ' + whenText(off.until) + (more ? ' · ' + more : '');
 }
 
-/** What the checks would have raised while alerts are off: "would raise 1 critical, 2 warnings" (or "nothing to raise"). */
+/** What the checks would have raised while alerts are off: "would raise 1 critical alert, 2 warnings" (or "nothing to raise"). */
 export function wouldRaiseText(off) {
   if (!off) return '';
   var c = off.wouldCritical || 0, w = off.wouldWarning || 0;
   if (!c && !w) return 'nothing to raise';
-  return 'would raise ' + [c ? c + ' critical' : null, w ? w + ' warning' + (w > 1 ? 's' : '') : null].filter(Boolean).join(', ');
+  return 'would raise ' + [c ? (c === 1 ? '1 critical alert' : c + ' critical alerts') : null, w ? (w === 1 ? '1 warning' : w + ' warnings') : null].filter(Boolean).join(', ');
 }
 
 /** The button (administrators only): turns alerts off (opens the dialog) or back on. */

@@ -43,6 +43,52 @@ export function durSeconds(t) {
   var n = Number(m[1]), u = (m[2] || 's').toLowerCase();
   return u === 'ms' ? n / 1000 : u === 's' ? n : u === 'm' ? n * 60 : u === 'h' ? n * 3600 : n * 86400;
 }
+/**
+ * The EBX license from kernel.log (Snapshot.License) as a short coloured text: days left (or expired, no key, no end
+ * date) and the end date. Each sentence in its own text node, the date untranslated.
+ */
+export function licenseHtml(l) {
+  if (!l) return '';
+  var cls = l.status === 'OK' ? 'OK' : l.status === 'WARNING' ? 'WARNING' : 'CRITICAL';
+  var left = l.status === 'MISSING' ? 'No license key' : l.status === 'EXPIRED' ? 'Expired'
+    : l.daysLeft === null || l.daysLeft === undefined ? 'No end date in the log'
+    : l.daysLeft === 0 ? 'Expires today' : l.daysLeft === 1 ? '1 day left' : l.daysLeft + ' days left';
+  return '<span class="lic ' + cls + '"><span>' + esc(left) + '</span></span>' + (l.expires ? ' <span class="muted" translate="no">' + esc(l.expires) + '</span>' : '');
+}
+/**
+ * The EBX license as a large badge for the bar of an environment's details: a coloured circle (green, orange, red)
+ * with the days left, and beside it only what the circle does not say: when it ends (the date, large), and the kind of license.
+ */
+export function licenseBadge(l) {
+  if (!l) return '';
+  var cls = l.status === 'OK' ? 'OK' : l.status === 'WARNING' ? 'WARNING' : 'CRITICAL';
+  var n = l.daysLeft, known = n !== null && n !== undefined;
+  var big = l.status === 'MISSING' ? ic('key') : l.status === 'EXPIRED' ? '<span class="licnum">!</span>'
+    : known ? '<span class="licnum" translate="no">' + esc(n) + '</span><span class="licunit">' + (n === 1 ? 'day' : 'days') + '</span>' : ic('check');
+  var end = l.expires ? new Date(l.expires + 'T12:00:00').toLocaleDateString(document.documentElement.lang || undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : null;
+  var label = l.status === 'MISSING' || !end ? 'License' : l.status === 'EXPIRED' ? 'License ended' : 'License ends';
+  var main = l.status === 'MISSING' ? '<span>No license key</span>' : end ? '<span translate="no">' + esc(end) + '</span>' : '<span>No end date in the log</span>';
+  var kind = l.text && l.status !== 'MISSING' ? '<div class="licsub" translate="no">' + esc(l.text) + '</div>' : '';
+  return '<div class="licbadge ' + cls + '" role="status"><div class="licring">' + big + '</div><div class="licinfo">' +
+    '<div class="liclabel">' + label + '</div><div class="licstate">' + main + '</div>' + kind + '</div></div>';
+}
+/**
+ * A start-up time as people say it: 8.5 s, 45 s, 1 min 50 s, 3 min, 1 h 5 min. about: rounded to the largest unit
+ * (45 s, 4 min, 1 h 5 min), for "usually ready in about ...".
+ */
+export function startupText(sec, about) {
+  if (sec === null || sec === undefined) return null;
+  if (sec < 10 && !about) return sec.toFixed(1) + ' s';
+  var s = Math.round(sec);
+  if (s < 60) return s + ' s';
+  if (s < 3600) {
+    if (about) return Math.round(s / 60) + ' min';
+    return Math.floor(s / 60) + ' min' + (s % 60 ? ' ' + (s % 60) + ' s' : '');
+  }
+  var m = Math.round((s % 3600) / 60), h = Math.floor(s / 3600) + (m === 60 ? 1 : 0);
+  m = m === 60 ? 0 : m;
+  return h + ' h' + (m ? ' ' + m + ' min' : '');
+}
 export function dur(sec) {
   if (sec === null || sec === undefined) return '-';
   if (sec < 120) return sec + ' s';

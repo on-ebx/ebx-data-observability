@@ -81,12 +81,15 @@ public class CollectorService {
     private volatile Instant lastCycle;
 
     private final DiskProbe disks;
+    /** EBX's license and start-up times, from kernel.log */
+    private final EbxKernelLog kernel;
 
     public CollectorService(ConfigService config, Probes probes, LogTailer logs, ObsStore store,
                             IgnoreRuleService ignore, AlertEngine alerts, ObsMetrics metrics, JmxProbe jmx,
-                            FullEdition full, FailoverService failover, DiskProbe disks) {
+                            FullEdition full, FailoverService failover, DiskProbe disks, EbxKernelLog kernel) {
         this.failover = failover;
         this.disks = disks;
+        this.kernel = kernel;
         int threads = Math.max(1, Math.min(64, config.get().getWorkers()));
         AtomicInteger n = new AtomicInteger();
         this.workers = Executors.newFixedThreadPool(threads, r -> {
@@ -347,6 +350,15 @@ public class CollectorService {
         return seconds / 3600 + " h" + (seconds % 3600 / 60 == 0 ? "" : " " + seconds % 3600 / 60 + " min");
     }
 
+    /**
+     * The EBX version: as EBX 6 writes it in each log line (6.2.3-hf-3), else the product version of kernel.log's
+     * configuration block (EBX 5 writes a build number such as 1103:0032 in its lines, and 5.9.10 only there).
+     */
+    private String ebxVersion(ObsConfig.Instance in) {
+        String v = logs.ebxVersion(in.getId());
+        return v != null ? v : kernel.productVersion(in.getId());
+    }
+
     private static boolean due(Map<String, Long> last, String id, Duration every) {
         Long at = last.get(id);
         return at == null || every == null || System.currentTimeMillis() - at >= every.toMillis();
@@ -420,6 +432,9 @@ public class CollectorService {
         }
         s.setLogs(logResult);
         s.setDisks(timed(s, "Disks", () -> disks.check(cfg, in, force)));
+        if (logs.enabled(in)) {
+            s.setEbx(timed(s, "License and start-up", () -> kernel.read(cfg, in)));
+        }
         if (s.getLogs().heartbeatMs() != null) {
             store.sample(in.getId(), "db_heartbeat_ms", null, s.getLogs().heartbeatMs());
         }
@@ -453,7 +468,7 @@ public class CollectorService {
             if (Boolean.TRUE.equals(jvm.restarted())) {
                 store.event(in.getId(), "jmx", "jvm", "WARN", "The EBX JVM restarted (uptime went back to " + jvm.uptimeSeconds() + " s)", null, Instant.now());
             }
-            s.setPlatform(jmx.platform(in, logs.ebxVersion(in.getId())));
+            s.setPlatform(jmx.platform(in, ebxVersion(in)));
             if (s.getPlatform() != null) {
                 sampleIf(in, "machine_free_ram_mb", s.getPlatform().machineFreeRamMb());
             }
@@ -465,8 +480,8 @@ public class CollectorService {
                     s.setJvmDetail(prev.getJvmDetail());
                 }
             }
-        } else if (logs.ebxVersion(in.getId()) != null) {
-            s.setPlatform(new Snapshot.Platform(logs.ebxVersion(in.getId()), null, null, null, null, null, null, null, null,
+        } else if (ebxVersion(in) != null) {
+            s.setPlatform(new Snapshot.Platform(ebxVersion(in), null, null, null, null, null, null, null, null,
                     null, null, null, null, null, null, null, null));
         }
 

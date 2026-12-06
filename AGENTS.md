@@ -76,7 +76,9 @@ environment wizard and the first-run setup).
   `src/main/resources/static/i18n/messages.properties`, and the same key in `messages_fr.properties` and
   `messages_es.properties`. Text is matched whole, so put each sentence in its own text node; values (names, numbers,
   messages from elsewhere) go in their own element with `translate="no"`. Help bubbles: `help.<fieldId>`. Tooltips:
-  `tips.js` (`tipAttr`). Do not reuse an English text that already has a key with a different meaning.
+  `tips.js` (`tipAttr`). Do not reuse an English text that already has a key with a different meaning. Sentences the
+  server writes for the screens (`collect/Advisor`) are translated the same way: whole sentences with `{0}` for values
+  (`AdvisorTextsTest` checks them).
 - Check changes with `obs.ui.modules=true` too, and run `tools/js-check`.
 
 ## Writing (code comments, screens, docs)

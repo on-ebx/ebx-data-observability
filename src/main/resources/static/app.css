@@ -253,6 +253,10 @@ td input, td select { padding: 4px 6px; font-size: 13px; }
 .step.active { background: var(--main); color: #fff; }
 .step.done { background: var(--ok-bg); color: var(--ok); }
 .ai { background: linear-gradient(135deg, #F5EEFF, #EEF9FF); border: 1px solid #E2D2FF; border-radius: 8px; padding: 12px 14px; white-space: pre-wrap; }
+/* under an answer from the AI provider: it can be wrong */
+.aidisclaimer { display: flex; align-items: flex-start; gap: 6px; margin-top: 10px; padding-top: 8px; border-top: 1px dashed #E2D2FF;
+  font-size: 12px; font-style: italic; color: var(--muted); white-space: normal; }
+.aidisclaimer .i { flex: 0 0 auto; width: 14px; height: 14px; margin-top: 1px; }
 .toast { position: fixed; right: 20px; bottom: 20px; background: var(--sub); color: #fff; padding: 10px 16px; border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.2); z-index: 60; max-width: 520px; }
 .toast.err { background: var(--crit); }
 .muted { color: var(--muted); }
@@ -436,6 +440,16 @@ select.lang { width: auto; padding: 4px 26px 4px 9px; font-size: 13px; font-weig
 
 /* memory pools and Tomcat pools: one line per item, bars aligned */
 .mgroup + .mgroup { margin-top: 14px; }
+/* Configuration > Monitoring: the limits in three groups (EBX and database, memory and requests, disks) */
+.lintro { margin: -2px 0 12px; }
+.lsecs { display: grid; gap: 12px; }
+.lsec { border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px 2px; background: linear-gradient(180deg, #FAFAFC, var(--panel) 60%); }
+.lsec h4 { margin: 0 0 10px; font-size: 13px; font-weight: 700; color: var(--text); display: flex; align-items: center; gap: 8px; }
+.lsec h4 .i { width: 18px; height: 18px; padding: 4px; border-radius: 7px; background: var(--main-soft); box-sizing: content-box; }
+.lsec h4 .i-globe { color: var(--c-net); background: color-mix(in srgb, var(--c-net) 12%, #fff); }
+.lsec h4 .i-mem { color: var(--c-mem); background: color-mix(in srgb, var(--c-mem) 12%, #fff); }
+.lsec h4 .i-db { color: var(--c-db); background: color-mix(in srgb, var(--c-db) 12%, #fff); }
+.lgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 0 14px; align-items: start; }
 .mhead { display: flex; justify-content: space-between; align-items: baseline; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--label); padding-bottom: 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
 .mhead b { font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--text); font-variant-numeric: tabular-nums; }
 .mrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(36px, 80px) 40px 76px; align-items: center; gap: 8px; padding: 6px 0; font-size: 13px; border-bottom: 1px solid var(--line); }
@@ -879,3 +893,52 @@ svg.vchart.small { height: 120px; }
 .pr-warning { background: var(--warn-bg); box-shadow: inset 3px 0 var(--warn); }
 .pr-error { background: var(--crit-bg); box-shadow: inset 3px 0 var(--crit); }
 .propsed-key { display: flex; flex-wrap: wrap; gap: 4px 12px; font: 11.5px var(--mono); margin-top: 6px; }
+/* the EBX license (from kernel.log) on the card and in Platform: coloured by days left */
+.lic { font-weight: 600; }
+.lic.OK { color: var(--ok); }
+.lic.WARNING { color: var(--warn); }
+.lic.CRITICAL { color: var(--crit); }
+/* Last start-up: the time it took in the colour of the clock icon, a dash, then how long ago in grey and lighter */
+/* The title of an environment's details: a tile in the colour of its state, the name large (a link to EBX), its chips */
+.envhead { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.envtile { --tc: var(--off); flex: 0 0 auto; width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; color: #fff;
+  background: linear-gradient(140deg, color-mix(in srgb, var(--tc) 72%, #fff), var(--tc));
+  box-shadow: 0 6px 14px color-mix(in srgb, var(--tc) 30%, transparent), inset 0 0 0 1px rgba(255, 255, 255, .25); }
+.envtile.OK { --tc: #22B07D; } .envtile.WARNING { --tc: #F08C00; } .envtile.CRITICAL { --tc: #E0312B; }
+.envtile .i { width: 24px; height: 24px; color: #fff; }
+.envtext { min-width: 0; }
+.envname { margin: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.envname a { font-size: 26px; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; text-decoration: none;
+  background: linear-gradient(90deg, var(--text), color-mix(in srgb, var(--main) 75%, var(--text))); -webkit-background-clip: text; background-clip: text; color: transparent;
+  display: inline-flex; align-items: center; gap: 6px; }
+.envname a .i { width: 15px; height: 15px; color: var(--muted); opacity: .45; transition: opacity .15s; }
+.envname a:hover .i, .envname a:focus-visible .i { opacity: 1; }
+.envname a:hover { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--main) 40%, transparent); text-underline-offset: 4px; }
+.envchips { display: inline-flex; gap: 6px; align-items: center; }
+.envchips .chip { font-size: 11.5px; padding: 3px 10px; }
+.envhead .hint { margin-top: 3px; }
+/* The EBX license in the bar of an environment's details: a coloured circle with the days left, then the end date and kind */
+.licslot { flex: 1 1 auto !important; display: flex; justify-content: center; min-width: 0; }
+.licbadge { --lc: var(--ok); --lfill: #22B07D; --lbg: var(--ok-bg); display: inline-flex; align-items: center; gap: 14px;
+  padding: 6px 22px 6px 6px; border-radius: 999px; background: linear-gradient(90deg, var(--lbg) 0%, var(--lbg) 55%, transparent 100%);
+  border: 1px solid color-mix(in srgb, var(--lfill) 28%, transparent); max-width: 100%; }
+.licbadge.WARNING { --lc: var(--warn); --lfill: #F08C00; --lbg: var(--warn-bg); }
+.licbadge.CRITICAL { --lc: var(--crit); --lfill: #E0312B; --lbg: var(--crit-bg); }
+.licring { flex: 0 0 auto; width: 66px; height: 66px; border-radius: 50%; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; color: #fff; background: radial-gradient(circle at 32% 26%, color-mix(in srgb, var(--lfill) 62%, #fff), var(--lfill) 70%);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--lfill) 38%, transparent), inset 0 0 0 3px rgba(255, 255, 255, .38); }
+.licring .i { width: 28px; height: 28px; color: #fff; }
+.licnum { font-size: 28px; font-weight: 800; line-height: 1; letter-spacing: -.02em; }
+.licunit { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; margin-top: 2px; opacity: .92; }
+.licinfo { min-width: 0; }
+.liclabel { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .09em; color: var(--muted); }
+.licstate { font-size: 22px; font-weight: 800; color: var(--lc); line-height: 1.2; }
+.licsub { font-size: 12.5px; color: var(--muted); }
+.licbadge.CRITICAL .licring { animation: licpulse 2.4s ease-in-out infinite; }
+@keyframes licpulse { 0%, 100% { box-shadow: 0 6px 16px color-mix(in srgb, var(--lfill) 38%, transparent), inset 0 0 0 3px rgba(255, 255, 255, .38), 0 0 0 0 color-mix(in srgb, var(--lfill) 45%, transparent); }
+  50% { box-shadow: 0 6px 16px color-mix(in srgb, var(--lfill) 38%, transparent), inset 0 0 0 3px rgba(255, 255, 255, .38), 0 0 0 9px transparent; } }
+@media (prefers-reduced-motion: reduce) { .licbadge.CRITICAL .licring { animation: none; } }
+@media (max-width: 760px) { .licslot { flex-basis: 100% !important; justify-content: flex-start; } }
+.startup, .since { white-space: nowrap; }
+.startup { color: var(--c-time); }
+.since-dash, .since { color: var(--muted); font-weight: 400; }

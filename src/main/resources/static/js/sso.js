@@ -124,6 +124,10 @@ export function init() {
     $('aiHeaders').value.split('\n').forEach(function (l) { var i = l.indexOf('='); if (i > 0) v['obs.ai.llm.headers.' + l.substring(0, i).trim()] = l.substring(i + 1).trim(); });
     saveValues(v, 'AI settings saved');
   };
+  $('saveMcp').onclick = function () {
+    var on = $('mcpOn').checked;
+    saveValues({ 'obs.ai.mcp.enabled': String(on) }, on ? 'MCP server on' : 'MCP server off');
+  };
   $('aiTest').onclick = function () {
     $('aiMsg').textContent = 'Testing...';
     api('POST', 'api/v1/admin/ai/test').then(function (r) { $('aiMsg').innerHTML = (r.ok ? '<span class="pathok">' + ic('check', 'sm') : '<span class="pathbad">' + ic('warn', 'sm')) + esc(r.message) + '</span>'; })

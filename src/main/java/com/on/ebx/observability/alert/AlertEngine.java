@@ -161,6 +161,9 @@ public class AlertEngine {
         for (Snapshot.Disk disk : s.getDisks()) {
             c.addAll(diskCandidates(id, disk, th));
         }
+        if (s.getEbx() != null) {
+            c.addAll(licenseCandidates(id, s.getEbx().license()));
+        }
 
         Snapshot.DeepDatabase dd = s.getDeepDatabase();
         if (dd != null && "OK".equals(dd.status())) {
@@ -329,6 +332,26 @@ public class AlertEngine {
         s.setOpenCritical(crit);
         s.setOpenWarning(warn);
         s.setOverall(overall(starting, crit - beforeStart, warn));
+    }
+
+    /**
+     * The EBX license (from kernel.log): a warning when its end is near (obs.thresholds.license-warning-days), critical
+     * in its last days (license-critical-days), once expired, or when EBX has no license key.
+     */
+    static List<Candidate> licenseCandidates(String envName, Snapshot.License l) {
+        if (l == null) {
+            return List.of();
+        }
+        String detail = (l.text() == null || l.text().isEmpty() ? "" : l.text() + ". ") + (l.expires() == null ? "" : "End date " + l.expires() + ". ")
+                + "As written by EBX in kernel.log on " + l.seenAt().toString().substring(0, 10) + ".";
+        String days = l.daysLeft() == null ? "" : l.daysLeft() == 1 ? " in 1 day" : l.daysLeft() == 0 ? " today" : " in " + l.daysLeft() + " days";
+        return switch (l.status()) {
+            case "WARNING" -> List.of(new Candidate("ebx-license", Alert.Severity.WARNING, "The EBX license of " + envName + " expires" + days, detail));
+            case "CRITICAL" -> List.of(new Candidate("ebx-license", Alert.Severity.CRITICAL, "The EBX license of " + envName + " expires" + days, detail));
+            case "EXPIRED" -> List.of(new Candidate("ebx-license", Alert.Severity.CRITICAL, "The EBX license of " + envName + " has expired", detail));
+            case "MISSING" -> List.of(new Candidate("ebx-license", Alert.Severity.CRITICAL, "EBX of " + envName + " has no license key", detail));
+            default -> List.of();
+        };
     }
 
     /** What a disk of EBX is called in alerts and advice. */

@@ -54,6 +54,21 @@ class AdvisorTest {
     }
 
     @Test
+    void aLicenseEndingSoonSaysWhatToDoWithoutRepeatingTheDays() {
+        Snapshot s = new Snapshot();
+        s.setHealth(new Snapshot.Health("UP", 200, 20, null));
+        s.setEbx(new Snapshot.Ebx(new Snapshot.License("WARNING", "Trial - Evaluation only", "2026-12-20", 15L, null), null));
+        assertThat(Advisor.advise(cfg, cfg.getInstances().get(0), s)).anySatisfy(x -> {
+            assertThat(x.level() + x.component()).isEqualTo("WARNINGlicense");
+            assertThat(x.reason()).isEqualTo("Renew the EBX license");
+            assertThat(x.fix()).contains("ebx.license.file");
+        });
+        s.setEbx(new Snapshot.Ebx(new Snapshot.License("EXPIRED", "Trial - Evaluation only", "2026-12-01", -4L, null), null));
+        assertThat(Advisor.advise(cfg, cfg.getInstances().get(0), s))
+                .anySatisfy(x -> assertThat(x.level() + x.reason()).isEqualTo("ERRORThe EBX license has expired."));
+    }
+
+    @Test
     void healthyEnvironmentNeedsNoAdvice() {
         Snapshot s = new Snapshot();
         s.setHealth(new Snapshot.Health("UP", 200, 20, null));

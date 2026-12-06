@@ -385,17 +385,34 @@
               <option value="1h">1 hr</option><option value="6h">6 hr</option><option value="24h">24 hr</option></select><div class="hint">Record counts and freshness. 5 min by default.</div></div>
           </div>
           <h3><svg class="i sm"><use href="#i-gauge"/></svg>Limits</h3>
-          <div class="grid3">
-            <div class="field"><label>Slow check after</label><input id="tSlow" placeholder="10s"><div class="hint">Any single check slower than this is reported.</div></div>
-            <div class="field"><label>Heap warning / critical %</label><div class="row"><input id="tHeapW" placeholder="85"><input id="tHeapC" placeholder="95"></div></div>
-            <div class="field"><label>GC time %</label><input id="tGc" placeholder="10"></div>
-            <div class="field"><label>Request threads busy %</label><input id="tThreads" placeholder="90"></div>
-            <div class="field"><label>HTTP 5xx %</label><input id="t5xx" placeholder="5"></div>
-            <div class="field"><label>Database slow after</label><input id="tDb" placeholder="500ms"></div>
-            <div class="field"><label>Disk used warning / critical %</label><div class="row"><input id="tDiskW" placeholder="85"><input id="tDiskC" placeholder="95"></div></div>
-            <div class="field"><label>Disk read slow after</label><input id="tDiskRead" placeholder="2ms"></div>
-            <div class="field"><label>Disk write slow after</label><input id="tDiskWrite" placeholder="10ms"><div class="hint">Times of the disk test. 3 slow checks in a row raise a warning.</div></div>
-            <div class="field"><label>Time allowed to start</label><input id="tStart" placeholder="10m"><div class="hint">While EBX starts within this time, it shows Starting instead of a critical alert. Needs JMX; 0 turns it off.</div></div>
+          <p class="hint lintro">When a check raises a warning or a critical alert. Where there are two boxes, the first is for a warning and the second for a critical alert.</p>
+          <div class="lsecs">
+            <section class="lsec">
+              <h4><svg class="i sm i-globe"><use href="#i-globe"/></svg>EBX and database</h4>
+              <div class="lgrid">
+                <div class="field"><label>Slow check after</label><input id="tSlow" placeholder="10s"><div class="hint">Any single check slower than this is reported.</div></div>
+                <div class="field"><label>Database slow after</label><input id="tDb" placeholder="500ms"></div>
+                <div class="field"><label>Time allowed to start</label><input id="tStart" placeholder="10m"><div class="hint">While EBX starts within this time, it shows Starting instead of a critical alert. Needs JMX.</div></div>
+                <div class="field"><label>License warning / critical (days left)</label><div class="row"><input id="tLicW" placeholder="30"><input id="tLicC" placeholder="7"></div><div class="hint">Read from kernel.log in the EBX log folder. Expired or missing: critical.</div></div>
+              </div>
+            </section>
+            <section class="lsec">
+              <h4><svg class="i sm i-mem"><use href="#i-mem"/></svg>Memory and requests</h4>
+              <div class="lgrid">
+                <div class="field"><label>Heap warning / critical %</label><div class="row"><input id="tHeapW" placeholder="85"><input id="tHeapC" placeholder="95"></div></div>
+                <div class="field"><label>GC time %</label><input id="tGc" placeholder="10"></div>
+                <div class="field"><label>Request threads busy %</label><input id="tThreads" placeholder="90"></div>
+                <div class="field"><label>HTTP 5xx %</label><input id="t5xx" placeholder="5"></div>
+              </div>
+            </section>
+            <section class="lsec">
+              <h4><svg class="i sm i-db"><use href="#i-db"/></svg>Disks</h4>
+              <div class="lgrid">
+                <div class="field"><label>Disk used warning / critical %</label><div class="row"><input id="tDiskW" placeholder="85"><input id="tDiskC" placeholder="95"></div></div>
+                <div class="field"><label>Disk read slow after</label><input id="tDiskRead" placeholder="2ms"></div>
+                <div class="field"><label>Disk write slow after</label><input id="tDiskWrite" placeholder="10ms"><div class="hint">Times of the disk test. 3 slow checks in a row raise a warning.</div></div>
+              </div>
+            </section>
           </div>
           <div class="row admin-only"><div></div><div class="auto"><button id="saveMonitoring"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
         </div>
@@ -451,7 +468,8 @@
           <div class="field"><label>Extra headers (one per line: Name=reference)</label><textarea id="aiHeaders" rows="3" placeholder="X-Tenant=env:AI_TENANT&#10;Ocp-Apim-Subscription-Key=vault:secret/ai/apim"></textarea><div class="hint">For gateways that authenticate with headers. Values may be plain text, ENC(...) or env:/vault:/file: references.</div></div>
           <div class="row admin-only"><div class="hint" id="aiMsg"></div><div class="auto"><button class="secondary" id="aiTest"><svg class="i sm"><use href="#i-zap"/></svg>Test connection</button></div><div class="auto"><button id="saveAi"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
         </div>
-        <div class="panel"><h3><svg class="i sm"><use href="#i-plug"/></svg>AI assistants (MCP)</h3><div id="cfgMcp"></div></div>
+        <div class="panel"><h3><svg class="i sm"><use href="#i-plug"/></svg>AI assistants (MCP)</h3><div id="cfgMcp"></div>
+          <div class="row admin-only" style="margin-top:12px"><div class="field"><label class="plain"><input type="checkbox" id="mcpOn"> MCP server on</label><div class="hint">AI assistants with a token read the report through it. Off: it answers no one. Takes effect at once, no restart.</div></div><div class="auto"><button id="saveMcp"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div></div>
       </div>
 
       <!-- raw file -->

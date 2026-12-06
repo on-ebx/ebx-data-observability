@@ -3,7 +3,9 @@
  *  - every name a module uses is declared in it, imported, or a browser global (a missing import);
  *  - every imported name is exported by that module;
  *  - no module assigns an imported name;
- *  - top-level names are unique across all modules (they are joined into one scope for the browser).
+ *  - top-level names are unique across all modules (they are joined into one scope for the browser);
+ *  - the texts people see in the modules listed in TRANSLATED have a translation key (messages.properties);
+ *  - the translation of whole screens (fields.js) keeps sentences whole.
  * Run: npm install && node check.js        Exit code 1 when something is wrong.
  */
 const fs = require('fs'), path = require('path'), acorn = require('acorn'), escope = require('eslint-scope');
@@ -95,5 +97,53 @@ else {
     [6, 'pr-num'], [6, 'pr-error'], [7, 'pr-bool'], [8, 'pr-url'], [9, 'pr-val'], [9, 'pr-key']];
   for (const [line, cls] of expect) if (!kinds[line].includes('"' + cls) && !kinds[line].includes(' ' + cls + '"')) bad('rawfile.js: line ' + line + ' has no ' + cls + ': ' + kinds[line]);
 }
-console.log(problems ? problems + ' problem(s)' : files.length + ' modules: every name declared, imported or a browser global; imports exported; no imported name assigned; top-level names unique; tiles packed without overlap or empty space; the properties file coloured without changing its text');
-process.exit(problems ? 1 : 0);
+// every text a person sees in these modules has a translation key: its words are an English text in messages.properties,
+// whole or as the fixed part of a text with {0} (the screens translate text nodes, titles and placeholders by these)
+const TRANSLATED = ['alerting.js'];
+const NOT_TEXT = new Set(['Enter', 'Escape']);
+const en = fs.readFileSync(path.join(__dirname, '../../src/main/resources/static/i18n/messages.properties'), 'utf8')
+  .split(/\r?\n/).filter(l => l.startsWith('ui.') && l.includes('=')).map(l => l.slice(l.indexOf('=') + 1).trim());
+const known = new Set(en);
+for (const v of en) if (/\{\d\}/.test(v)) for (const part of v.split(/\{\d\}/)) if (part.trim()) known.add(part.trim());
+const literals = node => { const out = []; (function walk(n) { if (!n || typeof n.type !== 'string') return;
+  if (n.type === 'Literal' && typeof n.value === 'string') out.push(n);
+  for (const k of Object.keys(n)) { const c = n[k]; if (Array.isArray(c)) c.forEach(walk); else if (c && typeof c === 'object' && k !== 'loc') walk(c); } })(node); return out; };
+for (const f of TRANSLATED) for (const lit of literals(parsed[f])) {
+  for (const piece of lit.value.replace(/<[^>]*>/g, '\n').replace(/\b(title|placeholder|aria-label)="([^"]*)"/g, '\n$2\n').split('\n')) {
+    const t = piece.trim();
+    if (!/^[A-Z][a-z]/.test(t) || NOT_TEXT.has(t) || /[\/_#=]/.test(t)) continue;
+    if (!known.has(t)) bad(f + ':' + lit.loc.start.line + ': "' + t + '" has no translation key in messages.properties');
+  }
+}
+// an answer from the AI provider ends with the reminder that it can contain mistakes (in every language)
+const AI_NOTE = 'The answer comes from an external AI service and can contain mistakes. Check important details before acting on them.';
+if (!/function showAiAnswer[\s\S]*aidisclaimer[\s\S]*?\n}/.test(fs.readFileSync(path.join(dir, 'detail.js'), 'utf8'))
+    || !fs.readFileSync(path.join(dir, 'detail.js'), 'utf8').includes(AI_NOTE)) bad('detail.js: showAiAnswer no longer adds the reminder under an AI answer');
+if (!known.has(AI_NOTE)) bad('messages.properties: the reminder under an AI answer has no translation key');
+
+// the translation of whole screens (fields.js), run here with a stand-in for the browser: a sentence is translated as a
+// whole, and a short text with values on both sides ("{0} of {1}", for "13 MB of 1.5 GB") never cuts up a sentence
+function checkTranslation() {
+  const vm = require('vm'), statics = path.join(__dirname, '../../src/main/resources/static');
+  const el = () => ({ appendChild() {}, setAttribute() {}, addEventListener() {}, style: {}, querySelectorAll() { return []; }, querySelector() { return null; },
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } } });
+  const box = { confirm() { return true; }, alert() {}, HTMLSelectElement: function () {}, HTMLInputElement: function () {}, console, setTimeout, clearTimeout, Promise,
+    document: Object.assign(el(), { documentElement: el(), body: el(), getElementById() { return null; }, createElement: el, createTextNode: el,
+      createTreeWalker() { return { nextNode() { return null; } }; }, title: '' }),
+    localStorage: { getItem() { return 'fr'; }, setItem() {} }, navigator: { language: 'fr' }, location: { search: '' },
+    MutationObserver: function () { this.observe = function () {}; }, NodeFilter: { SHOW_TEXT: 4, SHOW_ELEMENT: 1 }, Node: { TEXT_NODE: 3, ELEMENT_NODE: 1 },
+    fetch: u => Promise.resolve({ ok: true, text: () => Promise.resolve(fs.readFileSync(path.join(statics, u.replace(/\?.*$/, '')), 'utf8')) }) };
+  box.window = box;
+  vm.createContext(box);
+  vm.runInContext(fs.readFileSync(path.join(statics, 'fields.js'), 'utf8'), box);
+  return box.OBSF.ready().then(() => {
+    const expect = [['Heap 13 MB of 1.5 GB', 'Tas 13 MB sur 1.5 GB'], ['13 MB of 1.5 GB', '13 MB sur 1.5 GB'],
+      ['The disk of the EBX log folder is 90 % full.', 'Le disque du dossier des journaux EBX est plein à 90 %.'],
+      ['A sentence of many words that has no translation', 'A sentence of many words that has no translation']];
+    for (const [en, fr] of expect) { const got = box.OBSF.tr(en); if (got !== fr) bad('fields.js: "' + en + '" became "' + got + '", expected "' + fr + '"'); }
+  });
+}
+checkTranslation().catch(e => bad('fields.js: ' + e.message)).then(() => {
+  console.log(problems ? problems + ' problem(s)' : files.length + ' modules: every name declared, imported or a browser global; imports exported; no imported name assigned; top-level names unique; tiles packed without overlap or empty space; the properties file coloured without changing its text; the texts of ' + TRANSLATED.join(', ') + ' translated; whole sentences translated whole');
+  process.exit(problems ? 1 : 0);
+});

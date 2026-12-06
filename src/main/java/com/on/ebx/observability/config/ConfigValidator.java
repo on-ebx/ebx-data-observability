@@ -349,6 +349,10 @@ public class ConfigValidator {
         if (th.getDiskWriteSlow() == null || th.getDiskWriteSlow().isNegative() || th.getDiskWriteSlow().isZero()) {
             w.add(new Warning(Level.WARNING, "obs.thresholds.disk-write-slow", "The disk write limit must be above 0 (default 10ms)."));
         }
+        if (th.getLicenseCriticalDays() < 0 || th.getLicenseWarningDays() < th.getLicenseCriticalDays()) {
+            w.add(new Warning(Level.WARNING, "obs.thresholds.license-warning-days", "License days: the warning ("
+                    + th.getLicenseWarningDays() + ") must be at least the critical level (" + th.getLicenseCriticalDays() + "), and both 0 or more (default 30 and 7)."));
+        }
         if (th.getDiskInterval() != null && th.getDiskInterval().toSeconds() < 10) {
             w.add(new Warning(Level.WARNING, "obs.thresholds.disk-interval", "The disks are checked more often than every 10 s; "
                     + "once a minute (1m) is enough for space and speed."));

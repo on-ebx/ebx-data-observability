@@ -1,6 +1,6 @@
 /* Overview "at a glance" charts and the environment cards. */
 import { alertsOffText, wouldRaiseText } from './alerting.js';
-import { $, ago, chip, clearNewEnv, esc, gb, grip, hider, ic, isNewEnv, level, meter, nm, num, pct, safeUrl, state } from './core.js';
+import { $, ago, chip, clearNewEnv, esc, gb, grip, hider, ic, isNewEnv, level, licenseHtml, meter, nm, num, pct, safeUrl, startupText, state } from './core.js';
 import { patch } from './layout.js';
 import { statusChip, why } from './fleet.js';
 import { COL, donut, hbars, legend, stackbar } from './minicharts.js';
@@ -78,7 +78,8 @@ export function renderEnvs(list) {
     var heap = jv.oldGenAfterGcPercent !== null && jv.oldGenAfterGcPercent !== undefined ? jv.oldGenAfterGcPercent : jv.heapPercent;
     var rows = [
       ['globe', 'EBX', statusChip(h.status, s, 'ebx') + (h.status === 'UP' ? ' <span class="muted">' + esc(h.latencyMs) + ' ms</span>' : '') +
-        (h.status === 'STANDBY' ? ' <span class="muted" title="' + esc(h.error || '') + '">DR, ready to take over</span>' : '') + (p.ebxVersion ? ' <span class="muted">v' + esc(p.ebxVersion) + '</span>' : '')],
+        (h.status === 'STANDBY' ? ' <span class="muted" title="' + esc(h.error || '') + '">DR, ready to take over</span>' : '') +
+        (h.status === 'STARTING' && s.ebx && s.ebx.startups ? ' <span class="muted">Usually ready in about ' + esc(startupText(s.ebx.startups.averageSeconds, true)) + '</span>' : '') + (p.ebxVersion ? ' <span class="muted">v' + esc(p.ebxVersion) + '</span>' : '')],
       ['db', 'Database', statusChip(d.status, s, 'database') + (d.status === 'UP' ? ' <span class="muted">' + esc(d.product) + ' · ' + esc(d.latencyMs) + ' ms</span>' : '')]
     ];
     // the disks of EBX: the fullest one on the meter, each by name after it
@@ -86,6 +87,9 @@ export function renderEnvs(list) {
     var worst = dks.reduce(function (m, x) { return m === null || x.usedPercent > m ? x.usedPercent : m; }, null);
     if (dks.length) rows.push(['db', 'Disk', '<span class="inline">' + meter(worst) + '<span>' + dks.map(function (x) { return (x.kind === 'logs' ? 'Logs ' : 'Repository ') + pct(x.usedPercent); }).join(' · ') + '</span></span>' + why(s, 'disk')]);
     else if ((s.disks || []).length) rows.push(['db', 'Disk', statusChip('ERROR', s, 'disk')]);
+    // the EBX license from kernel.log, when this service can read the EBX log folder
+    var lic = s.ebx && s.ebx.license;
+    if (lic) rows.push(['key', 'License', licenseHtml(lic) + why(s, 'license')]);
     if (jv.status === 'OK') rows.push(['mem', 'Heap', '<span class="inline">' + meter(heap) + '<span>' + pct(heap) + ' of ' + gb(jv.heapMaxMb) + '</span></span>' + why(s, 'jvm')]);
     else if (jv.status && jv.status !== 'OFF') rows.push(['mem', 'JVM', statusChip('ERROR', s, 'jvm')]);
     if (tc.enabled) rows.push(['server', 'App Server', esc(srvVersion(s)) + ' · ' + esc(tc.requests) + ' req · ' + (tc.errors5xx ? '<b style="color:var(--crit)">' + esc(tc.errors5xx) + ' 5xx</b>' : '0 5xx') + (busyThreads(jv) ? ' · threads ' + esc(busyThreads(jv)) : '') + why(s, 'tomcat')]);

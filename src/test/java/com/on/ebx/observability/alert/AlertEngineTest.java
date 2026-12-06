@@ -9,8 +9,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -65,6 +67,27 @@ class AlertEngineTest {
         assertThat(openKeys()).isEmpty();
         assertThat(up.getOverall()).isEqualTo("OK");
         assertThat(env.store.alerts("RESOLVED", "prod", 10)).hasSize(1);
+    }
+
+    /** The EBX license from kernel.log: a warning near its end, critical in its last days, expired or missing. */
+    @Test
+    void theEbxLicenseRaisesAWarningThenACriticalAlert() {
+        Function<String, Snapshot.License> lic = st -> new Snapshot.License(st, "Trial - Evaluation only",
+                "2026-12-20", "WARNING".equals(st) ? 16L : 3L, Instant.parse("2026-12-04T10:09:24Z"));
+        assertThat(AlertEngine.licenseCandidates("prod", lic.apply("OK"))).isEmpty();
+        assertThat(AlertEngine.licenseCandidates("prod", null)).isEmpty();
+        assertThat(AlertEngine.licenseCandidates("prod", lic.apply("WARNING"))).singleElement().satisfies(c -> {
+            assertThat(c.ruleKey()).isEqualTo("ebx-license");
+            assertThat(c.severity()).isEqualTo(Alert.Severity.WARNING);
+            assertThat(c.title()).isEqualTo("The EBX license of prod expires in 16 days");
+            assertThat(c.detail()).contains("End date 2026-12-20").contains("2026-12-04");
+        });
+        assertThat(AlertEngine.licenseCandidates("prod", lic.apply("CRITICAL"))).singleElement()
+                .satisfies(c -> assertThat(c.severity()).isEqualTo(Alert.Severity.CRITICAL));
+        assertThat(AlertEngine.licenseCandidates("prod", lic.apply("EXPIRED"))).singleElement()
+                .satisfies(c -> assertThat(c.title()).isEqualTo("The EBX license of prod has expired"));
+        assertThat(AlertEngine.licenseCandidates("prod", lic.apply("MISSING"))).singleElement()
+                .satisfies(c -> assertThat(c.severity()).isEqualTo(Alert.Severity.CRITICAL));
     }
 
     /**

@@ -372,4 +372,18 @@ class ApplicationIT {
         JsonNode unknown = mapper.readTree(mcp(MCP_TOKEN, "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"nope\"}").getBody());
         assertThat(unknown.path("error").path("code").asInt()).isEqualTo(-32601);
     }
+
+    @Test
+    void anAdminSwitchesTheMcpServerOffAndOnWithoutARestart() throws Exception {
+        String ping = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}";
+        try {
+            assertThat(viewer().put("/api/v1/config/values", Map.of("obs.ai.mcp.enabled", "false")).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+            assertThat(admin().put("/api/v1/config/values", Map.of("obs.ai.mcp.enabled", "false")).getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(mapper.readTree(admin().getForObject("/api/v1/config")).path("ai").path("mcpEnabled").asBoolean()).isFalse();
+            assertThat(mcp(MCP_TOKEN, ping).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        } finally {
+            assertThat(admin().put("/api/v1/config/values", Map.of("obs.ai.mcp.enabled", "true")).getStatusCode()).isEqualTo(HttpStatus.OK);
+        }
+        assertThat(mcp(MCP_TOKEN, ping).getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
 }

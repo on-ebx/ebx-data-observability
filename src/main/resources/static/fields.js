@@ -42,6 +42,13 @@
     tThreads: { kind: 'pct', def: '90', values: ['75', '80', '90', '95'] },
     t5xx: { kind: 'pct', def: '5', values: ['1', '2', '5', '10'] },
     tDb: { kind: 'ms', def: '500ms', values: ['100ms', '250ms', '500ms', '1000ms', '2000ms'] },
+    tStart: { kind: 'dur', def: '10m', values: ['0', '5m', '10m', '15m', '30m', '1h'] },
+    tLicW: { kind: 'days', def: '30', values: ['14', '30', '45', '60', '90'] },
+    tLicC: { kind: 'days', def: '7', values: ['3', '7', '14', '30'] },
+    tDiskW: { kind: 'pct', def: '85', values: ['70', '75', '80', '85', '90'] },
+    tDiskC: { kind: 'pct', def: '95', values: ['85', '90', '95', '98'] },
+    tDiskRead: { kind: 'ms', def: '2ms', values: ['1ms', '2ms', '5ms', '10ms', '20ms'] },
+    tDiskWrite: { kind: 'ms', def: '10ms', values: ['5ms', '10ms', '20ms', '50ms', '100ms'] },
     foAfter: { kind: 'checks', def: '5', values: ['3', '5', '10', '20'] },
     foCool: { kind: 'dur', def: '30m', values: ['10m', '30m', '1h', '2h', '4h'] },
     foWait: { kind: 'dur', def: '5m', values: ['2m', '5m', '10m', '15m', '30m'] },
@@ -125,6 +132,7 @@
     var m;
     switch (kind) {
       case 'dur':
+        if (v === '0') return t('choice.off');
         m = /^(\d+)\s*(ms|s|m|h|d)$/i.exec(v);
         if (!m) return v;
         if (m[2] === 'ms') return t('unit.ms', number(m[1]));
@@ -416,7 +424,11 @@
           if (m) { order.push(Number(m[1])); return '(.+?)'; }
           return reEsc(part);
         }).join('') + '$';
-        patterns.push({ key: k, re: new RegExp(src), order: order, weight: v.replace(/\{\d\}/g, '').length });
+        var fixed = v.replace(/\{\d\}/g, '');
+        // a short text with a value on both sides ("{0} of {1}") is for figures and names ("13 MB of 1.5 GB"), not for
+        // whole sentences that happen to contain its words ("The disk of the EBX log folder is 90 % full.")
+        var loose = /^\{\d\}/.test(v) && /\{\d\}$/.test(v) && fixed.length < 10 && /[A-Za-z]/.test(fixed);
+        patterns.push({ key: k, re: new RegExp(src), order: order, weight: fixed.length, loose: loose });
       } else if (!(v in exact)) {
         exact[v] = k;
       }
@@ -436,6 +448,7 @@
       for (var i = 0; i < patterns.length; i++) {
         var p = patterns[i], m = p.re.exec(core);
         if (!m) continue;
+        if (p.loose && m.slice(1).some(function (x) { return x.trim().split(/\s+/).length > 4; })) continue;
         var args = [];
         p.order.forEach(function (n, j) { args[n] = translateText(m[j + 1]); });
         out = t.apply(null, [p.key].concat(args));

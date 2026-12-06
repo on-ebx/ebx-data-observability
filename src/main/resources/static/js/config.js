@@ -81,9 +81,10 @@ export function loadConfig() {
     $('edHint').textContent = c.edition === 'full' ? 'Platform, application server and business data.' : 'Platform and application server: EBX, database ping, logs, JMX, failover.';
     $('iPlatform').value = c.interval || ''; setDataInterval(c.dataInterval);
     var t = c.thresholds || {};
-    $('tSlow').value = t.slowCheck || ''; $('tStart').value = t.startupGrace || ''; $('tHeapW').value = t.heapWarningPercent || ''; $('tHeapC').value = t.heapCriticalPercent || ''; $('tGc').value = t.gcTimePercent || '';
+    $('tSlow').value = t.slowCheck || ''; $('tStart').value = /^0+[a-z]*$/i.test(t.startupGrace || '') ? '0' : t.startupGrace || ''; $('tHeapW').value = t.heapWarningPercent || ''; $('tHeapC').value = t.heapCriticalPercent || ''; $('tGc').value = t.gcTimePercent || '';
     $('tThreads').value = t.tomcatThreadsPercent || ''; $('t5xx').value = t.http5xxPercent || ''; $('tDb').value = t.dbSlow || '';
     $('tDiskW').value = t.diskWarningPercent || ''; $('tDiskC').value = t.diskCriticalPercent || ''; $('tDiskRead').value = t.diskReadSlow || ''; $('tDiskWrite').value = t.diskWriteSlow || '';
+    $('tLicW').value = t.licenseWarningDays === undefined ? '' : t.licenseWarningDays; $('tLicC').value = t.licenseCriticalDays === undefined ? '' : t.licenseCriticalDays;
     $('dataEvery').textContent = dur(durSeconds(c.dataInterval) || 300);
     $('cfgMetrics').innerHTML = '<div>Prometheus: ' + (c.metrics.prometheus ? chip('on', 'OK') + ' <code>' + esc(location.origin) + '/actuator/prometheus</code>' : chip('off')) + '</div>' +
       '<div>OTLP push: ' + (c.metrics.otlp ? chip('on', 'OK') : chip('off')) + '</div><div class="hint">Works with Grafana, Datadog, Dynatrace, Splunk and Elastic.</div>';
@@ -107,6 +108,7 @@ export function loadConfig() {
     $('aiLogs').checked = ai.allowLogText !== false; $('aiHeaders').value = ''; $('aiHeaders').placeholder = (ai.headers || []).length ? 'configured: ' + ai.headers.join(', ') + ' (type to replace)' : $('aiHeaders').placeholder;
     $('cfgMcp').innerHTML = '<div class="facts">' + fact('plug', 'MCP server', ai.mcpEnabled ? location.origin + (ai.mcpPath || '/mcp') : 'off') + fact('server', 'Clients', (ai.mcpClients || []).join(', ') || 'none') +
       fact('edit', 'Assistants may propose known issues', ai.writeTools ? 'yes (admin approves)' : 'no') + '</div>';
+    $('mcpOn').checked = !!ai.mcpEnabled;
     renderWarnings(c.warnings || []);
     cfgPane(state.cfgPane || 'envs');
   }).catch(function (e) { toast(e.message, true); });

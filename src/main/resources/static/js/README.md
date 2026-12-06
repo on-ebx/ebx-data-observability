@@ -5,7 +5,7 @@ The report and configuration screens are written as native ES modules, one file 
 | File | Area |
 |---|---|
 | `main.js` | Starts the page: calls each area's `init()`, then loads the user, layout and fleet |
-| `core.js` | Shared `state`, `$`, `api()`, `toast()`, escaping, chips and icons, durations and sizes |
+| `core.js` | Shared `state`, `$`, `api()`, `toast()`, escaping, chips and icons, durations and sizes, the EBX license and start-up texts |
 | `layout.js` | Overview layout: presets, sections, order, card sizes, drag and resize, hiding and showing tiles, charts and frames; frame refresh (`patch`, `swap`, `morph`) |
 | `shell.js` | Zoom, theme, navigation between views (`show`) |
 | `fleet.js` | Fleet polling, advice, warnings, KPI tiles |

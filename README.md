@@ -63,7 +63,7 @@ obs.environments.sales.alerts.critical-email=platform-admin@company.com
 obs.environments.sales.alerts.warning-email=platform-ops@company.com
 ```
 
-Critical alerts go out at once; warnings in the digest (`obs.alerts.warning.digest`). Set `obs.mail.host`, `obs.mail.user` and `obs.mail.password`. Editable in **Configuration → Alerts and email**, with **Send test message**.
+Critical alerts go out at once; warnings in the digest (`obs.alerts.warning.digest`). Set `obs.mail.host`, `obs.mail.port` (587 with STARTTLS by default; 465 uses SSL from the start; 25 for a company relay), `obs.mail.user` and `obs.mail.password`. Editable in **Configuration → Alerts and email**, with **Send test message**. The first-run setup has the same in its **Alerts** step, with ready settings for Microsoft 365, Google Workspace or a company relay, and **Send a test email** before anything is saved.
 
 ### Turning alerts off for one environment
 
@@ -849,6 +849,8 @@ The version is the one in `pom.xml`, the name of the release zip (`ebx-data-obse
 
 **Improved**
 
+- **First-run setup, Alerts step:** warnings go to the same address as serious problems with one tick; the mail server is always shown, with ready settings for Microsoft 365, Google Workspace or a company relay, the sender and user filled in from the address, and **Send a test email** that says what to fix; addresses are checked as they are typed. The boxes of every setup step line up, whatever the length of their labels or the browser.
+
 - **Configuration → Monitoring:** the limits in three groups (EBX and database, memory and requests, disks), each chosen from a list; **Time allowed to start** can be set to **Off**.
 - **AI summary** and **Explain**: an answer from the AI provider ends with a reminder that it comes from an external AI service and can contain mistakes.
 - The top of an environment's details: its name large, next to a tile in the colour of its state, and the license as a coloured circle with the days left, when it ends and its kind.
@@ -857,6 +859,7 @@ The version is the one in `pom.xml`, the name of the release zip (`ebx-data-obse
 
 - **Turn alerts off** and **Turn alerts on**, their dialog, messages and the *Alerts off* notes on cards were in English only; they are now in French and Spanish too. `tools/js-check` now checks that the texts of those screens have a translation.
 - **EBX 5:** its version was not shown (EBX 5 writes a build number such as `1103:0032` in its log lines); it is now read from the configuration block of `kernel.log` (`EBX(TM) product version`), and its start-up times are measured too.
+- **Mail server on port 465:** it now uses SSL from the start, as such servers expect (before, only STARTTLS was tried).
 - **What needs attention** and the status tool tips (the advice and its suggested fix) were in English only, and in French a sentence could come out half translated ("The disk sur the EBX log folder..."); they are now in French and Spanish, and sentences are translated whole. `AdvisorTextsTest` and `tools/js-check` check both.
 
 ### 1.1.0

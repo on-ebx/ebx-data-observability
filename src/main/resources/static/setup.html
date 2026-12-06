@@ -58,21 +58,39 @@
 
     <!-- 3. alerts -->
     <section class="panel sstep hidden" data-step="3">
-      <h2>Who should hear about problems? <span class="muted" style="font-weight:400;font-size:14px">(optional)</span></h2>
-      <p class="lead">Leave this empty to see alerts on screen only; you can add email later.</p>
-      <div class="grid3">
-        <div class="field" style="grid-column:span 2"><label>Email for serious problems (EBX down, ...)</label><input id="sCrit" placeholder="ebx-oncall@company.com"></div>
-        <div class="field"><label>Email for warnings (a daily-style digest)</label><input id="sWarn" placeholder="ebx-team@company.com"></div>
-      </div>
-      <details id="mailBox"><summary>Mail server <span class="muted">(ask your IT team; needed for email)</span></summary>
-        <div class="grid3" style="margin-top:10px">
-          <div class="field"><label>Server</label><input id="sHost" placeholder="smtp.company.com"></div>
-          <div class="field"><label>Port</label><input id="sPort" inputmode="numeric" placeholder="587"></div>
-          <div class="field"><label>Sender address</label><input id="sFrom" placeholder="ebx-observability@company.com"></div>
-          <div class="field"><label>User (if needed)</label><input id="sMUser"></div>
-          <div class="field"><label>Password (if needed)</label><input id="sMPwd" type="password" autocomplete="new-password"></div>
+      <h2>Who should hear about problems? <span class="muted optional">(optional)</span></h2>
+      <p class="lead">Leave the addresses empty to see alerts on screen only; you can add email later in Configuration.</p>
+      <div class="sgrid2">
+        <div class="field">
+          <div class="lrow"><label for="sCrit">Serious problems</label></div>
+          <input id="sCrit" type="email" multiple autocomplete="email" placeholder="ebx-oncall@company.com" spellcheck="false">
+          <div class="hint">EBX or its database down, a disk almost full: sent at once. Several addresses: separate them with commas.</div>
         </div>
-      </details>
+        <div class="field">
+          <div class="lrow"><label for="sWarn">Warnings</label><label class="plain same"><input type="checkbox" id="sSame" checked> Same as serious problems</label></div>
+          <input id="sWarn" type="email" multiple autocomplete="email" placeholder="ebx-team@company.com" spellcheck="false">
+          <div class="hint">Slow answers, memory, data checks: grouped in one email, at most every 15 minutes.</div>
+        </div>
+      </div>
+
+      <div class="mailbox" id="mailBox">
+        <div class="mlhead"><span class="mic"><svg class="i"><use href="#i-mail"/></svg></span><div><b>Mail server</b><div class="hint" id="mailNeed">Only needed to send email. Ask your IT team, or pick the service your company uses:</div></div></div>
+        <div class="presets" id="mailPresets">
+          <button type="button" class="secondary small" data-preset="m365">Microsoft 365</button>
+          <button type="button" class="secondary small" data-preset="google">Google Workspace</button>
+          <button type="button" class="secondary small" data-preset="relay">Company mail relay</button>
+        </div>
+        <div class="sgrid3">
+          <div class="field"><label for="sHost">Server</label><input id="sHost" placeholder="smtp.company.com" spellcheck="false" autocomplete="off"></div>
+          <div class="field"><label for="sPort">Port</label><input id="sPort" inputmode="numeric" placeholder="587"></div>
+          <div class="field"><label for="sFrom">Sender address</label><input id="sFrom" type="email" placeholder="ebx-observability@company.com" spellcheck="false" autocomplete="off"></div>
+          <div class="field"><label for="sMUser">User (if the server asks)</label><input id="sMUser" spellcheck="false" autocomplete="off"></div>
+          <div class="field"><label for="sMPwd">Password (if the server asks)</label><input id="sMPwd" type="password" autocomplete="new-password"></div>
+          <div class="field mtest"><button type="button" class="secondary" id="mailTest"><svg class="i sm"><use href="#i-send"/></svg>Send a test email</button></div>
+        </div>
+        <div class="hint" id="presetHint"></div>
+        <div id="mailRes" aria-live="polite"></div>
+      </div>
       <div class="row nav"><div class="auto"><button class="secondary" data-back="2">Back</button></div><div></div><div class="auto"><button id="go4">Next<svg class="i sm"><use href="#i-chev"/></svg></button></div></div>
     </section>
 
@@ -103,6 +121,8 @@
     <symbol id="i-warn" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></symbol>
     <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
   </svg>
   <script src="fields.js"></script>

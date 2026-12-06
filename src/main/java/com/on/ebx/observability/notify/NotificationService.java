@@ -225,24 +225,7 @@ public class NotificationService {
             return "skipped (no recipient or SMTP host)";
         }
         try {
-            JavaMailSenderImpl s = new JavaMailSenderImpl();
-            s.setHost(m.getHost());
-            s.setPort(m.getPort());
-            Properties p = s.getJavaMailProperties();
-            p.put("mail.smtp.connectiontimeout", "10000");
-            p.put("mail.smtp.timeout", "10000");
-            p.put("mail.smtp.starttls.enable", String.valueOf(m.isStarttls()));
-            if (m.getUser() != null && !m.getUser().isBlank()) {
-                s.setUsername(m.getUser());
-                s.setPassword(secrets.resolve(m.getPassword()));
-                p.put("mail.smtp.auth", "true");
-            }
-            SimpleMailMessage msg = new SimpleMailMessage();
-            msg.setFrom(m.getFrom() != null ? m.getFrom() : "ebx-observability@localhost");
-            msg.setTo(to.split("\\s*,\\s*"));
-            msg.setSubject(subject);
-            msg.setText(body);
-            s.send(msg);
+            send(m, m.getUser() != null && !m.getUser().isBlank() ? secrets.resolve(m.getPassword()) : null, to, subject, body);
             store.event(instance, "notify", "email", "INFO", "Email sent to " + to + ": " + subject, null, Instant.now());
             LOG.debug("[env={}] email sent to {}: {}", instance, to, subject);
             return "sent";
@@ -251,6 +234,93 @@ public class NotificationService {
             store.event(instance, "notify", "email", "ERROR", "Email to " + to + " failed: " + e.getMessage(), null, Instant.now());
             return "failed: " + e.getMessage();
         }
+    }
+
+    /** Sends one email with these mail server settings (password already resolved); 10 s limits to connect and to answer. */
+    private static void send(ObsConfig.Mail m, String password, String to, String subject, String body) {
+        JavaMailSenderImpl s = new JavaMailSenderImpl();
+        s.setHost(m.getHost().trim());
+        s.setPort(m.getPort());
+        s.getJavaMailProperties().putAll(smtpProperties(m.getPort(), m.isStarttls()));
+        if (m.getUser() != null && !m.getUser().isBlank()) {
+            s.setUsername(m.getUser().trim());
+            s.setPassword(password);
+            s.getJavaMailProperties().put("mail.smtp.auth", "true");
+        }
+        SimpleMailMessage msg = new SimpleMailMessage();
+        msg.setFrom(m.getFrom() != null && !m.getFrom().isBlank() ? m.getFrom().trim() : "ebx-observability@localhost");
+        msg.setTo(to.trim().split("\\s*,\\s*"));
+        msg.setSubject(subject);
+        msg.setText(body);
+        s.send(msg);
+    }
+
+    /**
+     * The mail settings for a port: 465 is SMTP over SSL from the first byte (smtps), the others start in plain text
+     * and switch to TLS when the server offers it (STARTTLS, 587 and most relays on 25).
+     */
+    static Properties smtpProperties(int port, boolean starttls) {
+        Properties p = new Properties();
+        p.put("mail.smtp.connectiontimeout", "10000");
+        p.put("mail.smtp.timeout", "10000");
+        p.put("mail.smtp.writetimeout", "10000");
+        if (port == 465) {
+            p.put("mail.smtp.ssl.enable", "true");
+        } else {
+            p.put("mail.smtp.starttls.enable", String.valueOf(starttls));
+        }
+        return p;
+    }
+
+    /**
+     * A test email with mail server settings that are not saved yet (the first-run setup): the password is given as
+     * typed. Returns whether it was sent, and what went wrong in words a person can act on.
+     */
+    public MailTest testMail(ObsConfig.Mail m, String password, String to) {
+        String app = config.get().appName();
+        try {
+            send(m, password, to, "[" + app + "] Test message",
+                    "This is a test message from " + app + ". Alerts will be sent this way.");
+            LOG.info("Test email sent to {} through {}:{}", to, m.getHost(), m.getPort());
+            return new MailTest(true, "Sent to " + to + ". Check the inbox (and the spam folder).");
+        } catch (Exception e) {
+            LOG.info("Test email to {} through {}:{} failed: {}", to, m.getHost(), m.getPort(), e.toString());
+            return new MailTest(false, explain(e, m));
+        }
+    }
+
+    /** The result of a test email. */
+    public record MailTest(boolean ok, String message) { }
+
+    /** What a mail error means, from the most telling cause. */
+    static String explain(Throwable e, ObsConfig.Mail m) {
+        String all = "";
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            all += " " + t.getClass().getSimpleName() + ": " + t.getMessage();
+        }
+        String a = all.toLowerCase(Locale.ROOT);
+        if (a.contains("unknownhost")) {
+            return "The mail server " + m.getHost() + " is not known on this network: check its name.";
+        }
+        if (a.contains("connect timed out") || a.contains("connection refused") || a.contains("couldn't connect")
+                || a.contains("sockettimeout") || a.contains("read timed out")) {
+            return "The mail server " + m.getHost() + " does not answer on port " + m.getPort()
+                    + ": check the server and the port, or ask whether a firewall blocks it.";
+        }
+        if (a.contains("authenticationfailed") || a.contains("535") || a.contains("authentication")) {
+            return "The mail server refused the user or password.";
+        }
+        if (a.contains("ssl") || a.contains("handshake") || a.contains("starttls") || a.contains("certificate")) {
+            return "The secure connection to the mail server failed: try the other port (587 or 465).";
+        }
+        if (a.contains("550") || a.contains("553") || a.contains("554") || a.contains("relay") || a.contains("sender")) {
+            return "The mail server refused the sender or the recipient: check the sender address, or ask whether this machine may send through it.";
+        }
+        Throwable root = e;
+        while (root.getCause() != null) {
+            root = root.getCause();
+        }
+        return "The email was not sent: " + (root.getMessage() != null ? root.getMessage() : root.getClass().getSimpleName());
     }
 
     private String deliverWebhook(ObsConfig cfg, Alert a, String subject, String body, String instance) {

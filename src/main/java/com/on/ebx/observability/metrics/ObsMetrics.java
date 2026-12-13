@@ -11,7 +11,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Publishes the collected state as Micrometer metrics, so Prometheus /
- * Grafana and any OTLP backend see the same numbers as the live report.
+ * Grafana and any OTLP backend see the same numbers as the live dashboard.
  * All metric names start with ebx_obs_.
  */
 @Component
@@ -58,6 +58,34 @@ public class ObsMetrics {
         if (ebx != null && ebx.startups() != null) {
             gaugeIf("ebx.obs.startup.seconds", t, ebx.startups().lastSeconds());
             gaugeIf("ebx.obs.startup.average.seconds", t, ebx.startups().averageSeconds());
+        }
+        Snapshot.Threads th = s.getThreads();
+        if (th != null && th.checked()) {
+            gauge("ebx.obs.threads.stuck", t, th.stuck().size());
+            gauge("ebx.obs.threads.blocked", t, th.blocked());
+        }
+        // the database connections per data source (both editions); waiting: threads waiting for a pool connection
+        Snapshot.Connections cs = s.getConnections();
+        if (cs != null) {
+            gauge("ebx.obs.db.connections.waiting", t, cs.waiting());
+            for (Snapshot.DataSourceUse d : cs.dataSources()) {
+                Tags dt = t.and("datasource", d.name());
+                if (d.pool() != null) {
+                    gaugeIf("ebx.obs.db.pool.active", dt, d.pool().active() == null ? null : d.pool().active().doubleValue());
+                    gaugeIf("ebx.obs.db.pool.max", dt, d.pool().max() == null ? null : d.pool().max().doubleValue());
+                }
+                Snapshot.Sessions ss = d.sessions();
+                if (ss != null && "OK".equals(ss.status()) && d.sharedWith() == null) {
+                    gauge("ebx.obs.db.connections.active", dt, ss.active());
+                    gauge("ebx.obs.db.connections.idle", dt, ss.idle());
+                    gauge("ebx.obs.db.connections.stale", dt, ss.stale());
+                    gauge("ebx.obs.db.connections.idle.in.transaction", dt, ss.idleInTransaction());
+                }
+            }
+        }
+        Snapshot.HeapForecast hf = s.getHeapForecast();
+        if (hf != null && hf.hoursToFull() != null) {
+            gauge("ebx.obs.heap.full.hours", t, hf.hoursToFull());
         }
         Snapshot.Reclaim rc = s.getReclaim();
         if (rc != null && rc.reclaimableMb() != null) {

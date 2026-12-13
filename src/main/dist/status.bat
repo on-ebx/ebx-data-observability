@@ -1,5 +1,5 @@
 @echo off
-rem EBX Data Observability - is it running, and does the report answer? Exit code 0 when healthy.
+rem EBX Data Observability - is it running, and does the dashboard answer? Exit code 0 when healthy.
 setlocal
 set "APP_HOME=%~dp0"
 set "APP_HOME=%APP_HOME:~0,-1%"

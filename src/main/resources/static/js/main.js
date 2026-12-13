@@ -1,4 +1,4 @@
-/* EBX Observability / EBX Data Observability - live report and configuration.
+/* EBX Observability / EBX Data Observability - live dashboard and configuration.
  * Native ES modules, no build step, no external libraries. Each file is one area of the screen; this one starts the page. */
 import { $, api, ic, state } from './core.js';
 import { init as init_config } from './config.js';

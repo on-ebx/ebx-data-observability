@@ -37,7 +37,7 @@ import java.util.function.Supplier;
 
 
 /**
- * Two roles: VIEWER (report, alerts, events) and ADMIN (configuration,
+ * Two roles: VIEWER (dashboard, alerts, events) and ADMIN (configuration,
  * known-issue rules, approvals). The MCP endpoint uses its own per-client
  * bearer tokens; Prometheus scraping and the health probe are open.
  *
@@ -111,7 +111,7 @@ public class SecurityConfig {
                 .formLogin(f -> f.loginPage("/signin.html").loginProcessingUrl("/login/direct").failureUrl("/signin.html?error=direct").permitAll())
                 .logout(l -> l.logoutUrl("/logout").logoutSuccessHandler(new SsoLogout(live)).invalidateHttpSession(true).deleteCookies("JSESSIONID"))
                 .headers(h -> h
-                        // who may show the report in a frame (obs.security.embed.allowed-sites), and the content security policy
+                        // who may show the dashboard in a frame (obs.security.embed.allowed-sites), and the content security policy
                         .frameOptions(f -> f.disable())
                         .addHeaderWriter(new FrameHeaders(() -> config.get().getSecurity().getEmbed()))
                         .referrerPolicy(r -> r.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.SAME_ORIGIN)));

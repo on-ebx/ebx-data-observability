@@ -2,12 +2,12 @@
 # =====================================================================
 # EBX Data Observability (ON EBX accelerator) - start (Linux / macOS)
 # =====================================================================
-#   ./start.sh                 start in the background and open the report
+#   ./start.sh                 start in the background and open the dashboard
 #   ./start.sh --no-browser    start in the background, do not open a browser
 #   ./start.sh --foreground    run in this terminal (for systemd, launchd, containers)
 #   ./start.sh --logs          start in the background and show the log live
 #                              (Ctrl+C stops showing it; the service keeps running)
-#   ./start.sh --port 9090     for this run, the report on this port
+#   ./start.sh --port 9090     for this run, the dashboard on this port
 #   ./start.sh --home /data/obs  for this run, data and logs in this folder
 #   (options can be combined; stop, status and restart then find the service by themselves)
 #
@@ -18,7 +18,7 @@
 # next to this script), $JAVA_HOME, then java on the PATH.
 # Optional environment variables:
 #   OBS_CONFIG      settings file   (default: ./ebx-data-observability.properties)
-#   OBS_JAVA_OPTS   JVM options     (default: java-options= of start-options.properties, else -Xms256m -Xmx2g)
+#   OBS_JAVA_OPTS   JVM options     (default: java-options= of start-options.properties, else -Xms256m -Xmx1g)
 #   OBS_MASTER_KEY  master key for ENC(...) passwords, when used
 #   OBS_PORT, OBS_HOME  the same as --port and --home
 # =====================================================================
@@ -58,7 +58,10 @@ if is_running; then
   exit 0
 fi
 
-mkdir -p "$OBS_HOME/logs"
+if ! mkdir -p "$OBS_HOME/logs" 2>/dev/null || [ ! -w "$OBS_HOME/logs" ]; then
+  echo "Cannot write to the data folder $OBS_HOME (logs): check that $(id -un 2>/dev/null || echo this user) may write there, or choose another one with --home."
+  exit 1
+fi
 rm -f "$OBS_HOME/ebx-data-observability.stop"
 
 if [ ! -f "$OBS_CONFIG" ]; then
@@ -93,7 +96,7 @@ echo "  port:     $PORT"
 echo "  data:     $OBS_HOME"
 echo "  java:     $JAVA ($JAVA_VERSION)"
 nohup "$JAVA" "$@" > "$OBS_HOME/logs/console.log" 2>&1 &
-echo $! > "$PIDFILE"
+echo $! > "$PIDFILE" || { echo "Cannot write $PIDFILE."; exit 1; }
 
 if [ "$LOGS" = yes ]; then
   QUIET_WAIT=yes
@@ -103,6 +106,8 @@ if wait_healthy 120; then
   echo
   echo "Running: $URL"
   echo "  history: $OBS_HOME/data    logs: $OBS_HOME/logs"
+  [ "${HEALTH:-}" = 503 ] && DOWN_NOTE="It runs, but its health check reports a problem: see ${URL}actuator/health and the log."
+  [ -n "${DOWN_NOTE:-}" ] && echo "  $DOWN_NOTE"
   [ "${FIRST:-}" = yes ] && print_setup
   open_browser "$URL"
   [ "$LOGS" = yes ] && keep_following
@@ -111,9 +116,11 @@ fi
 sleep 1; stop_following
 echo
 if is_running; then
-  echo "The service did not answer within 2 minutes. See $OBS_HOME/logs/console.log"
+  echo "The service runs but did not answer on $URL within 2 minutes (is the port right, or used by another program?)."
+  [ "$LOGS" = yes ] || show_last_lines
 else
-  echo "The service stopped while starting. Last lines of $OBS_HOME/logs/console.log:"
-  [ "$LOGS" = yes ] || tail -n 20 "$OBS_HOME/logs/console.log"
+  echo "The service stopped while starting."
+  [ "$LOGS" = yes ] || show_last_lines
+  rm -f "$PIDFILE"
 fi
 exit 1

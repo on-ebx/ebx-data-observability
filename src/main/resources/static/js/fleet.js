@@ -51,7 +51,7 @@ export function loadFleet() {
     fillInstanceSelects(f.instances || []);
     refreshViews();
     schedule((f.interval || 5) * 1000);
-  }).catch(function (e) { $('liveText').textContent = 'Report unavailable: ' + e.message; $('live').classList.add('stale'); schedule(10000); });
+  }).catch(function (e) { $('liveText').textContent = 'Dashboard unavailable: ' + e.message; $('live').classList.add('stale'); schedule(10000); });
 }
 // a hidden browser tab does not poll: nobody looks at it, and many open tabs would load the server for nothing.
 // It refreshes at once when it is shown again.

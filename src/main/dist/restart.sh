@@ -1,9 +1,10 @@
 #!/usr/bin/env sh
 # EBX Data Observability - restart (Linux / macOS). Options are passed to start.sh.
 # It stops the service where it runs now, then starts it with the options given;
-# without --port / --home it starts again with what it ran with.
+# without --port / --home it starts again with what it ran with. Run through sh: works even where the
+# scripts lost their execute permission (copied from Windows, unpacked by some tools).
 APP_HOME="$(cd "$(dirname "$0")" && pwd)"
-"$APP_HOME/stop.sh" || exit 1
+sh "$APP_HOME/stop.sh" || exit 1
 case " $* " in
   *" --port"*|*" --home"*) ;;
   *) if [ -f "${OBS_BASE:-$APP_HOME}/ebx-data-observability.run" ]; then
@@ -12,4 +13,4 @@ case " $* " in
        [ -n "${ARG_PORT:-}" ] && { OBS_PORT="$ARG_PORT"; export OBS_PORT; }
      fi ;;
 esac
-exec "$APP_HOME/start.sh" "$@"
+exec sh "$APP_HOME/start.sh" "$@"

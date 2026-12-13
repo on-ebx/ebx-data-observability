@@ -7,6 +7,7 @@ import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
 import com.on.ebx.observability.full.FullNotifier;
 import com.on.ebx.observability.store.ObsStore;
+import com.on.ebx.observability.config.HttpCalls;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -191,7 +192,7 @@ public class NotificationService {
         lastDigest = Instant.now();
         batches.forEach((to, lines) -> {
             LOG.info("DIGEST of {} warning update(s) emailed to {}", lines.size(), to);
-            String body = "Warnings since the last digest:\n\n" + String.join("\n", lines) + "\n\nOpen the live report for details.";
+            String body = "Warnings since the last digest:\n\n" + String.join("\n", lines) + "\n\nOpen the live dashboard for details.";
             sender.submit(() -> deliverEmail(cfg, to, "[" + cfg.appName() + "] " + lines.size() + " warning updates", body, "service"));
         });
     }
@@ -345,7 +346,7 @@ public class NotificationService {
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload)))
                     .build();
-            HttpResponse<String> rsp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> rsp = HttpCalls.send(http, req, HttpResponse.BodyHandlers.ofString());
             boolean ok = rsp.statusCode() >= 200 && rsp.statusCode() < 300;
             store.event(instance, "notify", "webhook", ok ? "INFO" : "ERROR",
                     "Webhook " + (ok ? "delivered" : "failed with HTTP " + rsp.statusCode()) + ": " + subject, null, Instant.now());

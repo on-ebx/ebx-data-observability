@@ -1,5 +1,6 @@
 package com.on.ebx.observability.security;
 
+import com.on.ebx.observability.config.HttpCalls;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -84,7 +85,7 @@ public class SsoCheck {
         String discovery = (iss.endsWith("/") ? iss.substring(0, iss.length() - 1) : iss) + "/.well-known/openid-configuration";
         JsonNode doc;
         try {
-            HttpResponse<String> r = http.send(HttpRequest.newBuilder(URI.create(discovery)).timeout(Duration.ofSeconds(15))
+            HttpResponse<String> r = HttpCalls.send(http, HttpRequest.newBuilder(URI.create(discovery)).timeout(Duration.ofSeconds(15))
                     .header("Accept", "application/json").GET().build(), HttpResponse.BodyHandlers.ofString());
             if (r.statusCode() != 200) {
                 error("Discovery", discovery + " answered HTTP " + r.statusCode() + ": check the issuer URL (for Entra ID it ends with /v2.0).");
@@ -139,7 +140,7 @@ public class SsoCheck {
         try {
             String basic = Base64.getEncoder().encodeToString((URLEncoder.encode(clientId, StandardCharsets.UTF_8) + ":"
                     + URLEncoder.encode(secret, StandardCharsets.UTF_8)).getBytes(StandardCharsets.UTF_8));
-            HttpResponse<String> r = http.send(HttpRequest.newBuilder(URI.create(token)).timeout(Duration.ofSeconds(15))
+            HttpResponse<String> r = HttpCalls.send(http, HttpRequest.newBuilder(URI.create(token)).timeout(Duration.ofSeconds(15))
                     .header("Authorization", "Basic " + basic).header("Content-Type", "application/x-www-form-urlencoded").header("Accept", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString("grant_type=client_credentials")).build(), HttpResponse.BodyHandlers.ofString());
             if (r.statusCode() == 200) {
@@ -173,7 +174,7 @@ public class SsoCheck {
         String m = metadata.trim();
         try {
             if (m.matches("(?i)https?://.*")) {
-                HttpResponse<byte[]> r = http.send(HttpRequest.newBuilder(URI.create(m)).timeout(Duration.ofSeconds(15)).GET().build(),
+                HttpResponse<byte[]> r = HttpCalls.send(http, HttpRequest.newBuilder(URI.create(m)).timeout(Duration.ofSeconds(15)).GET().build(),
                         HttpResponse.BodyHandlers.ofByteArray());
                 if (r.statusCode() != 200) {
                     error("Identity provider metadata", m + " answered HTTP " + r.statusCode() + ".");

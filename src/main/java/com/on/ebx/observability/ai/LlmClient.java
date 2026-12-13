@@ -2,6 +2,7 @@ package com.on.ebx.observability.ai;
 
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
+import com.on.ebx.observability.config.HttpCalls;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -104,7 +105,7 @@ public class LlmClient {
                 .build();
         HttpResponse<String> rsp;
         try {
-            rsp = client(llm).send(req, HttpResponse.BodyHandlers.ofString());
+            rsp = HttpCalls.send(client(llm), req, HttpResponse.BodyHandlers.ofString());
         } catch (HttpTimeoutException e) {
             throw new IllegalStateException("The AI service at " + req.uri().getHost() + " did not answer within "
                     + req.timeout().map(Duration::toSeconds).orElse(60L) + " s.");

@@ -70,6 +70,18 @@ class ConnectionRulesTest {
     }
 
     @Test
+    void aDroppedConnectionEndsThroughTheReadTimeoutAndThisServiceNamesItsSessions() {
+        // three times the connect timeout, at least a minute: a query on a connection dropped without a reset still ends
+        assertThat(ConnectionRules.withTimeout("jdbc:postgresql://db/ebx", null, Duration.ofSeconds(10))).containsEntry("socketTimeout", "60");
+        assertThat(ConnectionRules.withTimeout("jdbc:postgresql://db/ebx", null, Duration.ofSeconds(30))).containsEntry("socketTimeout", "90");
+        assertThat(ConnectionRules.withTimeout("jdbc:sqlserver://db;databaseName=ebx", null, Duration.ofSeconds(9))).containsEntry("socketTimeout", "60000");
+        assertThat(ConnectionRules.withTimeout("jdbc:oracle:thin:@//db:1521/EBX", null, Duration.ofSeconds(3))).containsEntry("oracle.jdbc.ReadTimeout", "60000");
+        assertThat(ConnectionRules.withTimeout("jdbc:postgresql://db/ebx?socketTimeout=600", null, Duration.ofSeconds(10))).doesNotContainKey("socketTimeout");
+        assertThat(ConnectionRules.named("jdbc:postgresql://db/ebx", new Properties())).containsEntry("ApplicationName", "EBX Observability");
+        assertThat(ConnectionRules.named("jdbc:oracle:thin:@//db:1521/EBX", new Properties())).containsEntry("v$session.program", "EBX Observability");
+    }
+
+    @Test
     void onlyTheJbossClientJarIsLoaded() throws Exception {
         Path ok = Files.writeString(dir.resolve("jboss-client.jar"), "jar");
         Path all = Files.writeString(dir.resolve("wildfly-client-all-31.0.0.jar"), "jar");

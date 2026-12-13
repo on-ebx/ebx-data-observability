@@ -217,7 +217,7 @@
               </fieldset>
               <fieldset class="fsec">
                 <legend><svg class="i sm"><use href="#i-server"/></svg>Environment</legend>
-                <p class="fdesc">How this EBX is named in the report and alerts, and where it answers.</p>
+                <p class="fdesc">How this EBX is named in the dashboard and alerts, and where it answers.</p>
                 <div class="fgrid">
                   <div class="field"><label>Name</label><input id="wLabel" placeholder="Production EU" maxlength="80" translate="no"></div>
                   <div class="field"><label>Id</label><input id="wId" readonly tabindex="-1" class="autoid" translate="no"><div class="hint">Made from the name; never changes</div></div>
@@ -403,6 +403,8 @@
                 <div class="field"><label>GC time %</label><input id="tGc" placeholder="10"></div>
                 <div class="field"><label>Request threads busy %</label><input id="tThreads" placeholder="90"></div>
                 <div class="field"><label>HTTP 5xx %</label><input id="t5xx" placeholder="5"></div>
+                <div class="field"><label>Stuck thread after</label><input id="tStuck" placeholder="5m"></div>
+                <div class="field"><label>Idle transaction after</label><input id="tIdleTx" placeholder="10m"></div>
               </div>
             </section>
             <section class="lsec">
@@ -469,13 +471,13 @@
           <div class="row admin-only"><div class="hint" id="aiMsg"></div><div class="auto"><button class="secondary" id="aiTest"><svg class="i sm"><use href="#i-zap"/></svg>Test connection</button></div><div class="auto"><button id="saveAi"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
         </div>
         <div class="panel"><h3><svg class="i sm"><use href="#i-plug"/></svg>AI assistants (MCP)</h3><div id="cfgMcp"></div>
-          <div class="row admin-only" style="margin-top:12px"><div class="field"><label class="plain"><input type="checkbox" id="mcpOn"> MCP server on</label><div class="hint">AI assistants with a token read the report through it. Off: it answers no one. Takes effect at once, no restart.</div></div><div class="auto"><button id="saveMcp"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div></div>
+          <div class="row admin-only" style="margin-top:12px"><div class="field"><label class="plain"><input type="checkbox" id="mcpOn"> MCP server on</label><div class="hint">AI assistants with a token read the dashboard through it. Off: it answers no one. Takes effect at once, no restart.</div></div><div class="auto"><button id="saveMcp"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div></div>
       </div>
 
       <!-- raw file -->
       <div data-cfgpane="server" class="hidden">
         <div class="panel">
-          <h2><svg class="i"><use href="#i-globe"/></svg>Web addresses of the report</h2>
+          <h2><svg class="i"><use href="#i-globe"/></svg>Web addresses of the dashboard</h2>
           <p class="hint" style="margin-top:-8px">Ports are read when the service starts: after saving, run <code>scripts\restart.cmd</code>. The key store holds the HTTPS certificate (PKCS12 <code>.p12</code>/<code>.pfx</code>, or JKS).</p>
           <div class="facts" id="srvNow" style="margin-bottom:14px"></div>
           <div class="grid3">
@@ -498,13 +500,13 @@
           <div class="row"><div></div><div class="auto"><button id="srvSave"><svg class="i sm"><use href="#i-check"/></svg>Save (applies after restart)</button></div></div>
         </div>
         <div class="panel">
-          <h2><svg class="i"><use href="#i-monitor"/></svg>Show the report inside EBX</h2>
+          <h2><svg class="i"><use href="#i-monitor"/></svg>Show the dashboard inside EBX</h2>
           <p class="hint" style="margin-top:-8px">Other web applications, such as EBX, may show these screens in a frame (iframe) only when listed here. By default no other site may.</p>
           <div class="grid3">
-            <div class="field" style="grid-column:span 2"><label for="embSites">Sites allowed to show the report in a frame</label><input id="embSites" placeholder="https://ebx.mycompany.com:8443, https://*.mycompany.com">
+            <div class="field" style="grid-column:span 2"><label for="embSites">Sites allowed to show the dashboard in a frame</label><input id="embSites" placeholder="https://ebx.mycompany.com:8443, https://*.mycompany.com">
               <div class="hint">Comma separated: the address of the EBX page that holds the frame, up to the port. Applies at once.</div></div>
             <div class="field"><label class="plain"><input type="checkbox" id="embCross"> On another domain</label>
-              <div class="hint">EBX on another domain than this report, not just another port or sub-domain. Needs HTTPS; applies after restart.</div></div>
+              <div class="hint">EBX on another domain than this dashboard, not just another port or sub-domain. Needs HTTPS; applies after restart.</div></div>
           </div>
           <details class="hint" style="margin:8px 0 12px"><summary>Frame addresses</summary>
             <div class="facts" style="grid-template-columns:auto 1fr;margin-top:8px">

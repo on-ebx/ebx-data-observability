@@ -36,7 +36,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Read API behind the live report (viewer role), plus "check now". */
+/** Read API behind the live dashboard (viewer role), plus "check now". */
 @RestController
 @RequestMapping("/api/v1")
 public class ApiController {

@@ -1,5 +1,5 @@
 /* Drill-down for one environment. */
-import { $, RANGES, ago, api, chip, dur, envOpt, esc, gb, grip, hider, ic, level, licenseBadge, meter, nm, num, pct, safeUrl, startupText, state, time } from './core.js';
+import { $, RANGES, ago, api, chip, dur, envOpt, esc, gb, grip, hider, ic, level, licenseBadge, meter, nm, num, pct, safeUrl, startupText, state, time, toast } from './core.js';
 import { applyOrder, fitItems, isOff, masonry, offBarHtml, orderedKeys, patch, swap } from './layout.js';
 import { loadFleet, statusChip } from './fleet.js';
 import { alertingButton, alertsOffText, wireAlerting, wouldRaiseText } from './alerting.js';
@@ -79,6 +79,208 @@ function reclaimBody(r) {
     (rows && r.how ? '<div class="fix" style="margin-top:8px">' + ic('check', 'sm') + ' <span translate="no">' + esc(r.how) + '</span></div>' : '') +
     '<div class="hint" style="margin-top:6px"><span>This service only reads the statistics: it never cleans the database.</span></div>';
 }
+/** Hours as people say them, as the advice does: 45 min, 3 h, 2 days. */
+function hoursText(h) {
+  if (h === null || h === undefined) return null;
+  if (h < 1) return Math.max(1, Math.round(h * 60)) + ' min';
+  return h < 48 ? Math.round(h) + ' h' : Math.round(h / 24) + ' days';
+}
+/** The out-of-memory forecast under the memory rings: how fast the memory left after GC rises and when it is full. */
+function forecastLine(f) {
+  if (!f) return '';
+  // for information only (never an alert): amber when, at this pace, memory is full within half a day
+  var soon = f.status === 'RISING' && f.hoursToFull !== null && f.hoursToFull !== undefined && f.hoursToFull <= 12;
+  var cls = soon ? 'twarn' : '', full = hoursText(f.hoursToFull), text;
+  if (f.status === 'LEARNING') text = 'Not enough clean-ups seen yet';
+  else if (f.status === 'STEADY') text = 'Steady';
+  else text = full ? 'Rising ' + f.percentPerHour.toFixed(1) + ' % an hour, full in about ' + full : 'Rising ' + f.percentPerHour.toFixed(1) + ' % an hour';
+  return '<div class="facts forecast">' + factHtml(soon ? 'warn' : 'chart', 'Memory forecast',
+    '<span' + (cls ? ' class="' + cls + '"' : '') + '>' + esc(text) + '</span>') + '</div>';
+}
+/** Deadlocked threads, or why they could not be looked for (a read-only JMX user cannot ask the JVM for them). */
+function deadlockFact(j, t) {
+  if (t && !t.checked) {
+    var why = t.notChecked === 'readonly' ? 'The JMX user may only read: give it read and write access to look for deadlocks and stuck threads.'
+      : 'JMX did not answer the question: it is asked again every minute.';
+    return factHtml('alert', 'Deadlocked threads', '<span class="muted" title="' + esc(why) + '">not checked</span>');
+  }
+  return fact('alert', 'Deadlocked threads', j.deadlocked);
+}
+/** Stuck request threads and threads blocked on a lock, once the threads have been looked at. */
+function threadFacts(t) {
+  if (!t || !t.checked) return '';
+  var n = (t.stuck || []).length;
+  return factHtml('timer', 'Stuck threads', '<span class="' + (n >= 10 ? 'tcrit' : n ? 'twarn' : '') + '">' + (n ? '<b>' + n + '</b>' : '0') + '</span>') +
+    fact('lock', 'Blocked threads', t.blocked);
+}
+function threadsWorthShowing(t) {
+  return !!t && t.checked && ((t.stuck || []).length > 0 || (t.longRequests || []).length > 0 || (t.longTasks || []).length > 0 || t.busiestLockWaiters >= 2);
+}
+var CAUSES = { database: 'Database', lock: 'Lock', network: 'Outside call', sending: 'Sending to the browser', waiting: 'Another thread', running: 'Running' };
+/** One stuck thread or long task: what, for how long, waiting on what, where, and its stack on demand. */
+function stuckRow(x) {
+  var cause = CAUSES[x.cause] || 'Running';
+  var expected = x.kind === 'expected';
+  return '<tr><td><b translate="no">' + esc(x.thread) + '</b>' + (expected ? ' <span class="chip expected">Expected</span>' : '') + (x.uri ? '<div class="hint mono" translate="no">' + esc(x.uri) + '</div>' : '') + '</td>' +
+    '<td class="right">' + dur(x.seconds) + '</td>' +
+    '<td><span class="chip cause ' + esc(x.cause || 'running') + '">' + esc(cause) + '</span>' + (x.detail && !expected ? '<div class="hint"><span>held by</span> <span translate="no">' + esc(x.detail) + '</span></div>' : '') +
+    (expected && x.detail ? '<div class="hint mono" translate="no">' + esc(x.detail) + '</div>' : '') + '</td>' +
+    '<td>' + (x.where ? '<span class="mono" translate="no">' + esc(x.where) + '</span>' : '<span class="muted">-</span>') +
+    ((x.stack || []).length ? '<details class="tstack"><summary>Stack</summary><pre translate="no">' + esc(x.stack.join('\n')) + '</pre></details>' : '') + '</td></tr>';
+}
+function stuckTable(list) {
+  return '<div class="scrollx"><table class="threads"><thead><tr><th>Thread</th><th class="right">For</th><th>Waiting on</th><th>Where</th></tr></thead><tbody>' +
+    list.map(stuckRow).join('') + '</tbody></table></div>';
+}
+/** The threads section: stuck requests (alerted on), the busiest lock, and long EBX tasks (for information). */
+function threadsBody(t) {
+  var stuck = t.stuck || [], reqs = t.longRequests || [], longs = t.longTasks || [], out = '';
+  if (stuck.length) out += '<div class="mlhead"><b>Stuck requests</b></div>' + stuckTable(stuck);
+  if (t.busiestLockWaiters >= 2) out += '<div class="hint" style="margin-top:8px">' + ic('lock', 'sm') + ' <span>' + esc(t.busiestLockWaiters + ' threads wait for a lock held by ') + '</span><b translate="no">' + esc(t.busiestLockOwner || '?') + '</b></div>';
+  if (reqs.length) out += '<div class="mlhead" style="margin-top:14px"><b>Long requests</b><span class="hint">for information, not alerted on</span></div>' + stuckTable(reqs);
+  if (longs.length) out += '<div class="mlhead" style="margin-top:14px"><b>Long EBX tasks</b><span class="hint">for information, not alerted on</span></div>' + stuckTable(longs);
+  return out + '<div class="hint" style="margin-top:8px"><span>Looked at once a minute; only reading the threads, nothing changes in EBX. Take a thread dump in Diagnostics for support.</span></div>';
+}
+/** One data source: its connections as a bar (active, idle, stale, idle in a transaction), the figures, and its daily peaks. */
+function dataSourceBlock(d) {
+  var p = d.pool, ss = d.sharedWith ? null : d.sessions, ok = ss && ss.status === 'OK';
+  var chips = (d.repository ? '<span class="chip dsrepo">Repository</span>' : '') +
+    (d.name === 'ebx.properties' ? '<span class="chip WARNING">No pool</span>' : '');
+  var head = '<div class="dshead"><b translate="no">' + esc(d.name) + '</b>' + chips + '</div>';
+  var bar = '';
+  if (ok) {
+    var fresh = Math.max(0, ss.idle - ss.stale), cap = Math.max(p && p.max ? p.max : 0, ss.active + ss.idle + ss.idleInTransaction, 1);
+    var seg = function (n, cls, label) { return n > 0 ? '<i class="' + cls + '" style="width:' + (100 * n / cap).toFixed(2) + '%" title="' + esc(label) + '"></i>' : ''; };
+    bar = '<div class="cbar">' + seg(ss.active, 'c-act', 'Active') + seg(fresh, 'c-idle', 'Idle') + seg(ss.stale, 'c-stale', 'Stale') +
+      seg(ss.idleInTransaction, 'c-tx', 'Idle in transaction') + '</div>' +
+      '<div class="clegend"><span><i class="c-act"></i>Active</span><span><i class="c-idle"></i>Idle</span><span><i class="c-stale"></i>Stale</span><span><i class="c-tx"></i>Idle in transaction</span></div>';
+  } else if (p && p.max) {
+    bar = '<div class="cbar">' + (p.active ? '<i class="c-act" style="width:' + Math.min(100, 100 * p.active / p.max).toFixed(2) + '%"></i>' : '') + '</div>';
+  }
+  var f = '';
+  if (p) f += fact('layers', 'In use', p.active === null || p.active === undefined ? null : (p.max ? p.active + ' of ' + p.max : String(p.active))) + fact('box', 'Idle in the pool', p.idle);
+  if (ok) {
+    f += fact('pulse', 'Active', ss.active) + factHtml('clock', 'Idle', esc(ss.idle) + (ss.oldestIdleSeconds && ss.idle ? ' <span class="muted">·</span> <span class="muted">' + esc('oldest ' + dur(ss.oldestIdleSeconds)) + '</span>' : '')) +
+      factHtml('timer', 'Stale', '<span class="' + (ss.stale >= 5 ? 'twarn' : '') + '">' + esc(ss.stale) + '</span>') +
+      factHtml('lock', 'Idle in transaction', '<span class="' + (ss.idleInTransaction ? 'twarn' : '') + '">' + esc(ss.idleInTransaction) + '</span>' +
+        (ss.oldestIdleInTransactionSeconds !== null && ss.oldestIdleInTransactionSeconds !== undefined && ss.idleInTransaction ? ' <span class="muted">·</span> <span class="muted">' + esc('oldest ' + dur(ss.oldestIdleInTransactionSeconds)) + '</span>' : '') +
+        (ss.idleInTransactionHost && ss.idleInTransaction ? ' <span class="muted" translate="no">(' + esc(ss.idleInTransactionHost) + ')</span>' : ''));
+    if (ss.databaseTotal !== null && ss.databaseTotal !== undefined) f += fact('db', 'Whole database', ss.databaseMax ? ss.databaseTotal + ' of ' + ss.databaseMax : String(ss.databaseTotal));
+  }
+  var days = (d.dailyPeaks || []), top = Math.max.apply(null, days.map(function (v) { return v || 0; }).concat([p && p.max ? p.max : 1]));
+  var peaks = d.peakDays > 0 ? '<div class="peaks"><span class="k"' + tipAttr('Daily peak (7 days)') + '>Daily peak (7 days)</span><span class="pbars">' + days.map(function (v) {
+    return '<i style="height:' + (v === null ? 0 : Math.max(4, 100 * v / top)).toFixed(0) + '%" title="' + (v === null ? '-' : esc(Math.round(v))) + '"></i>';
+  }).join('') + '</span><span class="v" translate="no">' + esc(Math.round(Math.max.apply(null, days.map(function (v) { return v || 0; })))) + (p && p.max ? ' / ' + esc(p.max) : '') + '</span></div>' : '';
+  var hosts = ok && ss.byHost && Object.keys(ss.byHost).length ? '<div class="hint"><span>Sessions per machine:</span> <span translate="no">' +
+    Object.keys(ss.byHost).map(function (h) { return esc(h) + ' ' + esc(ss.byHost[h]); }).join(' · ') + '</span></div>' : '';
+  var note = d.sharedWith ? '<div class="hint"><span>' + esc('Same database and user as ' + d.sharedWith + ': its sessions are counted there.') + '</span></div>'
+    : !ss ? '<div class="hint"><span>Its database is not read: its address and user are not in the server\'s configuration.</span></div>'
+    : !ok ? '<div class="hint twarn"><span>' + esc(ss.error || 'Not checked') + '</span></div>' : '';
+  return '<div class="dsblock">' + head + bar + (f ? '<div class="facts" style="margin-top:8px">' + f + '</div>' : '') + peaks + hosts + note + '</div>';
+}
+/** The database connections per data source, and the threads waiting for one (both editions). */
+function connectionsBody(c) {
+  var out = (c.waiting > 0 ? '<div class="hint twarn" style="margin-bottom:8px">' + ic('warn', 'sm') + ' <span>' + esc(c.waiting + ' threads waiting for a connection') + '</span></div>' : '') +
+    (c.poolsProblem ? '<div class="hint twarn" style="margin-bottom:8px"><span>' + esc(c.poolsProblem === 'slow'
+      ? 'The connection pools gave no answer over JMX in time; they are read again in 15 minutes.'
+      : 'An earlier read of the connection pools is still waiting for an answer.') + '</span></div>' : '') +
+    '<div class="dslist">' + (c.dataSources || []).map(dataSourceBlock).join('') + '</div>';
+  return out + '<div class="hint" style="margin-top:8px"><span>Looked at once a minute, in the database\'s own session list; statement text is never read.</span></div>';
+}
+// ---- hiding items of "What needs attention": for everyone (administrators) or for oneself, for a while or for good
+var hides = { team: [], mine: [] }, hidesAt = 0, hideOpen = null, hideScope = 'env', hideWho = 'team', hiddenFoldOpen = false;
+var RANK = { INFO: 0, WARNING: 1, ERROR: 2 };
+/** What an item is, whatever its figures: its component and wording with the numbers left out (as the server keeps it). */
+function adviceKey(a) { return (a.component || '') + '|' + String(a.reason || '').replace(/\d+([.,]\d+)?/g, '#'); }
+function firstNumber(t) { var m = /\d+(?:\.\d+)?/.exec(String(t || '')); return m ? parseFloat(m[0]) : null; }
+/** An item hidden at one level comes back early when its level goes up, or when its figure at least doubles (and grows by 3). */
+function gotWorse(h, a) {
+  if ((RANK[a.level] || 0) > (RANK[h.level] || 0)) return true;
+  var v = firstNumber(a.reason);
+  return h.value !== null && h.value !== undefined && v !== null && v >= 2 * h.value && v >= h.value + 3;
+}
+function hidesOf(id) {
+  var now = Date.now(), out = [];
+  [['team', hides.team], ['mine', hides.mine]].forEach(function (l) {
+    (l[1] || []).forEach(function (h) {
+      if ((h.instance === '*' || h.instance === id) && (h.until === null || h.until === undefined || h.until > now)) out.push({ h: h, who: l[0] });
+    });
+  });
+  return out;
+}
+function hiddenBy(a, id) {
+  var k = adviceKey(a), list = hidesOf(id);
+  for (var i = 0; i < list.length; i++) { if (list[i].h.key === k && !gotWorse(list[i].h, a)) return list[i]; }
+  return null;
+}
+function refreshHides(id) {
+  hidesAt = Date.now();
+  api('GET', 'api/v1/hidden-advice').then(function (r) {
+    hides = { team: (r && r.team) || [], mine: (r && r.mine) || [] };
+    if (state.selected === id) renderDetail(id, false);
+  }).catch(function () { /* the items simply show */ });
+}
+function advRow(a, i) {
+  var k = adviceKey(a), open = hideOpen === k;
+  var panel = !open ? '' : '<div class="hidepanel"><span class="muted">Remind me in</span>' +
+    [[1, '1 day'], [3, '3 days'], [7, '7 days'], [0, 'Never']].map(function (d) { return '<button class="secondary small" data-hide-days="' + d[0] + '" data-hide-i="' + i + '">' + esc(d[1]) + '</button>'; }).join('') +
+    '<select data-hide-scope><option value="env"' + (hideScope === 'env' ? ' selected' : '') + '>This environment</option><option value="all"' + (hideScope === 'all' ? ' selected' : '') + '>All environments</option></select>' +
+    (state.me.admin ? '<select data-hide-who><option value="team"' + (hideWho === 'team' ? ' selected' : '') + '>For everyone</option><option value="me"' + (hideWho === 'me' ? ' selected' : '') + '>Only for me</option></select>' : '') +
+    '<button class="link" data-hide-cancel>Cancel</button><div class="hint">It comes back early if it gets worse.</div></div>';
+  return '<div class="adv"><span class="ic ' + esc(a.level) + '">' + ic(a.level === 'INFO' ? 'info' : 'alert') + '</span><div class="advbody"><b>' + esc(a.reason) + '</b>' +
+    (a.fix ? '<div class="fix">' + ic('check', 'sm') + ' ' + esc(a.fix) + '</div>' : '') + panel + '</div>' +
+    (open ? '' : '<button class="link hidebtn" data-hide-adv="' + i + '" title="Hide">' + ic('eyeoff', 'sm') + '<span>Hide</span></button>') + '</div>';
+}
+/** What needs attention: the items not hidden, then the hidden ones in a fold, each with who hid it and until when. */
+function attentionBody(s, adv) {
+  var shown = [], idx = [];
+  adv.forEach(function (a, i) { if (!hiddenBy(a, s.id)) { shown.push(a); idx.push(i); } });
+  var list = hidesOf(s.id);
+  var body = shown.length ? shown.map(function (a, j) { return advRow(a, idx[j]); }).join('')
+    : '<div class="allgood">' + ic('check') + ' ' + (adv.length ? 'Nothing else needs attention.' : 'Nothing to fix. Everything on this environment looks as expected.') + '</div>';
+  if (!list.length) return body;
+  var present = {};
+  adv.forEach(function (a) { present[adviceKey(a)] = a; });
+  return body + '<details class="hiddenadv"' + (hiddenFoldOpen ? ' open' : '') + '><summary>' + esc('Hidden (' + list.length + ')') + '</summary>' + list.map(function (x) {
+    var h = x.h, a = present[h.key], back = a && gotWorse(h, a);
+    var can = x.who === 'mine' || state.me.admin;
+    return '<div class="hrow"><div><span>' + esc(a ? a.reason : h.text) + '</span><div class="hint">' +
+      (h.until ? '<span>until</span> <span translate="no">' + esc(new Date(h.until).toLocaleDateString(document.documentElement.lang || undefined)) + '</span>' : '<span>never reminded</span>') +
+      (h.instance === '*' ? '<span> · </span><span>all environments</span>' : '') +
+      (x.who === 'mine' ? '<span> · </span><span>only for you</span>' : '<span> · </span><span>' + esc('by ' + h.by) + '</span>') +
+      (back ? '<span> · </span><span class="twarn">shown again: it got worse</span>' : '') + '</div></div>' +
+      (can ? '<button class="link" data-show-key="' + esc(h.key) + '" data-show-inst="' + esc(h.instance) + '" data-show-who="' + x.who + '">Show again</button>' : '') + '</div>';
+  }).join('') + '</details>';
+}
+function wireHides(s) {
+  var box = $('detail'), adv = s.advice || [];
+  box.querySelectorAll('[data-hide-adv]').forEach(function (b) {
+    b.onclick = function () { hideOpen = adviceKey(adv[Number(b.dataset.hideAdv)]); renderDetail(s.id, false); };
+  });
+  box.querySelectorAll('[data-hide-cancel]').forEach(function (b) { b.onclick = function () { hideOpen = null; renderDetail(s.id, false); }; });
+  box.querySelectorAll('[data-hide-scope]').forEach(function (x) { x.onchange = function () { hideScope = x.value; }; });
+  box.querySelectorAll('[data-hide-who]').forEach(function (x) { x.onchange = function () { hideWho = x.value; }; });
+  box.querySelectorAll('[data-hide-days]').forEach(function (b) {
+    b.onclick = function () {
+      var a = adv[Number(b.dataset.hideI)];
+      var team = state.me.admin && hideWho === 'team';
+      api('POST', team ? 'api/v1/admin/hidden-advice' : 'api/v1/me/hidden-advice', { key: adviceKey(a), instance: hideScope === 'all' ? '*' : s.id,
+        text: a.reason, level: a.level, value: firstNumber(a.reason), days: Number(b.dataset.hideDays) }).then(function () {
+        hideOpen = null;
+        refreshHides(s.id);
+      }).catch(function (e) { toast(e.message, true); });
+    };
+  });
+  box.querySelectorAll('[data-show-key]').forEach(function (b) {
+    b.onclick = function () {
+      var q = '?key=' + encodeURIComponent(b.dataset.showKey) + '&instance=' + encodeURIComponent(b.dataset.showInst);
+      api('DELETE', (b.dataset.showWho === 'team' ? 'api/v1/admin/hidden-advice' : 'api/v1/me/hidden-advice') + q).then(function () { refreshHides(s.id); })
+        .catch(function (e) { toast(e.message, true); });
+    };
+  });
+  var fold = box.querySelector('details.hiddenadv');
+  if (fold) fold.ontoggle = function () { hiddenFoldOpen = fold.open; };
+}
 export function renderDetail(id, scroll) {
   var box = $('detail');
   var s = id && (state.fleet.instances || []).filter(function (x) { return x.id === id; })[0];
@@ -88,6 +290,7 @@ export function renderDetail(id, scroll) {
   var heapMax = p.maxHeapMb || j.heapMaxMb, heapUsed = p.usedHeapMb || j.heapUsedMb;
   var ramUsedPct = p.machineRamMb && p.machineFreeRamMb !== null && p.machineFreeRamMb !== undefined ? 100 * (p.machineRamMb - p.machineFreeRamMb) / p.machineRamMb : null;
   var adv = s.advice || [];
+  if (Date.now() - hidesAt > 60000) refreshHides(s.id);
   // the environment's name: a tile in the colour of its state, the name large (opens EBX), its chips
   var tone = s.overall === 'OK' ? 'OK' : s.overall === 'WARNING' ? 'WARNING' : s.overall === 'CRITICAL' ? 'CRITICAL' : 'OFF';
   var head = '<div class="row" style="align-items:center"><div class="envhead"><span class="envtile ' + tone + '">' + ic('monitor') + '</span><div class="envtext"><h2 class="envname">' +
@@ -111,16 +314,16 @@ export function renderDetail(id, scroll) {
   sec('memory', 4, 'mem', 'Memory',
     ring(heapMax ? 100 * heapUsed / heapMax : null, 'Heap ' + gb(heapUsed) + ' of ' + gb(heapMax), 'Allocated max heap (-Xmx) ' + gb(heapMax) + (p.committedHeapMb ? ' · committed ' + gb(p.committedHeapMb) : ''), 'Heap') +
     ring(j.oldGenAfterGcPercent, 'After garbage collection', 'Old generation still in use after the last GC: the real memory pressure', 'After garbage collection') +
-    ring(ramUsedPct, 'Machine RAM ' + gb(p.machineRamMb), p.machineFreeRamMb ? gb(p.machineFreeRamMb) + ' free' + (p.systemLoad ? ' · load ' + p.systemLoad.toFixed(2) : '') : 'not available', 'Machine RAM'));
+    ring(ramUsedPct, 'Machine RAM ' + gb(p.machineRamMb), p.machineFreeRamMb ? gb(p.machineFreeRamMb) + ' free' + (p.systemLoad ? ' · load ' + p.systemLoad.toFixed(2) : '') : 'not available', 'Machine RAM') +
+    forecastLine(s.heapForecast));
   sec('activity', 4, 'pulse', 'Activity', '<div class="facts">' +
     fact('cpu', 'JVM CPU', pct(j.cpuPercent)) + fact('refresh', 'GC time (last interval)', pct(j.gcTimePercent)) + fact('flow', 'Threads', j.threads) +
-    fact('alert', 'Deadlocked threads', j.deadlocked) + fact('server', srvName(s) + ' threads busy', j.tomcatBusyThreads !== null && j.tomcatBusyThreads !== undefined ? j.tomcatBusyThreads + (j.tomcatMaxThreads ? ' of ' + j.tomcatMaxThreads : '') : null) +
+    deadlockFact(j, s.threads) + threadFacts(s.threads) + fact('server', srvName(s) + ' threads busy', j.tomcatBusyThreads !== null && j.tomcatBusyThreads !== undefined ? j.tomcatBusyThreads + (j.tomcatMaxThreads ? ' of ' + j.tomcatMaxThreads : '') : null) +
     fact('globe', 'Requests (last interval)', t.enabled ? t.requests : null) + fact('warn', 'HTTP 5xx / 4xx', t.enabled ? t.errors5xx + ' / ' + t.errors4xx : null) +
     fact('file', 'Log errors (last interval)', s.logs && s.logs.enabled ? s.logs.errors : null) + '</div>');
-  sec('attention', 12, 'alert', 'What needs attention', adv.length ? adv.map(function (a) {
-    return '<div class="adv"><span class="ic ' + esc(a.level) + '">' + ic(a.level === 'INFO' ? 'info' : 'alert') + '</span><div><b>' + esc(a.reason) + '</b>' + (a.fix ? '<div class="fix">' + ic('check', 'sm') + ' ' + esc(a.fix) + '</div>' : '') + '</div></div>';
-  }).join('') : '<div class="allgood">' + ic('check') + ' Nothing to fix. Everything on this environment looks as expected.</div>');
-  // "What needs attention" cannot be hidden: hiding the list of problems would defeat the report
+  if (threadsWorthShowing(s.threads)) sec('threads', 12, 'flow', 'Stuck threads and long tasks', threadsBody(s.threads));
+  sec('attention', 12, 'alert', 'What needs attention', attentionBody(s, adv));
+  // "What needs attention" cannot be hidden: hiding the list of problems would defeat the dashboard
   var chartsOff = offBarHtml('charts');
   // drawn in the user's order, so the refresh never moves a chart back
   var byKey = {};
@@ -153,6 +356,7 @@ export function renderDetail(id, scroll) {
   }
 
   if ((s.disks || []).length) sec('disks', 6, 'db', 'Disks', s.disks.map(diskBlock).join(''));
+  if (s.connections && (s.connections.dataSources || []).length) sec('connections', 6, 'db', 'Database connections', connectionsBody(s.connections));
   if (s.reclaim) sec('dbspace', 6, 'layers', 'Database space', reclaimBody(s.reclaim));
   var timings = s.timings || {};
   var slowMs = (state.fleet && state.fleet.slowCheckMs) || 10000;
@@ -187,6 +391,7 @@ export function renderDetail(id, scroll) {
   $('aiOne').onclick = function () { aiSummary(s.id, $('aiOneOut')); };
   wireAlerting(box, function () { loadFleet(); });
   if (state.me.admin) wireDiag(s);
+  wireHides(s);
   $('closeDetail').onclick = function () { state.selected = null; renderEnvs(state.fleet.instances); renderDetail(null); };
   box.querySelectorAll('#ranges [data-range]').forEach(function (b) { b.onclick = function () { state.range = Number(b.dataset.range); renderDetail(s.id, false); }; });
   box.querySelectorAll('.chart').forEach(function (c) { c.onclick = function (e) { if (!e.target.closest('.grip') && !e.target.closest('.rsz')) openModal(s.id, c.dataset.metric, c.dataset.title, c.dataset.unit); }; });

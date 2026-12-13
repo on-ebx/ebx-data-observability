@@ -1,5 +1,5 @@
 @echo off
-rem Is EBX Observability (started from the project folder) running, and does the report answer?
+rem Is EBX Observability (started from the project folder) running, and does the dashboard answer?
 rem Usage: scripts\status.cmd   (exit code 0 when healthy)
 setlocal
 set "ROOT=%~dp0.."

@@ -13,8 +13,10 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -62,6 +64,77 @@ public final class JndiDataSourceReader {
             }
         }
         return null;
+    }
+
+    /**
+     * Every JDBC datasource defined in Tomcat's configuration under this folder (catalina.base), by JNDI name
+     * (jdbc/EBX_REPOSITORY, jdbc/...): the Resources with a url in conf/context.xml, the host context files and
+     * server.xml (in a Context, or global ones a ResourceLink points to). Empty when there is none or the folder is not
+     * a Tomcat folder. Only read, as {@link #find}.
+     */
+    public static Map<String, DataSource> all(String serverFolder) {
+        Map<String, DataSource> out = new LinkedHashMap<>();
+        if (serverFolder == null || serverFolder.isBlank()) {
+            return out;
+        }
+        Path conf = Path.of(serverFolder.trim()).toAbsolutePath().normalize().resolve("conf");
+        if (!Files.isDirectory(conf)) {
+            return out;
+        }
+        Properties vars = catalinaProperties(conf);
+        Path serverFile = conf.resolve("server.xml");
+        Document server = parse(serverFile);
+        List<Path> files = new ArrayList<>();
+        files.add(conf.resolve("context.xml"));
+        files.addAll(hostContexts(conf));
+        for (Path f : files) {
+            Document d = parse(f);
+            if (d != null) {
+                collect(d.getDocumentElement(), f, vars, server, serverFile, out);
+            }
+        }
+        if (server != null) {
+            NodeList contexts = server.getElementsByTagName("Context");
+            for (int i = 0; i < contexts.getLength(); i++) {
+                collect((Element) contexts.item(i), serverFile, vars, server, serverFile, out);
+            }
+        }
+        return out;
+    }
+
+    private static void collect(Element root, Path file, Properties vars, Document server, Path serverFile, Map<String, DataSource> out) {
+        NodeList rs = root.getElementsByTagName("Resource");
+        for (int i = 0; i < rs.getLength(); i++) {
+            Element r = (Element) rs.item(i);
+            if (!insideGlobals(r)) {
+                DataSource ds = of(r, file, vars);
+                if (ds != null) {
+                    out.putIfAbsent(shortName(r.getAttribute("name")), ds);
+                }
+            }
+        }
+        NodeList links = root.getElementsByTagName("ResourceLink");
+        for (int i = 0; i < links.getLength(); i++) {
+            Element l = (Element) links.item(i);
+            String g = l.getAttribute("global");
+            if (server != null && g != null && !g.isBlank()) {
+                DataSource ds = global(server, g, serverFile, vars);
+                if (ds != null) {
+                    out.putIfAbsent(shortName(l.getAttribute("name")), ds);
+                }
+            }
+        }
+    }
+
+    /** A JNDI name without its java:comp/env/ (or java:/) prefix, as the application server's MBeans show it. */
+    public static String shortName(String n) {
+        String t = n == null ? "" : n.trim();
+        for (String p : new String[] {"java:comp/env/", "java:/", "java:"}) {
+            if (t.startsWith(p)) {
+                return t.substring(p.length());
+            }
+        }
+        return t;
     }
 
     /** The Tomcat folder of a server log folder (its parent, when that has conf/); null otherwise. */

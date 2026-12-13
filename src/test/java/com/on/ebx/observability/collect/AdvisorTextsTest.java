@@ -9,6 +9,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -101,6 +102,32 @@ class AdvisorTextsTest {
                 timings.put("Repository database", 25_000L);
                 s.setTimings(timings);
                 all.addAll(Advisor.advise(cfg, in, s));
+                // threads: not looked at (read-only JMX user, or an error), one or many stuck; the memory forecast is never advice
+                Snapshot.Stuck stuck = new Snapshot.Stuck("http-nio-8080-exec-1", "request", 400, "database", null, "com.acme.X.run(X.java:1)", null, List.of());
+                for (Snapshot.Threads tr : List.of(Snapshot.Threads.notChecked("readonly", null), Snapshot.Threads.notChecked("error", null),
+                        new Snapshot.Threads(true, null, 7, "java.lang.Object@1", "ebx-scheduler-worker-1", 7, List.of(stuck), List.of(), List.of(), 0, null),
+                        new Snapshot.Threads(true, null, 0, null, null, 0, Collections.nCopies(12, stuck), List.of(), List.of(), 0, null))) {
+                    s.setThreads(tr);
+                    s.setHeapForecast(new Snapshot.HeapForecast("RISING", 3.5, 2.0, 80.0, 90));
+                    all.addAll(Advisor.advise(cfg, in, s));
+                }
+                // the database connections: every suggestion, with and without a pool
+                Snapshot.Pool poor = new Snapshot.Pool(40, 2, 40, 0, 40, -1L, false, false);
+                Snapshot.Pool big = new Snapshot.Pool(4, 6, 100, 0, 10, 30_000L, true, true);
+                Snapshot.Sessions busyDb = new Snapshot.Sessions("OK", 30, 20, 9, 2, 7200L, 1500L, "ebx-01", 190, 200, java.util.Map.of(), null);
+                Snapshot.Sessions noHost = new Snapshot.Sessions("OK", 1, 6, 6, 1, 7200L, 1500L, null, 10, 200, java.util.Map.of(), null);
+                List<Double> peaks = java.util.Arrays.asList(null, null, 9.0, 12.0, 8.0, 11.0, 10.0);
+                for (String product : List.of("postgresql", "oracle", "h2")) {
+                    s.setConnections(new Snapshot.Connections("direct", List.of(
+                            new Snapshot.DataSourceUse("ebx.properties", true, null, noHost, null, product, List.of(), 0, 0),
+                            new Snapshot.DataSourceUse("jdbc/A", false, poor, busyDb, null, product, peaks, 5, 12),
+                            new Snapshot.DataSourceUse("jdbc/B", false, big, Snapshot.Sessions.failed("NOT_CHECKED", DbSessions.grant("jdbc:" + product + ":x")),
+                                    null, product, peaks, 5, 0)), 3, null, null));
+                    all.addAll(Advisor.advise(cfg, in, s));
+                }
+                s.setConnections(null);
+                s.setThreads(null);
+                s.setHeapForecast(null);
                 for (String st : List.of("WARNING", "EXPIRED", "MISSING")) {
                     s.setEbx(new Snapshot.Ebx(new Snapshot.License(st, "Trial", "2026-12-20", 15L, null), null));
                     all.addAll(Advisor.advise(cfg, in, s));
@@ -112,6 +139,9 @@ class AdvisorTextsTest {
         // the fixes chosen from the error text
         ObsConfig.Instance in = cfg().getInstances().get(0);
         List<String> texts = new ArrayList<>();
+        for (String url : List.of("jdbc:postgresql:x", "jdbc:oracle:x", "jdbc:sqlserver:x", "jdbc:h2:x")) {
+            texts.add(DbSessions.grant(url));
+        }
         for (String e : List.of("Connection refused", "Connection is broken", "Database may be already in use: locked", "password authentication failed",
                 "timed out", "something else")) {
             texts.add(Advisor.databaseFix("h2", e));

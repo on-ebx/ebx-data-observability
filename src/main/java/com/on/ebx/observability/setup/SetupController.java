@@ -185,7 +185,7 @@ public class SetupController {
         return a != null && a.isAuthenticated() && a.getAuthorities().stream().anyMatch(g -> "ROLE_ADMIN".equals(g.getAuthority()));
     }
 
-    /** While setup is needed, the report's address opens the setup instead. */
+    /** While setup is needed, the dashboard's address opens the setup instead. */
     @Bean
     static FilterRegistrationBean<OncePerRequestFilter> setupRedirect(SetupService setup) {
         OncePerRequestFilter f = new OncePerRequestFilter() {

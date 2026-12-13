@@ -1,6 +1,6 @@
 # Page script: one module per screen area
 
-The report and configuration screens are written as native ES modules, one file per area. There is no build step and no npm. Two or more developers can each work in their own file.
+The dashboard and configuration screens are written as native ES modules, one file per area. There is no build step and no npm. Two or more developers can each work in their own file.
 
 | File | Area |
 |---|---|
@@ -14,7 +14,7 @@ The report and configuration screens are written as native ES modules, one file 
 | `aisetup.js` | Configuration → AI → Quick setup: fills in Google Gemini, Groq or Ollama, with the key link and the privacy note |
 | `tips.js` | What each figure means: the hover, focus and tap explanations (`data-tip`), translated when shown |
 | `charts.js` | History charts: lazy loading, time axis, batched painting, chart modal |
-| `detail.js` | Drill-down for one environment (memory pools, application server) |
+| `detail.js` | Drill-down for one environment (memory pools, application server, stuck threads and long tasks, the memory forecast, database connections per data source) |
 | `diagnostics.js` | Thread dump, flight recording, histogram, GC, log zip; this service's memory and logs |
 | `alerts.js` · `events.js` · `known.js` | The Alerts, Events and Known issues views |
 | `views.js` | My views: the user's own screens of charts comparing several environments |

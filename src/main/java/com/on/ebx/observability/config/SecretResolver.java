@@ -326,7 +326,7 @@ public class SecretResolver {
                 .timeout(Duration.ofSeconds(5))
                 .header("X-Vault-Token", token)
                 .GET().build();
-        HttpResponse<String> rsp = http.send(req, HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> rsp = HttpCalls.send(http, req, HttpResponse.BodyHandlers.ofString());
         if (rsp.statusCode() != 200) {
             LOG.warn("Vault returned HTTP {} for {}", rsp.statusCode(), path);
             return null;

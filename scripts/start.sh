@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Starts EBX Observability from the project folder (Linux / macOS) and opens the report.
+# Starts EBX Observability from the project folder (Linux / macOS) and opens the dashboard.
 # Usage: scripts/start.sh [--port 9090] [--home /data/obs] [--no-browser] [--logs] [--foreground]
 # Builds target/ebx-data-observability.jar first when it is missing, then runs the start script of
 # the release package (src/main/dist/start.sh) on the project folder: its settings file,

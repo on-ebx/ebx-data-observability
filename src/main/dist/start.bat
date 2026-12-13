@@ -2,12 +2,12 @@
 rem =====================================================================
 rem EBX Data Observability (ON EBX accelerator) - start (Windows)
 rem =====================================================================
-rem   start.bat                 start in the background and open the report
+rem   start.bat                 start in the background and open the dashboard
 rem   start.bat --no-browser    start in the background, do not open a browser
 rem   start.bat --foreground    run in this window (for a Windows service)
 rem   start.bat --logs          start in the background and show the log live
 rem                             (Ctrl+C stops showing it; the service keeps running)
-rem   start.bat --port 9090     for this run, the report on this port
+rem   start.bat --port 9090     for this run, the dashboard on this port
 rem   start.bat --home D:\obs   for this run, data and logs in this folder
 rem   (options can be combined; stop, status and restart then find the service by themselves)
 rem
@@ -18,7 +18,7 @@ rem Needs Java 17 or later (21 recommended). Looked for in this order: .\jre (a 
 rem next to this script), %JAVA_HOME%, then java on the PATH.
 rem Optional environment variables:
 rem   OBS_CONFIG      settings file   (default: .\ebx-data-observability.properties)
-rem   OBS_JAVA_OPTS   JVM options     (default: java-options= of start-options.properties, else -Xms256m -Xmx2g)
+rem   OBS_JAVA_OPTS   JVM options     (default: java-options= of start-options.properties, else -Xms256m -Xmx1g)
 rem   OBS_MASTER_KEY  master key for ENC(...) passwords, when used
 rem   OBS_PORT, OBS_HOME  the same as --port and --home
 rem =====================================================================
@@ -56,7 +56,12 @@ if not errorlevel 1 (
   exit /b 0
 )
 
-if not exist "%OBS_HOME%\logs" mkdir "%OBS_HOME%\logs"
+if not exist "%OBS_HOME%\logs" mkdir "%OBS_HOME%\logs" 2>nul
+copy /y nul "%OBS_HOME%\logs\.write-test" >nul 2>&1 || (
+  echo Cannot write to the data folder %OBS_HOME% ^(logs^): check that %USERNAME% may write there, or choose another one with --home.
+  exit /b 1
+)
+del "%OBS_HOME%\logs\.write-test" >nul 2>&1
 del "%OBS_HOME%\ebx-data-observability.stop" >nul 2>&1
 set "FIRST=no"
 if not exist "%OBS_CONFIG%" (
@@ -78,23 +83,28 @@ if "%LOGS%"=="yes" (
   goto follow
 )
 
-rem wait until the report answers (at most 2 minutes)
+rem wait until the dashboard answers (at most 2 minutes)
 set /a TRIES=0
+set "DOWN_NOTE="
 :wait
 timeout /t 2 /nobreak >nul
-call "%APP_HOME%\bin\common.cmd" :health
-if "%CODE%"=="unknown" (timeout /t 15 /nobreak >nul & goto started)
-if "%CODE%"=="200" goto started
+rem this service must still run: another program answering on the port does not count
 call "%APP_HOME%\bin\common.cmd" :is_running
 if errorlevel 1 (
   echo.
-  echo The service stopped while starting. See %OBS_HOME%\logs\console.log and console-error.log
+  echo The service stopped while starting.
+  call "%APP_HOME%\bin\common.cmd" :show_last_lines
+  del "%PIDFILE%" >nul 2>&1
   exit /b 1
 )
+call "%APP_HOME%\bin\common.cmd" :health
+if "%CODE%"=="200" goto started
+if "%CODE%"=="503" (set "DOWN_NOTE=It answers, but reports a part down: see %URL%actuator/health" & goto started)
 set /a TRIES+=1
 if %TRIES% geq 60 (
   echo.
-  echo The service did not answer within 2 minutes. See %OBS_HOME%\logs\console.log
+  echo The service runs but did not answer on %URL% within 2 minutes ^(is the port right, or used by another program?^).
+  call "%APP_HOME%\bin\common.cmd" :show_last_lines
   exit /b 1
 )
 <nul set /p "=."
@@ -104,12 +114,13 @@ goto wait
 echo.
 echo Running: %URL%
 echo   history: %OBS_HOME%\data      logs: %OBS_HOME%\logs
+if defined DOWN_NOTE echo   %DOWN_NOTE%
 if "%FIRST%"=="yes" call "%APP_HOME%\bin\common.cmd" :print_setup
 if "%BROWSER%"=="yes" start "" "%URL%"
 exit /b 0
 
 :follow
-rem the log from its first line, then live; says when the report answers
+rem the log from its first line, then live; says when the dashboard answers
 set "OPEN="
 rem (already running: the browser was opened above)
 if "%BROWSER%"=="yes" if not defined RECENT set "OPEN=-OpenBrowser"

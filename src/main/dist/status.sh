@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# EBX Data Observability - is it running, and does the report answer? Exit code 0 when healthy.
+# EBX Data Observability - is it running, and does the dashboard answer? Exit code 0 when healthy.
 set -u
 APP_HOME="$(cd "$(dirname "$0")" && pwd)"
 . "$APP_HOME/bin/common.sh"

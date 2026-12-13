@@ -20,7 +20,7 @@ import java.util.Map;
  * </ul>
  * The session cookie is also relaxed so the identity provider's answer reaches this service: SameSite=Lax for OIDC
  * (a redirect back), SameSite=None and Secure for SAML (a cross-site POST, so SAML needs HTTPS, or localhost).
- * The same SameSite=None and Secure cookie is used when the report is shown in a frame of a site on another domain
+ * The same SameSite=None and Secure cookie is used when the dashboard is shown in a frame of a site on another domain
  * (obs.security.embed.cross-site). Settings already written as spring.security.* in the properties file are left alone.
  */
 public class SsoEnvironment implements EnvironmentPostProcessor {
@@ -74,7 +74,7 @@ public class SsoEnvironment implements EnvironmentPostProcessor {
     }
 
     /**
-     * The report shown in a frame of a site on another domain (obs.security.embed.cross-site=true): browsers send the
+     * The dashboard shown in a frame of a site on another domain (obs.security.embed.cross-site=true): browsers send the
      * sign-in cookie inside that frame only when it is SameSite=None and Secure, so this service needs HTTPS then.
      */
     private static Map<String, Object> crossSiteCookie(Map<String, Object> p) {

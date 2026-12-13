@@ -763,7 +763,7 @@ public class ObsConfig {
         private Account viewer = new Account("viewer");
         /** Single sign-on with OIDC or SAML 2.0 (obs.security.sso.*). Applied at start. */
         private Sso sso = new Sso();
-        /** Sites allowed to show the report in a frame (obs.security.embed.*). */
+        /** Sites allowed to show the dashboard in a frame (obs.security.embed.*). */
         private Embed embed = new Embed();
 
         public Account getAdmin() { return admin; }
@@ -777,7 +777,7 @@ public class ObsConfig {
     }
 
     /**
-     * Other web applications (an EBX perspective or UI service, a portal) allowed to show the report in an iframe.
+     * Other web applications (an EBX perspective or UI service, a portal) allowed to show the dashboard in an iframe.
      * Blank (default): no other site may frame it. The list applies at once; cross-site applies at the next start.
      */
     public static class Embed {
@@ -785,7 +785,7 @@ public class ObsConfig {
         private static final Pattern SITE = Pattern.compile(
                 "(?i)(https?://)?(\\*\\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:([0-9]{1,5}|\\*))?");
 
-        /** sites allowed to frame the report, comma or space separated, for example https://ebx.mycompany.com:8443 */
+        /** sites allowed to frame the dashboard, comma or space separated, for example https://ebx.mycompany.com:8443 */
         private String allowedSites;
         /**
          * true when one of those sites is on another domain than this service (not just another port or sub-domain):
@@ -1074,7 +1074,7 @@ public class ObsConfig {
     }
 
     public static class Http {
-        /** false = HTTPS only (the report then listens on obs.server.https.port alone) */
+        /** false = HTTPS only (the dashboard then listens on obs.server.https.port alone) */
         private boolean enabled = true;
 
         public boolean isEnabled() { return enabled; }
@@ -1188,6 +1188,29 @@ public class ObsConfig {
         private int licenseWarningDays = 30;
         /** An EBX license with this many days left or fewer, or expired, raises a critical alert. */
         private int licenseCriticalDays = 7;
+        /**
+         * A request thread waiting this long for the repository database, a lock or an outside call is stuck: an alert.
+         * Requests busy on other work, and EBX's own threads, are shown for information only. Needs JMX.
+         */
+        private Duration stuckThreadAfter = Duration.ofMinutes(5);
+        /**
+         * Code expected to keep a request busy for long, as package or class prefixes (comma-separated), on top of the EBX
+         * add-ons (com.orchestranetworks.addon., always expected): a request running it is never taken for stuck.
+         */
+        private String expectedLongWork = "";
+        /** A database connection idle in an open transaction for longer than this raises a warning (it holds locks). */
+        private Duration idleInTransactionAfter = Duration.ofMinutes(10);
+        /** A database connection unused for longer than this is stale: the pool keeps more than EBX needs. */
+        private Duration staleConnectionAfter = Duration.ofMinutes(30);
+
+        public Duration getStuckThreadAfter() { return stuckThreadAfter; }
+        public void setStuckThreadAfter(Duration stuckThreadAfter) { this.stuckThreadAfter = stuckThreadAfter; }
+        public String getExpectedLongWork() { return expectedLongWork; }
+        public Duration getIdleInTransactionAfter() { return idleInTransactionAfter; }
+        public void setIdleInTransactionAfter(Duration idleInTransactionAfter) { this.idleInTransactionAfter = idleInTransactionAfter; }
+        public Duration getStaleConnectionAfter() { return staleConnectionAfter; }
+        public void setStaleConnectionAfter(Duration staleConnectionAfter) { this.staleConnectionAfter = staleConnectionAfter; }
+        public void setExpectedLongWork(String expectedLongWork) { this.expectedLongWork = expectedLongWork; }
 
         public Duration getStartupGrace() { return startupGrace; }
         public void setStartupGrace(Duration startupGrace) { this.startupGrace = startupGrace; }

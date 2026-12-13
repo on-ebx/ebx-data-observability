@@ -137,7 +137,7 @@ public class StorageController {
         out.put("runningHttps", running.https());
         out.put("runningProblem", running.problem());
         out.put("overrides", config.overrides());
-        // other sites allowed to show the report in a frame (EBX): the list applies at once, cross-site at the next start
+        // other sites allowed to show the dashboard in a frame (EBX): the list applies at once, cross-site at the next start
         ObsConfig.Embed embed = config.get().getSecurity().getEmbed();
         out.put("embedSites", embed.getAllowedSites());
         out.put("embedCrossSite", embed.isCrossSite());

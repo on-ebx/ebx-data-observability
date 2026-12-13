@@ -8,16 +8,19 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import java.lang.management.ThreadInfo;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
@@ -39,6 +42,9 @@ import javax.management.openmbean.TabularData;
 import javax.management.remote.JMXConnector;
 import javax.management.remote.JMXConnectorFactory;
 import javax.management.remote.JMXServiceURL;
+import java.util.HashSet;
+import javax.management.Attribute;
+import javax.management.MBeanAttributeInfo;
 
 /**
  * Reads the JVM and application server (Tomcat, JBoss EAP / WildFly or WebSphere Liberty) of an EBX environment over JMX:
@@ -59,6 +65,14 @@ public class JmxProbe {
     private final Map<String, Prev> previous = new ConcurrentHashMap<>();
     private final Map<String, Integer> lastDeadlock = new ConcurrentHashMap<>();
     private final Map<String, Long> lastDeadlockScan = new ConcurrentHashMap<>();
+    /** environment id -> why deadlocks could not be looked for (the JMX user may not call operations), when so */
+    private final Map<String, String> deadlockNotChecked = new ConcurrentHashMap<>();
+    /** environment id -> its threads as last seen, and what is tracked between looks */
+    private final Map<String, Snapshot.Threads> lastThreads = new ConcurrentHashMap<>();
+    private final Map<String, Long> lastThreadScan = new ConcurrentHashMap<>();
+    private final Map<String, ThreadWatch> watches = new ConcurrentHashMap<>();
+    /** How often the threads are looked at: once a minute keeps it light on EBX (tests shorten it). */
+    private volatile Duration threadScanEvery = Duration.ofMinutes(1);
     private final Map<String, Snapshot.Platform> platformCache = new ConcurrentHashMap<>();
     private final Map<String, Long> platformCachedAt = new ConcurrentHashMap<>();
     /** environment id -> the application server its MBeans show */
@@ -93,6 +107,177 @@ public class JmxProbe {
             }
         });
         connectPool.shutdownNow();
+        poolReaders.shutdownNow();
+    }
+
+    /** Sets how often threads are looked at (tests: every check). */
+    public void threadScanEvery(Duration every) {
+        this.threadScanEvery = every;
+    }
+
+    /**
+     * The threads of an environment's JVM, looked at at most once a minute (in between, the last look): stuck request
+     * threads, long EBX tasks, lock contention, and whether deadlocks could be looked for. Three light JMX calls: the
+     * states of all threads, then the top frames of the request and EBX threads, then (Tomcat) the running requests.
+     * expected: code expected to keep a request busy for long (obs.thresholds.expected-long-work), on top of the EBX
+     * add-ons. Null when JMX is off or not connected.
+     */
+    public Snapshot.Threads threads(ObsConfig.Instance in, Duration stuckAfter, String expected, boolean restarted) {
+        if (!enabled(in) || connectors.get(in.getId()) == null) {
+            return null;
+        }
+        String id = in.getId();
+        ThreadWatch watch = watches.computeIfAbsent(id, k -> new ThreadWatch());
+        if (restarted) {
+            watch.reset();
+        }
+        Long last = lastThreadScan.get(id);
+        long now = System.currentTimeMillis();
+        if (last != null && now - last < threadScanEvery.toMillis() && lastThreads.containsKey(id)) {
+            return lastThreads.get(id);
+        }
+        lastThreadScan.put(id, now);
+        Snapshot.Threads t;
+        try {
+            t = lookAtThreads(in, connection(in), watch, stuckAfter, ThreadWatch.expected(expected));
+        } catch (SecurityException e) {
+            t = Snapshot.Threads.notChecked(notAllowed(e), Instant.ofEpochMilli(now));
+        } catch (Exception e) {
+            String why = deadlockNotChecked.get(id) != null ? deadlockNotChecked.get(id) : notAllowed(e);
+            t = Snapshot.Threads.notChecked(why, Instant.ofEpochMilli(now));
+        }
+        lastThreads.put(id, t);
+        return t;
+    }
+
+    /**
+     * Frames read for the request and EBX threads that are busy: deep enough to see the servlet container and an add-on
+     * under EBX's own frames.
+     */
+    static final int STACK_DEPTH = 400;
+    /** Frames read first for every request and EBX thread: enough to tell an idle pool thread (most of them) from a busy one. */
+    static final int SHALLOW_DEPTH = 12;
+
+    /**
+     * One look at the threads, kept light for EBX: the states of all threads without frames, then a few top frames of the
+     * request and EBX threads, then the deep frames and processor times of the busy ones only (an idle pool thread is
+     * never read twice), and Tomcat's running requests only when a request thread is busy.
+     */
+    private Snapshot.Threads lookAtThreads(ObsConfig.Instance in, MBeanServerConnection c, ThreadWatch watch, Duration stuckAfter, List<String> expected)
+            throws Exception {
+        ObjectName threading = new ObjectName("java.lang:type=Threading");
+        long[] ids = (long[]) c.getAttribute(threading, "AllThreadIds");
+        CompositeData[] states = (CompositeData[]) c.invoke(threading, "getThreadInfo", new Object[] {ids, 0}, new String[] {"[J", "int"});
+        List<Long> wanted = new ArrayList<>();
+        for (CompositeData cd : states) {
+            if (cd != null) {
+                ThreadInfo i = ThreadInfo.from(cd);
+                if (ThreadWatch.REQUEST.matcher(i.getThreadName()).matches() || i.getThreadName().startsWith("ebx-")) {
+                    wanted.add(i.getThreadId());
+                }
+            }
+        }
+        Map<Long, ThreadInfo> framed = frames(c, threading, wanted, SHALLOW_DEPTH);
+        List<Long> busy = new ArrayList<>();
+        boolean busyRequest = false;
+        for (ThreadInfo i : framed.values()) {
+            if (!ThreadWatch.idle(ThreadWatch.T.of(i, null))) {
+                busy.add(i.getThreadId());
+                busyRequest |= !i.getThreadName().startsWith("ebx-");
+            }
+        }
+        framed.putAll(frames(c, threading, busy, STACK_DEPTH));
+        // processor times of the busy EBX threads only (whether they work or rest between rounds)
+        List<Long> ebxBusy = busy.stream().filter(id -> framed.get(id) != null && framed.get(id).getThreadName().startsWith("ebx-")).toList();
+        Map<Long, Long> cpu = new HashMap<>();
+        if (!ebxBusy.isEmpty()) {
+            try {
+                long[] times = (long[]) c.invoke(threading, "getThreadCpuTime", new Object[] {ebxBusy.stream().mapToLong(Long::longValue).toArray()},
+                        new String[] {"[J"});
+                for (int k = 0; k < times.length && k < ebxBusy.size(); k++) {
+                    if (times[k] >= 0) {
+                        cpu.put(ebxBusy.get(k), times[k]);
+                    }
+                }
+            } catch (Exception e) {
+                // not every JVM offers CPU time per thread: a thread found running then counts as working
+            }
+        }
+        List<ThreadWatch.T> all = new ArrayList<>();
+        for (CompositeData cd : states) {
+            if (cd != null) {
+                ThreadInfo base = ThreadInfo.from(cd);
+                all.add(ThreadWatch.T.of(framed.getOrDefault(base.getThreadId(), base), cpu.get(base.getThreadId())));
+            }
+        }
+        Map<String, ThreadWatch.Running> running = busyRequest && server(in) == AppServer.TOMCAT ? tomcatRequests(c) : null;
+        Snapshot.Threads t = watch.look(all, running, Instant.now(), stuckAfter, expected);
+        String dead = deadlockNotChecked.get(in.getId());
+        return dead == null ? t : new Snapshot.Threads(false, dead, t.blocked(), t.busiestLock(), t.busiestLockOwner(), t.busiestLockWaiters(),
+                t.stuck(), t.longRequests(), t.longTasks(), t.waitingForConnection(), t.scannedAt());
+    }
+
+    /** The given threads with up to depth top frames, by id (one call). */
+    private static Map<Long, ThreadInfo> frames(MBeanServerConnection c, ObjectName threading, List<Long> threadIds, int depth) throws Exception {
+        Map<Long, ThreadInfo> out = new HashMap<>();
+        if (threadIds.isEmpty()) {
+            return out;
+        }
+        CompositeData[] withFrames = (CompositeData[]) c.invoke(threading, "getThreadInfo",
+                new Object[] {threadIds.stream().mapToLong(Long::longValue).toArray(), depth}, new String[] {"[J", "int"});
+        for (CompositeData cd : withFrames) {
+            if (cd != null) {
+                ThreadInfo i = ThreadInfo.from(cd);
+                out.put(i.getThreadId(), i);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * What each Tomcat request thread serves right now and for how long (Catalina RequestProcessor), by thread name.
+     * Only the address, never the query string (it may hold values people typed).
+     */
+    static Map<String, ThreadWatch.Running> tomcatRequests(MBeanServerConnection c) {
+        Map<String, ThreadWatch.Running> out = new HashMap<>();
+        String[] wanted = {"stage", "workerThreadName", "requestProcessingTime", "currentUri"};
+        for (ObjectName n : AppServer.query(c, "Catalina:type=RequestProcessor,*")) {
+            // one call per request processor, not one per attribute
+            Map<String, Object> a = attributes(c, n, wanted);
+            Object stage = a.get("stage");
+            Object thread = a.get("workerThreadName");
+            Object ms = a.get("requestProcessingTime");
+            // stage 3: the request is being served (not reading it, not idle between keep-alive requests)
+            if (thread != null && ms instanceof Number m && stage instanceof Number st && st.intValue() == 3) {
+                Object uri = a.get("currentUri");
+                out.put(thread.toString(), new ThreadWatch.Running(thread.toString(), m.longValue(), uri == null ? null : uri.toString()));
+            }
+        }
+        return out;
+    }
+
+    /** Several attributes of an MBean in one call (those it has); empty when it does not answer. */
+    static Map<String, Object> attributes(MBeanServerConnection c, ObjectName n, String... names) {
+        Map<String, Object> out = new HashMap<>();
+        try {
+            for (Object o : c.getAttributes(n, names)) {
+                if (o instanceof Attribute at) {
+                    out.put(at.getName(), at.getValue());
+                }
+            }
+        } catch (Exception e) {
+            // not answered: nothing from this one
+        }
+        return out;
+    }
+
+    /** Why a JMX operation was refused, in words: the JMX user may only read. */
+    static String notAllowed(Exception e) {
+        String m = String.valueOf(e.getMessage()).toLowerCase(Locale.ROOT);
+        if (e instanceof SecurityException || m.contains("access denied") || m.contains("not allowed") || m.contains("readonly")) {
+            return "readonly";
+        }
+        return "error";
     }
 
     /** The (cached) JMX connection to an environment's JVM, for the admin diagnostics. */
@@ -189,8 +374,12 @@ public class JmxProbe {
                 long[] dead = (long[]) c.invoke(threading, "findDeadlockedThreads", null, null);
                 deadlocked = dead == null ? 0 : dead.length;
                 lastDeadlock.put(id, deadlocked);
+                deadlockNotChecked.remove(id);
             } catch (Exception e) {
-                // a JMX user with "readonly" access may not call operations; deadlock detection is then skipped
+                // a JMX user with "readonly" access may not call operations: deadlocks are then not looked for, and said so
+                deadlocked = null;
+                lastDeadlock.remove(id);
+                deadlockNotChecked.put(id, notAllowed(e));
             }
         }
 
@@ -575,17 +764,10 @@ public class JmxProbe {
         List<Snapshot.ConnectionPool> out = new ArrayList<>();
         switch (server) {
             case TOMCAT -> {
-                for (ObjectName n : safeQuery(c, "Catalina:type=DataSource,*")) {
-                    Object active = attr(c, n, "numActive");
-                    Object idle = attr(c, n, "numIdle");
-                    Object max = attr(c, n, "maxTotal");
-                    if (max == null) {
-                        max = attr(c, n, "maxActive");
-                    }
-                    if (active != null || max != null) {
-                        String nm = n.getKeyProperty("name");
-                        out.add(new Snapshot.ConnectionPool(nm == null ? n.getKeyProperty("context") : nm.replace("\"", ""),
-                                active instanceof Integer i ? i : null, idle instanceof Integer i2 ? i2 : null, max instanceof Integer i3 ? i3 : null));
+                // the same safe reading as the connections panel: never starts a pool
+                for (NamedPool p : tomcatPools(c)) {
+                    if (p.pool().active() != null || p.pool().max() != null) {
+                        out.add(new Snapshot.ConnectionPool(p.name(), p.pool().active(), p.pool().idle(), p.pool().max()));
                     }
                 }
             }
@@ -614,6 +796,200 @@ public class JmxProbe {
                 }
             }
             default -> { }
+        }
+        return out;
+    }
+
+    /** A connection pool of the application server, with the database address and user it signs in with (when said). */
+    public record NamedPool(String name, Snapshot.Pool pool, String url, String user) { }
+
+    /** What the pools said: the pools, or why none are given (slow: no answer in time; waiting: an earlier read still runs). */
+    public record PoolRead(List<NamedPool> pools, String problem) { }
+
+    /** Longest wait for the pools of one environment: a read over JMX cannot be cancelled, so it must not hold the check. */
+    static final Duration POOLS_TIMEOUT = Duration.ofSeconds(5);
+    /** After a read without answer, the pools of that environment are not read again for this long. */
+    static final Duration POOLS_BACK_OFF = Duration.ofMinutes(15);
+    private final ExecutorService poolReaders = new ThreadPoolExecutor(0, 4, 60, TimeUnit.SECONDS, new SynchronousQueue<>(), r -> {
+        Thread t = new Thread(r, "obs-jmx-pools");
+        t.setDaemon(true);
+        return t;
+    });
+    private final Map<String, Future<List<NamedPool>>> poolReads = new ConcurrentHashMap<>();
+    private final Map<String, Long> poolsBackOff = new ConcurrentHashMap<>();
+
+    /**
+     * The connection pools of the application server and how they are set, for the connections panel (both editions),
+     * within {@link #POOLS_TIMEOUT}: a pool whose own lock is held (one busy opening connections to a database that does
+     * not answer) blocks the server's answer, and that must never hold up the check of the environment. After a read
+     * without answer the pools are left alone for {@link #POOLS_BACK_OFF}. Tomcat: the DataSource MBeans (DBCP, or the
+     * Tomcat JDBC pool). JBoss: the datasources, their pool statistics and settings. Liberty: ConnectionPoolStats (counts
+     * only). Empty when JMX is off, not connected or shows none.
+     */
+    public PoolRead dataSourcePools(ObsConfig.Instance in) {
+        if (!enabled(in) || connectors.get(in.getId()) == null) {
+            return new PoolRead(List.of(), null);
+        }
+        Duration limit = in.getTimeout() != null && in.getTimeout().compareTo(POOLS_TIMEOUT) < 0 ? in.getTimeout() : POOLS_TIMEOUT;
+        return readWithin(in.getId(), in.logTag(), limit, () -> readPools(in));
+    }
+
+    /** One read of the pools within the limit, or none (see {@link #dataSourcePools}); a read without answer backs off. */
+    PoolRead readWithin(String id, String tag, Duration limit, Callable<List<NamedPool>> read) {
+        Future<List<NamedPool>> earlier = poolReads.get(id);
+        if (earlier != null && !earlier.isDone()) {
+            return new PoolRead(List.of(), "waiting");
+        }
+        Long until = poolsBackOff.get(id);
+        if (until != null && System.currentTimeMillis() < until) {
+            return new PoolRead(List.of(), "slow");
+        }
+        Future<List<NamedPool>> f;
+        try {
+            f = poolReaders.submit(read);
+        } catch (RejectedExecutionException full) {
+            return new PoolRead(List.of(), "waiting");
+        }
+        poolReads.put(id, f);
+        try {
+            return new PoolRead(f.get(limit.toMillis(), TimeUnit.MILLISECONDS), null);
+        } catch (TimeoutException e) {
+            f.cancel(true);
+            poolsBackOff.put(id, System.currentTimeMillis() + POOLS_BACK_OFF.toMillis());
+            LOG.warn("{} The connection pools of the application server gave no answer over JMX within {} s (a pool may be busy opening "
+                    + "connections); they are read again in {} min.", tag, limit.toSeconds(), POOLS_BACK_OFF.toMinutes());
+            return new PoolRead(List.of(), "slow");
+        } catch (Exception e) {
+            return new PoolRead(List.of(), null);
+        }
+    }
+
+    private List<NamedPool> readPools(ObsConfig.Instance in) throws Exception {
+        MBeanServerConnection c = connection(in);
+        AppServer server = server(in);
+        if (server == AppServer.TOMCAT) {
+            return tomcatPools(c);
+        }
+        if (server == AppServer.JBOSS) {
+            return jbossPools(c);
+        }
+        List<NamedPool> out = new ArrayList<>();
+        for (Snapshot.ConnectionPool p : connectionPools(c, server)) {
+            out.add(new NamedPool(p.name(), new Snapshot.Pool(p.active(), p.idle(), p.max(), null, null, null, null, null), null, null));
+        }
+        return out;
+    }
+
+    /**
+     * Tomcat's pools, read without ever starting one: the counters of a Tomcat JDBC pool (org.apache.tomcat.jdbc.pool)
+     * are read from its own tomcat.jdbc MBean, which exists only once the pool runs, because asking its DataSource for
+     * them would create the pool and open its connections. DBCP gives its counters without that. Other pool classes are
+     * only listed by name.
+     */
+    static List<NamedPool> tomcatPools(MBeanServerConnection c) {
+        List<NamedPool> out = new ArrayList<>();
+        Map<String, ObjectName> running = new HashMap<>();
+        for (ObjectName n : safeQuery(c, "tomcat.jdbc:*")) {
+            String nm = n.getKeyProperty("name");
+            if (nm != null && "ConnectionPool".equals(n.getKeyProperty("type"))) {
+                running.put(nm.replace("\"", ""), n);
+            }
+        }
+        for (ObjectName n : safeQuery(c, "Catalina:type=DataSource,*")) {
+            String nm = n.getKeyProperty("name");
+            String name = nm == null ? n.getKeyProperty("context") : nm.replace("\"", "");
+            // which pool it is, from what the MBean describes (never by asking it for a value): Tomcat's MBean class is often
+            // its generic model MBean, so the attribute names tell: DBCP has maxTotal, the Tomcat JDBC pool fairQueue
+            String cls = className(c, n);
+            Set<String> names = attributeNames(c, n);
+            boolean tomcatJdbc = names.contains("fairqueue") || names.contains("jdbcinterceptors") || cls != null && cls.contains(".jdbc.pool.");
+            boolean dbcp = !tomcatJdbc && (names.contains("maxtotal") || cls != null && cls.contains(".dbcp"));
+            if (!dbcp && !tomcatJdbc) {
+                out.add(new NamedPool(name, new Snapshot.Pool(null, null, null, null, null, null, null, null), null, null));
+                continue;
+            }
+            // the settings, and the counters of a DBCP pool, in one call (a Tomcat JDBC pool is never asked for its counters)
+            List<String> wanted = new ArrayList<>(List.of("maxTotal", "maxActive", "minIdle", "maxIdle", "maxWaitMillis", "maxWait", "testOnBorrow",
+                    "testWhileIdle", "testOnConnect", "timeBetweenEvictionRunsMillis", "url", "username"));
+            if (dbcp) {
+                wanted.addAll(List.of("numActive", "numIdle"));
+            }
+            Map<String, Object> a = new HashMap<>();
+            List<String> both = new ArrayList<>();
+            wanted.forEach(x -> {
+                both.add(x);
+                both.add(cap(x));
+            });
+            attributes(c, n, both.toArray(new String[0])).forEach((k, v) -> a.putIfAbsent(Character.toLowerCase(k.charAt(0)) + k.substring(1), v));
+            Integer active = integer(a.get("numActive"));
+            Integer idle = integer(a.get("numIdle"));
+            if (tomcatJdbc && running.containsKey(name)) {
+                Map<String, Object> r = attributes(c, running.get(name), "Active", "Idle");
+                active = integer(r.get("Active"));
+                idle = integer(r.get("Idle"));
+            }
+            // testOnBorrow without a validation query still tests (JDBC 4 isValid)
+            boolean validates = Boolean.TRUE.equals(a.get("testOnBorrow")) || Boolean.TRUE.equals(a.get("testWhileIdle"))
+                    || Boolean.TRUE.equals(a.get("testOnConnect"));
+            Object evict = a.get("timeBetweenEvictionRunsMillis");
+            Object max = a.get("maxTotal") != null ? a.get("maxTotal") : a.get("maxActive");
+            Object wait = a.get("maxWaitMillis") != null ? a.get("maxWaitMillis") : a.get("maxWait");
+            out.add(new NamedPool(name, new Snapshot.Pool(active, idle, integer(max), integer(a.get("minIdle")), integer(a.get("maxIdle")), lng(wait), validates,
+                    evict instanceof Number e ? e.longValue() > 0 : null), str(a.get("url")), str(a.get("username"))));
+        }
+        return out;
+    }
+
+    private static String cap(String name) {
+        return Character.toUpperCase(name.charAt(0)) + name.substring(1);
+    }
+
+    /** The attribute names an MBean describes, in lower case (read from its description only). */
+    private static Set<String> attributeNames(MBeanServerConnection c, ObjectName n) {
+        Set<String> out = new HashSet<>();
+        try {
+            for (MBeanAttributeInfo a : c.getMBeanInfo(n).getAttributes()) {
+                out.add(a.getName().toLowerCase(Locale.ROOT));
+            }
+        } catch (Exception e) {
+            // nothing described: nothing read
+        }
+        return out;
+    }
+
+    /** The class of the object behind an MBean (Tomcat's MBeans name the pool class they wrap), or null. */
+    private static String className(MBeanServerConnection c, ObjectName n) {
+        try {
+            return c.getMBeanInfo(n).getClassName();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static List<NamedPool> jbossPools(MBeanServerConnection c) {
+        List<NamedPool> out = new ArrayList<>();
+        for (String kind : new String[] {"data-source", "xa-data-source"}) {
+            for (ObjectName n : safeQuery(c, "jboss.as:subsystem=datasources," + kind + "=*")) {
+                if (n.getKeyProperty("statistics") != null) {
+                    continue;
+                }
+                String name = n.getKeyProperty(kind);
+                Integer inUse = null;
+                Integer idle = null;
+                for (ObjectName st : safeQuery(c, "jboss.as:subsystem=datasources," + kind + "=" + name + ",statistics=pool")) {
+                    inUse = integer(attr(c, st, "InUseCount"));
+                    idle = integer(attr(c, st, "IdleCount"));
+                }
+                Object timeout = attr(c, n, "blockingTimeoutWaitMillis");
+                Object idleMin = attr(c, n, "idleTimeoutMinutes");
+                boolean validates = Boolean.TRUE.equals(attr(c, n, "validateOnMatch")) || Boolean.TRUE.equals(attr(c, n, "backgroundValidation"));
+                Object jndi = attr(c, n, "jndiName");
+                out.add(new NamedPool(jndi instanceof String j && !j.isBlank() ? j : name,
+                        new Snapshot.Pool(inUse, idle, integer(attr(c, n, "maxPoolSize")), integer(attr(c, n, "minPoolSize")), null,
+                                // JBoss waits 30 s by default when it is not set
+                                timeout instanceof Number t ? t.longValue() : 30_000L, validates, idleMin instanceof Number m ? m.longValue() > 0 : Boolean.TRUE),
+                        str(attr(c, n, "connectionUrl")), str(attr(c, n, "userName"))));
+            }
         }
         return out;
     }
@@ -847,6 +1223,19 @@ public class JmxProbe {
             throw new IllegalStateException("no answer within " + timeout.toSeconds() + " s (JMX connection or local attach)");
         } catch (ExecutionException e) {
             throw e.getCause() instanceof Exception ex ? ex : e;
+        }
+    }
+
+    /** Forgets an environment removed from the settings: closes its JMX connection and drops what was kept for it. */
+    public void forget(String id) {
+        drop(id);
+        for (Map<String, ?> m : List.of(previous, lastDeadlock, lastDeadlockScan, deadlockNotChecked, lastThreads, lastThreadScan, watches,
+                platformCache, platformCachedAt, detected, poolsBackOff)) {
+            m.remove(id);
+        }
+        Future<List<NamedPool>> f = poolReads.remove(id);
+        if (f != null) {
+            f.cancel(true);
         }
     }
 

@@ -83,6 +83,7 @@ export function loadConfig() {
     var t = c.thresholds || {};
     $('tSlow').value = t.slowCheck || ''; $('tStart').value = /^0+[a-z]*$/i.test(t.startupGrace || '') ? '0' : t.startupGrace || ''; $('tHeapW').value = t.heapWarningPercent || ''; $('tHeapC').value = t.heapCriticalPercent || ''; $('tGc').value = t.gcTimePercent || '';
     $('tThreads').value = t.tomcatThreadsPercent || ''; $('t5xx').value = t.http5xxPercent || ''; $('tDb').value = t.dbSlow || '';
+    $('tStuck').value = t.stuckThreadAfter || ''; $('tIdleTx').value = t.idleInTransactionAfter || '';
     $('tDiskW').value = t.diskWarningPercent || ''; $('tDiskC').value = t.diskCriticalPercent || ''; $('tDiskRead').value = t.diskReadSlow || ''; $('tDiskWrite').value = t.diskWriteSlow || '';
     $('tLicW').value = t.licenseWarningDays === undefined ? '' : t.licenseWarningDays; $('tLicC').value = t.licenseCriticalDays === undefined ? '' : t.licenseCriticalDays;
     $('dataEvery').textContent = dur(durSeconds(c.dataInterval) || 300);

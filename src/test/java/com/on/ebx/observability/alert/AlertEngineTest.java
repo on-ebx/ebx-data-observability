@@ -303,4 +303,61 @@ class AlertEngineTest {
         in.getAlerting().setEnabled(true);
         in.getAlerting().setOffUntil(null);
     }
+
+    @Test
+    void stuckRequestThreadsWarnAndBecomeCriticalWhenMany() {
+        ObsConfig.Thresholds th = new ObsConfig.Thresholds();
+        Snapshot.Stuck db = new Snapshot.Stuck("http-nio-8080-exec-3", "request", 900, "database", null, "com.acme.Load.run(Load.java:12)", "/ebx-ui", List.of());
+        Snapshot.Stuck lock = new Snapshot.Stuck("http-nio-8080-exec-4", "request", 400, "lock", "ebx-holder-1", null, null, List.of());
+
+        assertThat(AlertEngine.threadCandidates("prod", null, 200, th)).isEmpty();
+        assertThat(AlertEngine.threadCandidates("prod", Snapshot.Threads.notChecked("readonly", null), 200, th)).isEmpty();
+
+        List<AlertEngine.Candidate> one = AlertEngine.threadCandidates("prod",
+                new Snapshot.Threads(true, null, 1, null, null, 0, List.of(db, lock), List.of(), List.of(), 0, null), 200, th);
+        assertThat(one).singleElement().satisfies(c -> {
+            assertThat(c.ruleKey()).isEqualTo("jvm-stuck-threads");
+            assertThat(c.severity()).isEqualTo(Alert.Severity.WARNING);
+            assertThat(c.title()).isEqualTo("2 request threads of EBX prod are stuck");
+            assertThat(c.detail()).contains("http-nio-8080-exec-3", "15 min", "repository database", "com.acme.Load.run");
+        });
+        assertThat(AlertEngine.causeText(lock)).isEqualTo("waiting for a lock held by ebx-holder-1");
+
+        // half the request threads of the server stuck: critical
+        assertThat(AlertEngine.threadCandidates("prod", new Snapshot.Threads(true, null, 0, null, null, 0, List.of(db, lock), List.of(), List.of(), 0, null), 4, th)
+                .get(0).severity()).isEqualTo(Alert.Severity.CRITICAL);
+    }
+
+
+    @Test
+    void onlyStuckRequestsAlertNeverLongWorkALockPileUpOrTheMemoryForecast() {
+        Snapshot s = snapshot("UP");
+        s.setJvm(new Snapshot.Jvm("OK", 900d, 1000d, 60d, 60d, 50d, 1d, 10L, 200, 0, 10d, 100L, 10, 200, false, null));
+        Snapshot.Stuck mame = new Snapshot.Stuck("http-nio-8080-exec-1", "expected", 3600, "database", "ebx-addon-mame", null, null, List.of());
+        Snapshot.Stuck export = new Snapshot.Stuck("http-nio-8080-exec-2", "busy", 900, "sending", null, null, null, List.of());
+        Snapshot.Stuck task = new Snapshot.Stuck("ebx-import-1", "ebx", 1800, "running", null, null, null, List.of());
+        s.setThreads(new Snapshot.Threads(true, null, 9, "java.lang.Object@1", "ebx-import-1", 9, List.of(), List.of(mame, export), List.of(task), 0, null));
+        s.setHeapForecast(new Snapshot.HeapForecast("RISING", 10.0, 1.5, 85.0, 300));
+        env.alerts.evaluate(cfg(), prod(), s, List.of());
+        assertThat(openKeys()).isEmpty();
+        assertThat(s.getOverall()).isEqualTo("OK");
+    }
+
+    @Test
+    void aConnectionIdleInATransactionForLongWarnsPerDataSource() {
+        ObsConfig.Thresholds th = new ObsConfig.Thresholds();
+        Snapshot.Sessions old = new Snapshot.Sessions("OK", 2, 8, 1, 1, 4000L, 1500L, "ebx-01", 50, 200, java.util.Map.of(), null);
+        Snapshot.Sessions young = new Snapshot.Sessions("OK", 2, 8, 1, 1, 4000L, 300L, "ebx-01", 50, 200, java.util.Map.of(), null);
+        Snapshot.Connections cs = new Snapshot.Connections("pool", List.of(
+                new Snapshot.DataSourceUse("jdbc/EBX_REPOSITORY", true, null, old, null, "postgresql", List.of(), 0, 0),
+                new Snapshot.DataSourceUse("jdbc/SAME", false, null, old, "jdbc/EBX_REPOSITORY", "postgresql", List.of(), 0, 0),
+                new Snapshot.DataSourceUse("jdbc/STAGING", false, null, young, null, "postgresql", List.of(), 0, 0)), 0, null, null);
+        assertThat(AlertEngine.idleTransactionCandidates("prod", cs, th)).singleElement().satisfies(c -> {
+            assertThat(c.ruleKey()).isEqualTo("db-idle-in-transaction:jdbc/EBX_REPOSITORY");
+            assertThat(c.severity()).isEqualTo(Alert.Severity.WARNING);
+            assertThat(c.title()).isEqualTo("A database connection of EBX prod (jdbc/EBX_REPOSITORY) has been idle in a transaction for 25 min");
+            assertThat(c.detail()).contains("from ebx-01", "holds its locks");
+        });
+        assertThat(AlertEngine.idleTransactionCandidates("prod", null, th)).isEmpty();
+    }
 }

@@ -88,4 +88,29 @@ class JndiDataSourceReaderTest {
         assertThat(JndiDataSourceReader.find(b.toString())).isNull();
         assertThat(JndiDataSourceReader.find((String) null)).isNull();
     }
+
+    @Test
+    void everyDataSourceByItsJndiName() throws Exception {
+        Path b = tomcat();
+        Files.writeString(b.resolve("conf/server.xml"), """
+                <Server><GlobalNamingResources>
+                  <Resource name="jdbc/SharedRef" type="javax.sql.DataSource" url="jdbc:postgresql://db:5432/ref" username="ref" password="r"/>
+                </GlobalNamingResources></Server>
+                """);
+        Files.createDirectories(b.resolve("conf/Catalina/localhost"));
+        Files.writeString(b.resolve("conf/Catalina/localhost/ebx.xml"), """
+                <Context>
+                  <Resource name="jdbc/EBX_REPOSITORY" type="javax.sql.DataSource" url="jdbc:postgresql://db:5432/ebx" username="ebx" password="e"/>
+                  <Resource name="java:comp/env/jdbc/STAGING" type="javax.sql.DataSource" url="jdbc:oracle:thin:@db:1521/stg" username="stg" password="s"/>
+                  <Resource name="mail/Session" type="jakarta.mail.Session" mail.smtp.host="smtp"/>
+                  <ResourceLink name="jdbc/REF" global="jdbc/SharedRef" type="javax.sql.DataSource"/>
+                </Context>
+                """);
+        java.util.Map<String, JndiDataSourceReader.DataSource> all = JndiDataSourceReader.all(b.toString());
+        assertThat(all.keySet()).containsExactly("jdbc/EBX_REPOSITORY", "jdbc/STAGING", "jdbc/REF");
+        assertThat(all.get("jdbc/REF").user()).isEqualTo("ref");
+        assertThat(all.get("jdbc/STAGING").url()).startsWith("jdbc:oracle:");
+        assertThat(JndiDataSourceReader.all(null)).isEmpty();
+        assertThat(JndiDataSourceReader.shortName("java:/jdbc/X")).isEqualTo("jdbc/X");
+    }
 }

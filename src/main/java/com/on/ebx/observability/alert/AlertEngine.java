@@ -149,6 +149,7 @@ public class AlertEngine {
                 c.add(new Candidate("jvm-deadlock", Alert.Severity.CRITICAL, "EBX " + id + " has deadlocked threads",
                         j.deadlocked() + " threads are deadlocked; take a thread dump before restarting."));
             }
+            c.addAll(threadCandidates(id, s.getThreads(), j.tomcatMaxThreads(), th));
             if (j.tomcatBusyThreads() != null && j.tomcatMaxThreads() != null && j.tomcatMaxThreads() > 0
                     && 100d * j.tomcatBusyThreads() / j.tomcatMaxThreads() >= th.getTomcatThreadsPercent()) {
                 c.add(new Candidate("tomcat-threads", Alert.Severity.WARNING, s.getAppServerName() + " of " + id + " is close to its request thread limit",
@@ -158,6 +159,7 @@ public class AlertEngine {
             c.add(new Candidate("jmx-unreachable", Alert.Severity.WARNING, "Cannot read memory and threads of " + id + " over JMX", j.error()));
         }
 
+        c.addAll(idleTransactionCandidates(id, s.getConnections(), th));
         for (Snapshot.Disk disk : s.getDisks()) {
             c.addAll(diskCandidates(id, disk, th));
         }
@@ -502,5 +504,62 @@ public class AlertEngine {
             return (s / 3600) + " h";
         }
         return (s / 86400) + " days";
+    }
+
+    /**
+     * Stuck request threads (waiting for the database, a lock or an outside call; ThreadWatch leaves out busy and expected
+     * work): a warning, critical when they are many (half the server's request threads, or 10), since EBX then stops
+     * answering soon. The detail names the longest one and what it waits for.
+     */
+    static List<Candidate> threadCandidates(String id, Snapshot.Threads t, Integer maxThreads, ObsConfig.Thresholds th) {
+        List<Candidate> out = new ArrayList<>();
+        if (t == null || t.stuck() == null || t.stuck().isEmpty()) {
+            return out;
+        }
+        int n = t.stuck().size();
+        boolean many = n >= 10 || maxThreads != null && maxThreads > 0 && n * 2 >= maxThreads;
+        Snapshot.Stuck first = t.stuck().get(0);
+        out.add(new Candidate("jvm-stuck-threads", many ? Alert.Severity.CRITICAL : Alert.Severity.WARNING,
+                (n == 1 ? "1 request thread of EBX " + id + " is stuck" : n + " request threads of EBX " + id + " are stuck"),
+                "Waiting for more than " + human(th.getStuckThreadAfter().toSeconds()) + ". The longest, " + first.thread() + ", for "
+                        + human(first.seconds()) + ": " + causeText(first) + (first.where() != null ? " in " + first.where() : "")
+                        + ". Take a thread dump before restarting EBX."));
+        return out;
+    }
+
+    /** What a stuck thread waits for, in words. */
+    static String causeText(Snapshot.Stuck s) {
+        return switch (s.cause()) {
+            case "lock" -> "waiting for a lock" + (s.detail() != null ? " held by " + s.detail() : "");
+            case "database" -> "waiting for the repository database";
+            case "network" -> "waiting for an outside call";
+            default -> "waiting";
+        };
+    }
+
+    /**
+     * A database connection of EBX idle in an open transaction for longer than obs.thresholds.idle-in-transaction-after
+     * (10 min): a warning per data source. Such a transaction holds its locks (other requests wait for them) and, on
+     * PostgreSQL, keeps the database from cleaning up; it is almost always code that did not end its transaction.
+     */
+    static List<Candidate> idleTransactionCandidates(String id, Snapshot.Connections cs, ObsConfig.Thresholds th) {
+        List<Candidate> out = new ArrayList<>();
+        if (cs == null || th.getIdleInTransactionAfter() == null) {
+            return out;
+        }
+        long limit = th.getIdleInTransactionAfter().toSeconds();
+        for (Snapshot.DataSourceUse d : cs.dataSources()) {
+            Snapshot.Sessions ss = d.sessions();
+            if (d.sharedWith() != null || ss == null || !"OK".equals(ss.status()) || ss.oldestIdleInTransactionSeconds() == null
+                    || ss.oldestIdleInTransactionSeconds() < limit) {
+                continue;
+            }
+            out.add(new Candidate("db-idle-in-transaction:" + d.name(), Alert.Severity.WARNING,
+                    "A database connection of EBX " + id + " (" + d.name() + ") has been idle in a transaction for " + human(ss.oldestIdleInTransactionSeconds()),
+                    (ss.idleInTransaction() == 1 ? "1 connection" : ss.idleInTransaction() + " connections") + " idle in an open transaction"
+                            + (ss.idleInTransactionHost() != null ? ", the oldest from " + ss.idleInTransactionHost() : "")
+                            + ". It holds its locks, so other requests wait. Take a thread dump to see which code left it open; if it stays, end that session in the database."));
+        }
+        return out;
     }
 }

@@ -10,11 +10,11 @@ An ON EBX accelerator: a standalone Spring Boot service that watches one or many
 | Business-critical tables | Row count (`:count`) and last change time (`ebx-metadata.system.update_time`) through the data REST service |
 | Errors in the logs | Follows `ebxLog/*.log`, groups errors per file, applies known-issue rules |
 | Application server errors, request rate, HTTP 5xx | Follows the server's log folder: Tomcat, JBoss EAP / WildFly or WebSphere Liberty (see [Application servers](#application-servers-tomcat-jboss-eap-liberty)) |
-| JVM memory, GC, threads, CPU, restarts | JMX: heap and old generation after GC, GC time, deadlocked threads, the server's request threads. Local attach (like VisualVM) or a remote JMX connection |
+| JVM memory, GC, threads, CPU, restarts | JMX: heap and old generation after GC, GC time, deadlocked and stuck threads, a memory forecast, the server's request threads and connection pools; the database connections per data source. Local attach (like VisualVM) or a remote JMX connection |
 
 Every edition provides:
 
-- a live report with the EBX look;
+- a live dashboard with the EBX look;
 - email and Teams/Slack alerts with de-duplication, repeats, escalation and "resolved" messages;
 - known-issue rules that you can add, search and remove;
 - Prometheus and OTLP metrics for Grafana, Datadog, Dynatrace, Splunk or Elastic;
@@ -47,7 +47,7 @@ Platform checks run every `obs.interval` (default 5 s); data checks every `obs.d
 
 Every secret is a reference: `env:`, `vault:` or `file:`. The Configuration screen shows the state of each Full feature, and the validator reports missing or invalid Full settings when `obs.edition=full`.
 
-### Report
+### Dashboard
 
 - KPI tiles: environments up, critical alerts, warnings, and business data health (Full) or JVMs monitored (Lite).
 - Environment cards: the name opens EBX in a new tab; the ⓘ next to a status explains why it is not OK and how to fix it.
@@ -86,6 +86,16 @@ On the **Alerts** tab, an administrator can **Dismiss** an open warning, one at 
 - **Open again** puts a dismissed warning back among the open alerts (no message is sent again).
 - Dismissed warnings are kept over a restart of the service. Each dismissal is written to Events.
 
+### Hiding an item of What needs attention
+
+Each item under **What needs attention** in an environment's details has a **Hide** link (it shows when the mouse is on the item; always on touch screens). Choose **1 day**, **3 days**, **7 days** or **Never**, for **This environment** or **All environments**:
+
+- **For everyone or only for me:** an administrator hides an item for everyone looking at the dashboard (or, choosing **Only for me**, for themselves); a viewer hides it for themselves only.
+- **Back early if it gets worse:** a hidden item shows again before its date when its level goes up (a note becomes a warning, a warning serious), or when its figure at least doubles (5 stale connections become 20, say).
+- **Hidden (n):** a fold at the bottom lists the hidden items of the environment, until when, for which environments, who hid them (or "only for you"), and whether one came back because it got worse. **Show again** brings one back (administrators for items hidden for everyone; anyone for their own).
+- An item is told by its wording, figures left out, so "6 connections ... idle" and "8 connections ... idle" are the same item, and items about different data sources or tables are not.
+- Hiding changes only this list: alerts, emails, the status of the cards and the AI summary stay as they are. Hidden items are kept over a restart, dropped when their date passes, and each hide and show is written to **Events**.
+
 ### Enterprise LLM
 
 `obs.ai.llm.provider=openai-compatible` with `endpoint`, `api-key`, optional `proxy`, `headers.<name>`, `timeout`, `reasoning-effort` and `allow-log-text=false` to keep log text out of prompts. **Configuration → AI → Test connection** checks the connection; an error answer says what it means (key refused, model not found, quota reached) with the provider's own message.
@@ -114,6 +124,16 @@ mvn package
 ```
 
 This produces `target/ebx-data-observability.jar` and runs the unit tests.
+
+### Releasing
+
+When the release is merged to main and its build has passed, run `scripts\release.cmd` (Windows) or `scripts/release.sh` (Linux, macOS). It releases main as it is on GitHub, not the branch checked out:
+
+- the version is `<version>` of `pom.xml` on main (not a `-SNAPSHOT`), the tag `v<version>`, and its notes the `### <version>` section of the release notes below;
+- it stops, changing nothing, when the tag already exists, the notes are missing, the local main has commits not pushed, or the last build of main failed;
+- after you confirm, it tags main, pushes the tag and, with the GitHub CLI (`gh`) signed in, creates the release on the [releases page](https://github.com/on-ebx/ebx-data-observability/releases) with those notes and the release zip built from the tag. Without `gh` it prints the address to create the release by hand.
+
+`--yes` skips the question; `--no-github` only tags and pushes.
 
 ## Tests
 
@@ -216,7 +236,7 @@ The service works with EBX 6.x and with EBX 5.9 (checked against 5.9.27) and 5.1
 | What | EBX 6.x | EBX 5.9 and 5.10 |
 |---|---|---|
 | Is EBX up | `rest/health/v1/check` (no login) | no health service: `/ebx/?repositoryInformationRequest=state` (no login), `O` = up |
-| Data health (business tables, Full) | `<table>:count`, sort on `ebx-metadata/system/update_time` | not supported: these versions lack the REST services it needs (`:count`, sorting on the update time, listing dataspaces and datasets). The report and the Data health picker say so, and no table is asked |
+| Data health (business tables, Full) | `<table>:count`, sort on `ebx-metadata/system/update_time` | not supported: these versions lack the REST services it needs (`:count`, sorting on the update time, listing dataspaces and datasets). The dashboard and the Data health picker say so, and no table is asked |
 | Failover to a hot standby | activation key and repository state | the same requests |
 
 Logs, JMX, the repository database and the access log are read the same way. EBX 5 log lines carry a build number instead of the version, so the EBX version may show as unknown. Flight recordings need Java 11 or later on the EBX server (or Java 8 update 262 or later); thread dumps, class histograms and garbage collection work on Java 8 too.
@@ -244,22 +264,24 @@ JMX gives:
 - heap in use;
 - old generation after the last GC (the honest memory-pressure signal);
 - GC time;
-- threads and deadlocks;
+- threads, deadlocks and stuck threads (below);
 - CPU and uptime, so restarts are detected and a starting EBX is told apart from a down one (below);
 - the server's request threads: Tomcat's connector thread pool, JBoss's XNIO worker (`task-max-threads`), Liberty's Default Executor (Liberty has no fixed maximum, so only the busy count is shown).
 
-In the Full edition JMX also gives each server's requests per connector, active web sessions and database connection pools. On JBoss this needs `statistics-enabled=true` on the `undertow` subsystem and on the datasource; on Liberty the `monitor-1.0` feature. JBoss's listener counters leave out requests upgraded to HTTP/2; the access log counts every request.
+In the Full edition JMX also gives each server's requests per connector and active web sessions. The database connection pools are read in both editions (see [Database connections, per data source](#database-connections-per-data-source)). On JBoss this needs `statistics-enabled=true` on the `undertow` subsystem and on the datasource; on Liberty the `monitor-1.0` feature. JBoss's listener counters leave out requests upgraded to HTTP/2; the access log counts every request.
 
 There are two ways to connect, as in VisualVM:
 
-- **This machine (local attach).** Use `jmx.enabled=true` and `jmx.local=true`. No port is needed. The service must run on the same machine as the application server, under the same OS user. On a JDK it uses the JDK's Attach API; on a JRE it falls back to Byte Buddy Agent (free, Apache 2.0, through JNA), so a JDK is not required. The log says which one is used at the first local lookup (`Local Java process discovery: ...`).
+- **This machine (local attach).** Use `jmx.enabled=true` and `jmx.local=true`. No port is needed. The service must run on the same machine as the application server, under the same OS user and primary group as the application server (or as root), since Java lets only those read a process. On a JDK it uses the JDK's Attach API; on a JRE it falls back to Byte Buddy Agent (free, Apache 2.0, through JNA), so a JDK is not required. The log says which one is used at the first local lookup (`Local Java process discovery: ...`).
   - `jmx.local-match` chooses the process. It takes a project root or other folder (for example `C:/on/ebx/FT`), a process id, or text in the process name. Folders are compared, ignoring case and slash direction, with the process's working folder and with `ebx.home`, `ebx.properties` and the server's folder (`catalina.base`, `jboss.server.base.dir`, Liberty's server folder; relative values are resolved against the working folder).
   - `jmx.local-http-port` (for example `8080`, or an HTTPS port such as `8443`) also requires the process's server to listen on that port, which tells two local servers apart.
   - With `jmx.host` and `jmx.port` set as well, that JMX port is tried first and local attach is the fallback.
-  - When `jmx.local-match` is blank, the service uses the first Java process with an `ebx.home` or `ebx.properties` system property. Tomcat started from Eclipse may not have one; use `jmx.local-match=Bootstrap` or the `catalina.base` folder instead.
+  - When `jmx.local-match` is blank, the service uses the first Java process with an `ebx.home` or `ebx.properties` system property, or with an `ebx*` application in its server's `webapps` (Tomcat), `deployments` (JBoss) or `apps` / `dropins` (Liberty) folder, or a Tomcat context file `conf/Catalina/<host>/ebx*.xml` (EBX deployed from a folder outside `webapps`). Tomcat started from Eclipse may not have one; use `jmx.local-match=Bootstrap` or the `catalina.base` folder instead.
+  - On Linux the Java processes are found both in `/tmp/hsperfdata_<user>` and in the process table, so an EBX whose service has a private `/tmp` (systemd `PrivateTmp=yes`, as some Tomcat packages set), runs with `-XX:-UsePerfData`, or runs through `jsvc` is found too, and reached through `/proc/<pid>/root/tmp`, by the JDK and by the Byte Buddy fallback alike. A folder given through a link (`/opt/ebx` pointing to `/apps/ebx-6.2`) matches the folder the process shows. When no process matches, the message names the Java processes that could not be read and why, and on Linux what `/proc` shows of each: another OS user, the same user with another primary group, or `-XX:+DisableAttachMechanism`.
+  - Reasons a local EBX is still not reached: another OS user or primary group than the application server (the systemd unit in `service/` runs as `ebxobs`: change `User=` / `Group=` to the account EBX runs as, or use a JMX port); EBX started with `-XX:+DisableAttachMechanism`; its attach file in `/tmp` removed by a clean-up of `/tmp` (restart EBX, or use a JMX port); EBX in a container; on a JRE, a `/tmp` mounted `noexec`, where JNA cannot load its library (start the service with `-Djna.tmpdir=<a folder that allows running programs>`, or run it with a JDK).
   - **Configuration → Add environment → Find local JVMs** lists the candidates, with the server type, folder and HTTP and HTTPS ports; **Use** also fills in the server type and log folder.
   - Liberty with the `localConnector-1.0` feature writes its JMX address to `logs/state/com.ibm.ws.jmx.local.address`. Put the Liberty server folder in `jmx.local-match` (or set `server.log-dir`) and the service reads that file. This also works when Liberty runs on IBM Semeru (OpenJ9), which a HotSpot Java cannot attach to.
-- **Remote JMX port.** Use `jmx.enabled=true` with `jmx.host` and `jmx.port`, or with a full `jmx.url`. Add `jmx.user` and `jmx.password` when the port requires a login. A JMX user with `readonly` access is enough; deadlock detection is then skipped.
+- **Remote JMX port.** Use `jmx.enabled=true` with `jmx.host` and `jmx.port`, or with a full `jmx.url`. Add `jmx.user` and `jmx.password` when the port requires a login. A JMX user with `readonly` access is enough for the figures; deadlocks and stuck threads then show **not checked**, since the JVM answers those questions only to a user with `readwrite` access (they only read the threads).
 
 **An EBX that is starting.** After a restart, Tomcat (or JBoss, Liberty) runs for a few minutes before EBX answers. When EBX does not answer (or answers 404 or 503) and JMX shows that its JVM started less than `obs.thresholds.startup-grace` ago (default `10m`, also in **Configuration → Monitoring → Time allowed to start**), the environment shows **STARTING** in blue instead of a critical alert:
 
@@ -271,6 +293,45 @@ There are two ways to connect, as in VisualVM:
 - if EBX still does not answer after the grace time, the usual critical alert is raised, saying "EBX did not finish starting"; look at kernel.log for the first ERROR.
 
 Another critical problem (the repository database not answering, for example) still shows as **CRITICAL** while EBX starts. Without JMX the service cannot see the JVM, so an EBX that does not answer is reported as down. `0` turns this off.
+
+### Stuck threads, deadlocks and the memory forecast
+
+These reuse the JMX connection above: once a minute the threads of EBX are read (their state, and the frames of request and EBX threads only), with no change to EBX. They are built to raise no false alarm: **only two things alert**, a deadlock and a stuck request. Everything else is shown for information.
+
+- **Stuck requests (alerted on).** A request thread (served by Tomcat, JBoss or Liberty: its frames show the servlet container) that waits for the repository **Database** (a query, or a connection from its pool), a **Lock** (and the thread holding it is named) or an **Outside call** for longer than `obs.thresholds.stuck-thread-after` (default `5m`, also in **Configuration → Monitoring → Stuck thread after**). The wait must be on the same frames at two looks in a row, never a moment caught once. On Tomcat the time and the address come from the request itself (the query string is never read). A warning, critical when 10 are stuck or half the server's request threads.
+- **Long requests (information).** Requests busy that long on other work: computing, waiting for another thread, or **sending** a large answer to a slow browser. And work expected to be long, marked **Expected**: the EBX add-ons (`com.orchestranetworks.addon.*`: Match and Merge, data exchange, data quality...; the add-on is named, for example `ebx-addon-mame`) and any code listed in `obs.thresholds.expected-long-work`.
+- **Long EBX tasks (information).** EBX's own threads (`ebx-*`) working on one task that long, using at least a tenth of a processor (an import, a validation). The watchdogs, license checks, repository heartbeat and supervisors that sleep between rounds are left out.
+- **Blocked threads and the busiest lock (information).** The threads waiting to enter code another thread holds; the lock most of them wait for, and its holder, are named only when the same lock and holder are there two looks in a row.
+- **Deadlocks not checked.** A JMX user with `readonly` access cannot ask the JVM for deadlocks: **Deadlocked threads** then shows **not checked**, with an info advice on how to give it `readwrite` access, instead of a reassuring 0.
+- **Out-of-memory forecast (information, never an alert).** With G1 the old generation's "after GC" figure climbs for hours on a quiet EBX and drops when it is cleaned, so the forecast only looks at what is left after each clean-up, over the last 6 hours. When those low points keep rising (from 50 % up, at least 0.5 % an hour and 3 points over 3 clean-ups or more), the **Memory** panel says how fast and when memory would be full. Nothing is said in the first hour after EBX starts, while caches fill.
+
+| Setting | Meaning |
+|---|---|
+| `obs.thresholds.stuck-thread-after` | A request waiting this long for the database, a lock or an outside call is stuck (5m; 1 min at least) |
+| `obs.thresholds.expected-long-work` | Code expected to keep a request busy for long, never counted as stuck: package or class prefixes, comma-separated. The EBX add-ons are always expected |
+
+### Database connections, per data source
+
+Once a minute, in both editions, the **Database connections** panel shows each data source EBX uses, by name: the repository first, as EBX reaches it, then every other connection pool of the application server (for example `jdbc/STAGING`).
+
+- **What the pool says** (over JMX): connections in use, idle in the pool and the maximum, and how the pool is set (whether it tests its connections, how long a request waits when it is full, whether it closes idle connections). Tomcat (DBCP or the Tomcat JDBC pool) and JBoss give all of it; Liberty only the counts. Reading never starts a pool: a Tomcat JDBC pool's counters come from its own `tomcat.jdbc` MBean, which exists only once the pool runs, so an unused data source stays unused. The pools are read within 5 s, apart from the check; pools that do not answer in time (one busy opening connections, say) are left alone for 15 minutes and the panel says so.
+- **What the database says** of the data source's user, in its own session list (`pg_stat_activity`, `v$session`, `sys.dm_exec_sessions`, H2's `INFORMATION_SCHEMA.SESSIONS`): **Active** (running a statement), **Idle**, **Stale** (idle for longer than `obs.thresholds.stale-connection-after`, default `30m`) and **Idle in transaction** (a transaction left open, which holds locks), with the oldest of each, the machine of the oldest open transaction, sessions per machine when several EBX share the database, and the whole database against its limit. This service's own sessions are left out (it names them `EBX Observability`), and statement text is never read. The repository is read with the address and user EBX uses; another data source when Tomcat's `context.xml`, the context file of EBX or `server.xml` gives its address and user. Two data sources with the same database and user are counted once.
+- **Daily peaks** of the connections in use over the last 7 days, and the minutes a pool was full in the last 24 hours.
+- **Threads waiting for a connection** (from the look at the threads).
+
+Only one thing here alerts: a connection **idle in a transaction** for longer than `obs.thresholds.idle-in-transaction-after` (default `10m`, also in **Configuration → Monitoring → Idle transaction after**), a warning per data source. The rest are suggestions in **What needs attention**:
+
+- EBX connects from `ebx.properties` (`ebx.persistence.url`): define the data source `jdbc/EBX_REPOSITORY` with a pool in the application server instead;
+- an H2 repository on an environment not marked `dev`: H2 is meant for development and evaluation, so move to PostgreSQL, Oracle or SQL Server behind a pool (a warning on `prod`, a note elsewhere; nothing on `dev`, where H2 without a pool is fine and no pool is suggested);
+- a pool too large (its peak in at least 3 days is a quarter of its maximum or less) or too small (full for 3 minutes or more in a day, or threads waiting);
+- stale connections the pool could close; a pool that does not test its connections, or lets requests wait without limit;
+- the database close to its connection limit; more sessions of a data source's user than its pool allows (another program or EBX with the same user);
+- a user that cannot see the other sessions (PostgreSQL `pg_read_all_stats`, Oracle `SELECT_CATALOG_ROLE`, SQL Server `VIEW SERVER STATE`): the panel then says so instead of showing 0.
+
+| Setting | Meaning |
+|---|---|
+| `obs.thresholds.idle-in-transaction-after` | A connection idle in an open transaction this long raises a warning (10m) |
+| `obs.thresholds.stale-connection-after` | A connection unused this long is stale (30m) |
 
 **JBoss EAP / WildFly remotely.** JBoss serves JMX on its management port, with its own protocol. Set `jmx.url=service:jmx:remote+http://ebx-prod-01:9990`, `jmx.client-jar` to the server's `bin/client/jboss-client.jar` (copied to this machine), and a management user (created with `add-user`) in `jmx.user` / `jmx.password`. The usual JMX port options do not work on JBoss without extra logging-manager settings, so use this or local attach.
 
@@ -399,7 +460,7 @@ Add an environment by adding one `obs.instances[n]` block, or use **Configuratio
 
 Each environment has a **name** (`label`) and an **id**:
 
-- The name is what the report and alerts show. Any text works, spaces and dots included: `Production EU 6.3`.
+- The name is what the dashboard and alerts show. Any text works, spaces and dots included: `Production EU 6.3`.
 - The id is the internal key for history, alerts and addresses. On screen it is made from the name (`production-eu-6-3`, with `-2` added if taken) and never changes, so renaming an environment keeps its history. In the file, keep `id` as it is and change `label`.
 
 In **EBX files**, **EBX repository folder** (empty: read from `ebx.properties`) and **Test the disks of the repository and log folders** (ticked by default) set the disks that are checked; see [Disks of EBX](#disks-of-ebx-repository-and-log-folders).
@@ -423,8 +484,8 @@ Edit as many rows as you like in **Configuration → Business-critical data**. C
 
 People sign in on the service's own sign-in page, with the built-in **admin** or **viewer** account (or, when it is on, single sign-on, below). The sign-in lasts as a session of 8 hours (`server.servlet.session.timeout`), kept in a cookie only.
 
-- **The sign-in page** has the look of the ON EBX sign-in page (the Bitter and Work Sans fonts, shipped with the service under the SIL Open Font License, in `static/fonts`) and a language choice at the top right (English, Français, Español), remembered in the browser for the report too.
-- **Sign out**: the sign-out icon at the top right, next to the user name, ends the session and shows *You are signed out*. Opening the report again asks to sign in. With single sign-on, set `obs.security.sso.logout-url` to also end the company sign-in (below).
+- **The sign-in page** has the look of the ON EBX sign-in page (the Bitter and Work Sans fonts, shipped with the service under the SIL Open Font License, in `static/fonts`) and a language choice at the top right (English, Français, Español), remembered in the browser for the dashboard too.
+- **Sign out**: the sign-out icon at the top right, next to the user name, ends the session and shows *You are signed out*. Opening the dashboard again asks to sign in. With single sign-on, set `obs.security.sso.logout-url` to also end the company sign-in (below).
 - **Wrong passwords** count towards the sign-in limit of the address they come from, as for scripts.
 - **Scripts and tools** (`curl`, Prometheus, monitoring tools) calling `/api/...` or `/actuator/...` keep signing in with HTTP basic, or the metrics token. A refused call gets `401` with `WWW-Authenticate: Basic`, and no session is made for it.
 - **Signed in through the browser's own password box** (before this version, or by opening an API address in the browser): there is no **Sign out**, because the browser sends that password again with every request until it is closed. Close the browser to sign out.
@@ -447,7 +508,7 @@ Set it up in **Configuration → Sign-in**, one step at a time. Nothing changes 
    - **SAML:** the metadata; the sign-on addresses; the signing certificates and when they expire; whether signed requests are required; and HTTPS.
 5. **Map login IDs to roles:** administrator and viewer login IDs (user names or e-mails, comma separated, ignoring case; `*` as a viewer means everyone). Administrator and viewer groups are an optional extra. Anyone else is told they are not authorized and that their login ID must be mapped to the admin or viewer role. Role changes apply at once.
 6. **Save, then restart** (`scripts\restart.cmd`). Identity provider settings are loaded at start; the tab says when a restart is needed.
-7. **Test sign-in:** your identity provider opens in a new window; sign in with the account to try. You stay signed in as yourself in the report. The tab shows the login ID, e-mail and groups that came back, the role they get or why they are refused, and everything the identity provider sent.
+7. **Test sign-in:** your identity provider opens in a new window; sign in with the account to try. You stay signed in as yourself in the dashboard. The tab shows the login ID, e-mail and groups that came back, the role they get or why they are refused, and everything the identity provider sent.
 8. **Switch single sign-on on.** This is possible only after a test sign-in went through with the settings loaded now. It applies at once, and **Switch off** applies at once too. Saving changed identity-provider settings switches it off again until they are tested.
 
 **Direct sign-in with the built-in accounts** while single sign-on is on (`obs.security.sso.direct-access`):
@@ -492,7 +553,7 @@ Section 2 of the properties file, or Configuration → **Server and storage**. P
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `obs.server.port` | `48090` | HTTP port of the report (`port=` in `start-options.properties`, or `--port` at start, wins over it) |
+| `obs.server.port` | `48090` | HTTP port of the dashboard (`port=` in `start-options.properties`, or `--port` at start, wins over it) |
 | `obs.server.address` | all | Address to listen on; `127.0.0.1` = this machine only |
 | `obs.server.trusted-proxies` | | IP addresses of the reverse proxies in front of the service (comma separated). Only from these are `X-Forwarded-For`, `-Proto`, `-Host` and `-Port` used: the client address (password throttle) and the public address (sign-in). Without it, a request relayed by a proxy is never taken as coming from this machine |
 | `obs.server.https.enabled` | `false` | Adds HTTPS |
@@ -504,16 +565,16 @@ Section 2 of the properties file, or Configuration → **Server and storage**. P
 | `obs.server.https.redirect-http` | `false` | Sends `http://` visitors to `https://` |
 | `obs.server.http.enabled` | `true` | `false` = HTTPS only |
 
-A test certificate: `keytool -genkeypair -alias obs -keyalg RSA -keysize 2048 -validity 825 -storetype PKCS12 -dname "CN=localhost" -keystore C:/on/ebx/observability/secrets/obs-https.p12`. If the key store cannot be opened, the service still starts: HTTPS stays off, the report stays on HTTP, and the screen shows why.
+A test certificate: `keytool -genkeypair -alias obs -keyalg RSA -keysize 2048 -validity 825 -storetype PKCS12 -dname "CN=localhost" -keystore C:/on/ebx/observability/secrets/obs-https.p12`. If the key store cannot be opened, the service still starts: HTTPS stays off, the dashboard stays on HTTP, and the screen shows why.
 
-### Showing the report inside EBX (iframe)
+### Showing the dashboard inside EBX (iframe)
 
-By default no other site may show the report in a frame (`X-Frame-Options: SAMEORIGIN`, CSP `frame-ancestors 'self'`). To show it in EBX (a perspective item or a UI service with an `<iframe>`), list the EBX address in Configuration → **Server and storage** → *Show the report inside EBX*, or in the properties file:
+By default no other site may show the dashboard in a frame (`X-Frame-Options: SAMEORIGIN`, CSP `frame-ancestors 'self'`). To show it in EBX (a perspective item or a UI service with an `<iframe>`), list the EBX address in Configuration → **Server and storage** → *Show the dashboard inside EBX*, or in the properties file:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `obs.security.embed.allowed-sites` | | Sites allowed to frame the report, comma separated: `https://ebx.mycompany.com:8443`, `https://*.mycompany.com`. Applies at once. Entries that are not a site are left out, with a warning |
-| `obs.security.embed.cross-site` | `false` | `true` when EBX is on another domain (not just another port or sub-domain): the sign-in cookie becomes `SameSite=None; Secure`, so the report needs HTTPS. Applies at start |
+| `obs.security.embed.allowed-sites` | | Sites allowed to frame the dashboard, comma separated: `https://ebx.mycompany.com:8443`, `https://*.mycompany.com`. Applies at once. Entries that are not a site are left out, with a warning |
+| `obs.security.embed.cross-site` | `false` | `true` when EBX is on another domain (not just another port or sub-domain): the sign-in cookie becomes `SameSite=None; Secure`, so the dashboard needs HTTPS. Applies at start |
 
 Frame addresses:
 
@@ -523,7 +584,7 @@ Frame addresses:
 | `/?embed=1&tabs=0#alerts` | One view only: `overview`, `alerts`, `events`, `known` or `config` |
 | `/?embed=1&env=<id>` | The overview with one environment open |
 
-Signing in inside the frame: the built-in accounts work in the frame. With single sign-on, identity providers refuse to show their page in a frame, so the frame shows the sign-in page, whose single sign-on button opens a new window; after signing in there, **Reload** comes back to the framed address. Keeping EBX and the report on the same domain is the simplest: some browsers (Safari, Firefox strict mode) do not send cookies to a frame from another domain at all.
+Signing in inside the frame: the built-in accounts work in the frame. With single sign-on, identity providers refuse to show their page in a frame, so the frame shows the sign-in page, whose single sign-on button opens a new window; after signing in there, **Reload** comes back to the framed address. Keeping EBX and the dashboard on the same domain is the simplest: some browsers (Safari, Firefox strict mode) do not send cookies to a frame from another domain at all.
 
 ### Where the data is kept, and cleaning up
 
@@ -568,20 +629,22 @@ To read the history with other tools, stop the service and open `data/observabil
 
 ## Running under load
 
-The defaults suit dozens of environments checked every 5 s with many people watching the report:
+The defaults suit dozens of environments checked every 5 s with many people watching the dashboard:
 
 - **Checks**: `obs.workers` threads (default 8) check environments in parallel; an environment never gets a second check while one is running, and every call has a time limit, so a slow EBX never piles up work.
 - **Store**: samples and events are buffered and written in batched transactions every `obs.store.flush-interval` (1 s). If the disk cannot keep up, the oldest buffered rows are dropped beyond `obs.store.max-buffered` (200,000) instead of using more memory; `ebx_obs_self_store_dropped_rows` reports it. After `obs.store.raw-retention` (48 h) points become one-minute averages, so 7-day and 1-month charts stay fast. DuckDB memory is capped at `obs.store.memory-limit` (512MB).
-- **Report**: chart data and configuration warnings are cached for a few seconds, so 50 open browsers cost about as much as one. **Check now** runs one forced cycle at a time.
+- **Dashboard**: chart data and configuration warnings are cached for a few seconds, so 50 open browsers cost about as much as one. **Check now** runs one forced cycle at a time.
 - **Web server**: up to 200 request threads, gzip, graceful stop (20 s), sessions so the password is checked once per login. After 10 wrong passwords an address is blocked for 15 minutes.
 - **Safety limits**: EBX answers above 8 MB are not read; log reading is capped at 4 MB per file per cycle; notification queue 2,000 messages; secret files above 64 KB are refused.
-- **Browser**: every page asset and answer is compressed (scripts, styles, translations, JSON). A report open in a hidden browser tab stops refreshing and catches up the moment it is shown again, so many open tabs cost nothing. In English the page is not re-scanned for translation on each refresh. Each refresh updates the page frame by frame (cards, tiles, sections): a frame whose figures did not change is not touched, a changed one gets only its changed text updated in place, and a frame you are working in (a date being picked in **Log files**, a list open, a value being typed, text selected) is left alone until you leave it. Charts are redrawn together in one pass, and only the charts on screen ask for new points; the others load when scrolled into view.
+- **Browser**: every page asset and answer is compressed (scripts, styles, translations, JSON). A dashboard open in a hidden browser tab stops refreshing and catches up the moment it is shown again, so many open tabs cost nothing. In English the page is not re-scanned for translation on each refresh. Each refresh updates the page frame by frame (cards, tiles, sections): a frame whose figures did not change is not touched, a changed one gets only its changed text updated in place, and a frame you are working in (a date being picked in **Log files**, a list open, a value being typed, text selected) is left alone until you leave it. Charts are redrawn together in one pass, and only the charts on screen ask for new points; the others load when scrolled into view.
+- **Light on EBX**: what is read from EBX's JVM over JMX stays small. Deadlocks and threads are looked at once a minute, in three short calls: the states of all threads without frames, a few top frames of the request and EBX threads, and the deep frames and processor times of the busy ones only (idle pool threads, most of them, are never read twice); Tomcat's running requests are read only when a request thread is busy, one call per request processor. Connection pools are read once a minute, one call per pool, within 5 s and apart from the check, and a pool is never started by being read. Each database is asked once a minute for its session list over one short connection. An environment removed from the settings has its JMX connection closed and everything kept for it dropped.
+- **Nothing waits for ever on a lost server**: every HTTP call (EBX, the AI provider, webhooks, Vault, the SSO checks) gets its whole answer, body included, within its timeout, then is cancelled (Java's own request timeout stops at the headers). Database connections get a read timeout (three times the environment's timeout, at least a minute: `socketTimeout` on PostgreSQL and SQL Server, `oracle.jdbc.ReadTimeout` on Oracle; one written in the JDBC address wins), so a query on a connection dropped without a reset ends. JMX calls end after 120 s (`sun.rmi.transport.tcp.responseTimeout`; connection pools after 5 s), mail after 10 s. The EBX and application-server log folders and kernel.log (often network shares) are read within 30 s, and the disk test has its own limit: a share that stops answering leaves the check going on without it, said once in **Events**; no second read of that folder starts while the first waits, and when it ends its lines are used at the next check, so none are lost. A check that still does not end is cut off by the watchdog (its JMX connection closed at 120 s, the check abandoned at 180 s).
 - **Out of memory**: the JVM is always started with `-XX:+ExitOnOutOfMemoryError`, so instead of running on half-broken it exits and the service manager (WinSW, systemd, launchd) restarts it.
-- **Memory**: the service starts with `-Xmx2g` (`java-options=` in `start-options.properties`). Raise it for many environments or a long history, and keep it above `obs.store.memory-limit`.
+- **Memory**: the service starts with `-Xmx1g` (`java-options=` in `start-options.properties`). Raise it for many environments or a long history, and keep it above `obs.store.memory-limit`.
 
 ## First start: guided setup
 
-No settings file yet? Double-click **Start EBX Observability.cmd**. The browser opens a four-step setup instead of the report:
+No settings file yet? Double-click **Start EBX Observability.cmd**. The browser opens a four-step setup instead of the dashboard:
 
 1. **Welcome**: choose the admin password (and, if you like, a read-only one) and what to watch: EBX health, or EBX health and business data.
 2. **Your EBX**: the EBX servers running on this machine are found and filled in (address, log folders, ebx.properties, memory monitoring, whether the database can be checked). Type the EBX user and password, click **Test**, or add a server by hand.
@@ -590,13 +653,13 @@ No settings file yet? Double-click **Start EBX Observability.cmd**. The browser 
 
 Screens: [welcome](docs/setup-wizard/setup-1-welcome.jpg) · [EBX found](docs/setup-wizard/setup-2-found.jpg) · [tested](docs/setup-wizard/setup-2-tested.jpg) · [alerts](docs/setup-wizard/setup-3-alerts.jpg) · [finish](docs/setup-wizard/setup-4-finish.jpg).
 
-It writes a complete `ebx-data-observability.properties`, with every section explained, and the report starts at once; sign in as `admin`. For safety the setup only opens from a browser on the same machine while nothing is configured. Later, admins can run it again from Configuration → Environments → **Guided setup** to add servers.
+It writes a complete `ebx-data-observability.properties`, with every section explained, and the dashboard starts at once; sign in as `admin`. For safety the setup only opens from a browser on the same machine while nothing is configured. Later, admins can run it again from Configuration → Environments → **Guided setup** to add servers.
 
 To start over on a machine, stop the service and rename or delete `ebx-data-observability.properties`.
 
 ### Languages and field help
 
-The whole interface (report, Configuration screens and guided setup) can be shown in **English** (the default), **Français** or **Español**: pick the language in the top-right corner of the report or the setup. The choice is remembered in the browser; `?lang=fr` or `?lang=es` in the address also works. Every setting has a **?** button that explains what to enter, and fields with usual values are dropdowns. Alert titles, advice and validation messages written by the server stay in English.
+The whole interface (dashboard, Configuration screens and guided setup) can be shown in **English** (the default), **Français** or **Español**: pick the language in the top-right corner of the dashboard or the setup. The choice is remembered in the browser; `?lang=fr` or `?lang=es` in the address also works. Every setting has a **?** button that explains what to enter, and fields with usual values are dropdowns. Alert titles, advice and validation messages written by the server stay in English.
 
 The texts are in message files under `src/main/resources/static/i18n/`:
 
@@ -618,18 +681,26 @@ Double-click in the project folder:
 
 | File | What it does |
 |---|---|
-| **Start EBX Observability.cmd** | Builds the application if it was never built, starts it in the background, waits until the report answers and opens it in the browser. If it already runs, it just opens the report. |
+| **Start EBX Observability.cmd** | Builds the application if it was never built, starts it in the background, waits until the dashboard answers and opens it in the browser. If it already runs, it just opens the dashboard. |
 | **Stop EBX Observability.cmd** | Asks the service to stop: it saves what it still holds and exits (forced after 30 s if needed). |
-| **Restart EBX Observability.cmd** | Stop, then start and open the report. Use it after changing ports or other settings marked (restart). |
+| **Restart EBX Observability.cmd** | Stop, then start and open the dashboard. Use it after changing ports or other settings marked (restart). |
 
 The windows close by themselves after a few seconds; when something goes wrong they stay open with the reason. The same from a command prompt: `scripts\start.cmd` (add `--no-browser` to skip the browser, `--logs` to show the log live), `scripts\stop.cmd`, `scripts\restart.cmd`, `scripts\status.cmd`; on Linux and macOS `scripts/start.sh` (also `--logs`), `stop.sh`, `restart.sh`, `status.sh`. They build the jar when it is missing, then run the scripts of the release package (`src/main/dist/`) on the project folder, so both behave the same. With `--logs` the log is shown from its first line while the service starts, then followed live; Ctrl+C stops showing it and the service keeps running. If the service stops while starting, the start script says so at once and shows the last log lines.
+
+What the start scripts check, so a start never fails silently:
+
+- **It is this service that answers.** The dashboard counts as started only while the started process still runs, so another program answering on the port is not taken for it. A pid file left by a crash that names a pid since given to another program is ignored (start does not say "already running", stop does not stop that program).
+- **The health check never goes through a proxy** (`HTTP_PROXY` / `http_proxy`). Without `curl` or `wget` (Linux) the "STARTED" line of the console log tells; without `curl` (older Windows) PowerShell asks.
+- **A data folder it cannot write to,** Java that cannot be started (PowerShell blocked by a policy on Windows, say) and a service that stops while starting or does not answer within 2 minutes are each said on the terminal, with the last log lines.
+- **The browser:** macOS opens it; on Windows' Linux (WSL) the Windows browser opens (`wslview`, else `cmd.exe /c start`); on a Linux desktop `xdg-open`, then `gio`, `sensible-browser`, `x-www-browser`. Where none can open it (over SSH, a server without a desktop session, none of those programs installed) the script prints the address to open instead.
+- `restart.sh` runs `stop.sh` and `start.sh` through `sh`, so it works even where the scripts lost their execute permission.
 
 **Port, data folder and memory: `start-options.properties`.** The project folder has a small file read by every start, stop, status and restart script and by the double-click files:
 
 ```
 port=48090
 home=observability-data
-java-options=-Xms256m -Xmx2g
+java-options=-Xms256m -Xmx1g
 ```
 
 It holds the defaults; change a value and restart. Its values win over `obs.server.port` and `obs.home` of `ebx-data-observability.properties`; empty a value (`port=`) to use the settings file instead. A relative `home` is inside the project folder. `java-options` are the Java options of the service: `-Xmx` is the most memory it may use (2 GB by default; keep it above `obs.store.memory-limit`). Stop and status find the service in the folder the file names.
@@ -642,7 +713,7 @@ Other settings file: `set OBS_CONFIG=C:\path\my.properties` before starting. To 
 
 | Path | Who | Purpose |
 |---|---|---|
-| `/` | viewer | Live report, alerts, events, known issues, configuration |
+| `/` | viewer | Live dashboard, alerts, events, known issues, configuration |
 | `/api/v1/...` | viewer (GET) / admin (changes) | Same data as JSON. Viewers get `/api/v1/config` without addresses, accounts, folders, secret references or recipients |
 | `POST /api/v1/ai/summary?instance=`, `POST /api/v1/ai/explain/{alertId}` | viewer | AI summary of the fleet or one environment, and explanation of an alert (POST: they spend the daily token budget) |
 | `GET /api/v1/series?metric=&instances=&minutes=` | viewer | One measure for up to 20 environments in one request (My views) |
@@ -687,6 +758,8 @@ Useful series include:
 - `ebx_obs_jvm_oldgen_after_gc_percent`;
 - `ebx_obs_jvm_gc_time_percent`;
 - `ebx_obs_jvm_threads`;
+- `ebx_obs_db_connections_active`, `_idle`, `_stale` and `_idle_in_transaction` (what the database says), `ebx_obs_db_pool_active` and `ebx_obs_db_pool_max` (what the pool says), all labelled `datasource`, and `ebx_obs_db_connections_waiting` (threads waiting for a connection);
+- `ebx_obs_threads_stuck` (the stuck requests above) and `ebx_obs_threads_blocked` (when the threads can be looked at), `ebx_obs_heap_full_hours` (the forecast time to a full memory, when it rises);
 - `ebx_obs_tomcat_busy_threads` (the server's busy request threads, whichever server it is: the name stays for existing dashboards);
 - `ebx_obs_tomcat_http_5xx` (the same for HTTP 5xx answers);
 - `ebx_obs_disk_used_percent`, `ebx_obs_disk_free_mb`, `ebx_obs_disk_read_ms` and `ebx_obs_disk_write_ms` (also labelled `kind`: `repository` or `logs`);
@@ -846,6 +919,13 @@ The version is the one in `pom.xml`, the name of the release zip (`ebx-data-obse
 - **EBX license:** the days left and the end date of each environment's EBX license, on its card and, large in a green, orange or red circle, in the bar at the top of its details, read from `kernel.log`. A warning 30 days before the end and a critical alert 7 days before (an expired or missing license is critical); limits in **Configuration → Monitoring**. See [License and start-up time of EBX](#license-and-start-up-time-of-ebx).
 - **EBX start-up time:** the last start-up and the average of the last 10, in the **Platform** panel; while EBX starts, the card says how long it usually takes. New metrics `ebx_obs_license_days_left`, `ebx_obs_startup_seconds` and `ebx_obs_startup_average_seconds`.
 - **MCP server on or off** from **Configuration → AI** (administrators), at once, without a restart.
+- **Stuck requests:** a request waiting for the repository database, a lock or an outside call for more than 5 minutes raises a warning (critical when many), and the new **Stuck threads and long tasks** panel says what each waits on, where, and its stack. Long work is shown there for information, never alerted on: add-on work such as Match and Merge (marked **Expected**), other long requests, and EBX tasks at work; EBX's background threads resting between rounds are left out. Limit in **Configuration → Monitoring**; more expected code in `obs.thresholds.expected-long-work`. See [Stuck threads, deadlocks and the memory forecast](#stuck-threads-deadlocks-and-the-memory-forecast).
+- **Database connections, per data source** (both editions): what each pool of the application server says (in use, idle, maximum, how it is set) and what the database says of its user (active, idle, stale, idle in a transaction), with daily peaks over 7 days. A connection idle in a transaction for more than 10 minutes raises a warning; suggestions for pool sizing, stale connections, pool settings, the database's limit, and a pool instead of `ebx.persistence.url` in `ebx.properties`. See [Database connections, per data source](#database-connections-per-data-source).
+- **Memory forecast:** when what is left after each clean-up of the old generation keeps rising, the **Memory** panel says how fast and when memory would be full (information only). New metrics `ebx_obs_threads_stuck`, `ebx_obs_threads_blocked` and `ebx_obs_heap_full_hours`.
+
+- **Hide an item of What needs attention** for 1, 3 or 7 days or for good, in this environment or all: for everyone (administrators) or only for oneself. It comes back early if it gets worse; hidden items are listed with **Show again**. See [Hiding an item of What needs attention](#hiding-an-item-of-what-needs-attention).
+- **Start scripts never fail silently:** another program answering on the port, a stale pid file, a proxy in the way, no `curl`, a data folder that cannot be written and Java that cannot start are each said on the terminal, with the last log lines; on Linux the browser opens through `xdg-open`, `gio`, WSL's Windows browser and others, or the address to open is printed (over SSH, a server without desktop).
+- **Local attach on Linux:** EBX found also through a Tomcat context file, through links, under `jsvc` and with a private `/tmp` (also on a JRE); a process that cannot be read says why (another user or group, attach turned off).
 
 **Improved**
 
@@ -859,6 +939,7 @@ The version is the one in `pom.xml`, the name of the release zip (`ebx-data-obse
 
 - **Turn alerts off** and **Turn alerts on**, their dialog, messages and the *Alerts off* notes on cards were in English only; they are now in French and Spanish too. `tools/js-check` now checks that the texts of those screens have a translation.
 - **EBX 5:** its version was not shown (EBX 5 writes a build number such as `1103:0032` in its log lines); it is now read from the configuration block of `kernel.log` (`EBX(TM) product version`), and its start-up times are measured too.
+- **Deadlocked threads** showed 0 when the JMX user could only read, although the JVM had not been asked; it now shows **not checked**, with advice on giving the user `readwrite` access.
 - **Mail server on port 465:** it now uses SSL from the start, as such servers expect (before, only STARTTLS was tried).
 - **What needs attention** and the status tool tips (the advice and its suggested fix) were in English only, and in French a sentence could come out half translated ("The disk sur the EBX log folder..."); they are now in French and Spanish, and sentences are translated whole. `AdvisorTextsTest` and `tools/js-check` check both.
 
@@ -925,7 +1006,7 @@ src/main/java/com/on/ebx/observability
             views (ConfigView) and forms, and one error answer for all (ApiErrors: {"error": ...})
   security/ viewer and admin roles, built-in accounts, single sign-on (OIDC, SAML 2.0)
   full/     Full edition: deeper database checks, archive, on-call, failover, companion tools
-src/main/resources/static   live report and configuration screens
+src/main/resources/static   live dashboard and configuration screens
   js/       the page script: one ES module per screen area (see js/README.md);
             joined into one /app.js at start (web/AppScript.java), or loaded
             one by one with obs.ui.modules=true while developing

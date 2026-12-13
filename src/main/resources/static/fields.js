@@ -1,5 +1,5 @@
 /*
- * Field help, dropdowns and language, shared by the report (index.html) and the guided setup (setup.html).
+ * Field help, dropdowns and language, shared by the dashboard (index.html) and the guided setup (setup.html).
  *
  *  - Texts live in messages files, not here: i18n/messages.properties (English, the default) and
  *    i18n/messages_<lang>.properties (fr, es). A key missing in a translation falls back to English.
@@ -43,6 +43,8 @@
     t5xx: { kind: 'pct', def: '5', values: ['1', '2', '5', '10'] },
     tDb: { kind: 'ms', def: '500ms', values: ['100ms', '250ms', '500ms', '1000ms', '2000ms'] },
     tStart: { kind: 'dur', def: '10m', values: ['0', '5m', '10m', '15m', '30m', '1h'] },
+    tStuck: { kind: 'dur', def: '5m', values: ['2m', '5m', '10m', '15m', '30m'] },
+    tIdleTx: { kind: 'dur', def: '10m', values: ['5m', '10m', '15m', '30m', '1h'] },
     tLicW: { kind: 'days', def: '30', values: ['14', '30', '45', '60', '90'] },
     tLicC: { kind: 'days', def: '7', values: ['3', '7', '14', '30'] },
     tDiskW: { kind: 'pct', def: '85', values: ['70', '75', '80', '85', '90'] },
@@ -404,7 +406,7 @@
   // ------------------------------------------------------------- whole-screen translation
   // Screens are written in English. Every text on the page whose English matches a ui.* message is
   // shown in the chosen language; {0}, {1} in a message stand for values kept from the screen text
-  // (numbers, names), themselves translated again when they match. New content drawn by the report
+  // (numbers, names), themselves translated again when they match. New content drawn by the dashboard
   // (every refresh, toasts, dialogs) is translated as it appears. Elements marked translate="no"
   // (data from EBX, the properties file editor) are left as they are.
   var exact = null, patterns = [], cache = {};
@@ -514,7 +516,7 @@
     observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
   }
 
-  // dialogs opened by the report are translated too
+  // dialogs opened by the dashboard are translated too
   var nativeConfirm = window.confirm.bind(window), nativeAlert = window.alert.bind(window);
   window.confirm = function (m) { return nativeConfirm(translateText(String(m))); };
   window.alert = function (m) { return nativeAlert(translateText(String(m))); };

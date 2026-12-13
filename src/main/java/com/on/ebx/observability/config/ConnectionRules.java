@@ -91,10 +91,33 @@ public final class ConnectionRules {
         if (problem != null) {
             throw new SQLException(problem);
         }
-        return DriverManager.getConnection(url.trim(), withTimeout(url.trim(), props, timeout));
+        return DriverManager.getConnection(url.trim(), named(url.trim(), withTimeout(url.trim(), props, timeout)));
     }
 
-    /** The driver's own connect timeout, unless the address already sets one. */
+    /** The name this service gives its own database sessions, so they are told apart from EBX's (see DbSessions). */
+    public static final String APPLICATION_NAME = "EBX Observability";
+
+    /** The connection named {@value #APPLICATION_NAME} in the database's session list, where the driver allows it. */
+    static Properties named(String url, Properties p) {
+        String lower = url.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("jdbc:postgresql:")) {
+            putUnlessInUrl(p, lower, "ApplicationName", APPLICATION_NAME);
+        } else if (lower.startsWith("jdbc:sqlserver:")) {
+            putUnlessInUrl(p, lower, "applicationName", APPLICATION_NAME);
+        } else if (lower.startsWith("jdbc:oracle:")) {
+            putUnlessInUrl(p, lower, "v$session.program", APPLICATION_NAME);
+        }
+        return p;
+    }
+
+    /** Longest wait for any answer of the database once connected, at least (a query timeout needs the network to cancel). */
+    static final Duration MIN_READ_TIMEOUT = Duration.ofSeconds(60);
+
+    /**
+     * The driver's own connect timeout and read timeout, unless the address already sets them. The read timeout (three
+     * times the connect timeout, at least {@link #MIN_READ_TIMEOUT}) ends a query whose connection was dropped without a
+     * reset: a query timeout alone cannot, since cancelling it needs the same network.
+     */
     static Properties withTimeout(String url, Properties props, Duration timeout) {
         Properties p = new Properties();
         if (props != null) {
@@ -104,14 +127,18 @@ public final class ConnectionRules {
             return p;
         }
         String sec = String.valueOf(Math.max(1, timeout.toSeconds()));
+        Duration read = timeout.multipliedBy(3).compareTo(MIN_READ_TIMEOUT) < 0 ? MIN_READ_TIMEOUT : timeout.multipliedBy(3);
         String lower = url.toLowerCase(Locale.ROOT);
         if (lower.startsWith("jdbc:postgresql:")) {
             putUnlessInUrl(p, lower, "connectTimeout", sec);
             putUnlessInUrl(p, lower, "loginTimeout", sec);
+            putUnlessInUrl(p, lower, "socketTimeout", String.valueOf(read.toSeconds()));
         } else if (lower.startsWith("jdbc:sqlserver:")) {
             putUnlessInUrl(p, lower, "loginTimeout", sec);
+            putUnlessInUrl(p, lower, "socketTimeout", String.valueOf(read.toMillis()));
         } else if (lower.startsWith("jdbc:oracle:")) {
             putUnlessInUrl(p, lower, "oracle.net.CONNECT_TIMEOUT", String.valueOf(Math.max(1000, timeout.toMillis())));
+            putUnlessInUrl(p, lower, "oracle.jdbc.ReadTimeout", String.valueOf(read.toMillis()));
         }
         return p;
     }

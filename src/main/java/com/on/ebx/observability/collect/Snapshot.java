@@ -105,6 +105,93 @@ public class Snapshot {
      */
     public record Startups(Double lastSeconds, Instant lastAt, Double averageSeconds, int count, List<Double> recentSeconds) { }
 
+    /**
+     * The threads of the EBX JVM, looked at once a minute over JMX (null when JMX is off or not answering).
+     * checked: false when the JMX user may only read attributes, so neither deadlocks nor stuck threads can be looked
+     * for; notChecked says why. blocked: threads waiting to enter a lock right now; busiestLock, its owner and how many
+     * wait for it, when the same lock and holder were seen in two looks in a row. stuck: request threads waiting for the
+     * repository database, a lock or an outside call for longer than obs.thresholds.stuck-thread-after (the only ones
+     * alerted on); longRequests: requests busy that long on other work, or on work expected to be long (the EBX add-ons,
+     * obs.thresholds.expected-long-work), information only; longTasks: EBX's own threads working (using the processor,
+     * the database or a lock) on one task that long, information only. Threads resting between tasks are left out.
+     */
+    public record Threads(boolean checked, String notChecked, int blocked, String busiestLock, String busiestLockOwner, int busiestLockWaiters,
+                          List<Stuck> stuck, List<Stuck> longRequests, List<Stuck> longTasks, int waitingForConnection, Instant scannedAt) {
+        /** Threads that were not looked at, and why (readonly or error). */
+        public static Threads notChecked(String why, Instant at) {
+            return new Threads(false, why, 0, null, null, 0, List.of(), List.of(), List.of(), 0, at);
+        }
+    }
+
+    /**
+     * The database connections of EBX, looked at once a minute, in both editions. mode: how EBX reaches its repository:
+     * pool (the application server's datasource jdbc/EBX_REPOSITORY), direct (ebx.persistence.url in ebx.properties: no
+     * pool of the server) or settings (the address given in this service's settings: unknown). dataSources: each data
+     * source in use (the repository first), waiting: threads waiting right now for a connection from a pool;
+     * poolsProblem: why the application server's pools are not shown (slow: no answer over JMX in time, read again
+     * later; waiting: an earlier read still waits), else null.
+     */
+    public record Connections(String mode, List<DataSourceUse> dataSources, int waiting, String poolsProblem, Instant checkedAt) { }
+
+    /**
+     * One data source and its connections. name: its JNDI name (jdbc/EBX_REPOSITORY...) or ebx.properties; repository:
+     * the one of the EBX repository; pool: what the application server's pool says (null without one, or without JMX);
+     * sessions: what the database says of this data source's user (null when its address is not known); sharedWith: an
+     * other data source with the same database and user (their sessions cannot be told apart); dailyPeaks: the most
+     * connections in use each day, oldest first, over the last days (peakDays of them with figures); fullMinutes: minutes
+     * in the last 24 hours with the pool at its maximum.
+     */
+    public record DataSourceUse(String name, boolean repository, Pool pool, Sessions sessions, String sharedWith, String product,
+                                List<Double> dailyPeaks, int peakDays, int fullMinutes) { }
+
+    /**
+     * A connection pool of the application server, over JMX. active / idle / max: connections in use, waiting in the pool,
+     * and the most it opens; minIdle / maxIdle: how many idle ones it keeps; maxWaitMs: how long a request waits for a
+     * connection when it is full (negative: without limit); validates: it tests connections before use (or while idle);
+     * evictsIdle: it closes connections idle for long. Null when the server does not say.
+     */
+    public record Pool(Integer active, Integer idle, Integer max, Integer minIdle, Integer maxIdle, Long maxWaitMs, Boolean validates,
+                       Boolean evictsIdle) { }
+
+    /**
+     * The sessions of a data source's user in its database, other than this service's. status: OK, NOT_CHECKED (the user
+     * may not see the other sessions; error says what to grant), UNSUPPORTED (a database type without this) or ERROR.
+     * active: running a statement; idle: open, unused; stale: idle for longer than obs.thresholds.stale-connection-after
+     * (counted in idle too); idleInTransaction: a transaction left open (holds locks); the oldest of each (seconds), and the
+     * machine of the oldest idle transaction. databaseTotal / databaseMax: all sessions of the database and its limit.
+     * byHost: sessions per client machine (when there are several).
+     */
+    public record Sessions(String status, int active, int idle, int stale, int idleInTransaction, Long oldestIdleSeconds,
+                           Long oldestIdleInTransactionSeconds, String idleInTransactionHost, Integer databaseTotal, Integer databaseMax,
+                           Map<String, Integer> byHost, String error) {
+        /** All sessions of this user (active, idle and idle in a transaction). */
+        public int total() {
+            return active + idle + idleInTransaction;
+        }
+
+        public static Sessions failed(String status, String error) {
+            return new Sessions(status, 0, 0, 0, 0, null, null, null, null, null, Map.of(), error);
+        }
+    }
+
+    /**
+     * One thread on the same work for long. kind: request (stuck, alerted on), expected (a request running work expected
+     * to be long: detail names it), busy (a request on other work) or ebx (one of EBX's own threads). cause: lock
+     * (waiting for a lock: detail is the thread that holds it), database (waiting for the repository database or one of
+     * its connections), network (waiting for an outside call), sending (sending the answer to the browser), waiting
+     * (waiting for another thread) or running. where: the first frame of EBX or project code;
+     * uri: the request being served, when the server says (Tomcat); stack: its top frames, for a support case.
+     */
+    public record Stuck(String thread, String kind, long seconds, String cause, String detail, String where, String uri, List<String> stack) { }
+
+    /**
+     * Where the memory left after garbage collection is heading, from the old generation after GC over the last hours.
+     * Shown for information, never alerted on. status: LEARNING (not enough clean-ups seen yet), STEADY (not rising) or
+     * RISING (what is left after each clean-up of the old generation keeps rising). percentPerHour: how fast it rises;
+     * hoursToFull: at this pace (null unless rising); percent: the latest figure; minutes: how long the figures span.
+     */
+    public record HeapForecast(String status, Double percentPerHour, Double hoursToFull, Double percent, int minutes) { }
+
     /** One table that could give space back, with what the database's statistics say. */
     public record ReclaimTable(String table, Double sizeMb, Double reclaimableMb, Long deadRows, String lastCleaned) { }
 
@@ -152,6 +239,9 @@ public class Snapshot {
     private Reclaim reclaim;
     private List<Disk> disks = new ArrayList<>();
     private Ebx ebx;
+    private Threads threads;
+    private Connections connections;
+    private HeapForecast heapForecast;
     private String edition = "lite";
     private Platform platform;
     private JvmDetail jvmDetail;
@@ -184,6 +274,12 @@ public class Snapshot {
     public void setJvm(Jvm jvm) { this.jvm = jvm; }
     public Tomcat getTomcat() { return tomcat; }
     public void setTomcat(Tomcat tomcat) { this.tomcat = tomcat; }
+    public Threads getThreads() { return threads; }
+    public Connections getConnections() { return connections; }
+    public void setConnections(Connections connections) { this.connections = connections; }
+    public void setThreads(Threads threads) { this.threads = threads; }
+    public HeapForecast getHeapForecast() { return heapForecast; }
+    public void setHeapForecast(HeapForecast heapForecast) { this.heapForecast = heapForecast; }
     public Ebx getEbx() { return ebx; }
     public void setEbx(Ebx ebx) { this.ebx = ebx; }
     public List<Disk> getDisks() { return disks; }

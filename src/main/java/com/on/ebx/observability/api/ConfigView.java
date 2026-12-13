@@ -28,7 +28,7 @@ import java.util.Set;
 /**
  * The configuration as the Configuration screens show it (GET /api/v1/config): typed, with secrets described rather
  * than shown ({@link SecretResolver#describe}). A viewer gets {@link Overview#forViewer()}: the settings that shape the
- * report, without where things are or how this service signs in to them.
+ * dashboard, without where things are or how this service signs in to them.
  */
 @Component
 public class ConfigView {
@@ -49,7 +49,7 @@ public class ConfigView {
     public record Thresholds(String slowCheck, String dbSlow, int heapWarningPercent, int heapCriticalPercent, int gcTimePercent,
                              int tomcatThreadsPercent, int http5xxPercent, int logErrors, String startupGrace,
                              int diskWarningPercent, int diskCriticalPercent, String diskReadSlow, String diskWriteSlow,
-                             int licenseWarningDays, int licenseCriticalDays) { }
+                             int licenseWarningDays, int licenseCriticalDays, String stuckThreadAfter, String idleInTransactionAfter) { }
 
     public record FailoverSummary(long automatic, int afterFailures, String cooldown, String activationTimeout, String state) { }
 
@@ -153,7 +153,7 @@ public class ConfigView {
                 t.getHeapWarningPercent(), t.getHeapCriticalPercent(), t.getGcTimePercent(), t.getTomcatThreadsPercent(),
                 t.getHttp5xxPercent(), t.getLogErrors(), Durations.text(t.getStartupGrace()), t.getDiskWarningPercent(),
                 t.getDiskCriticalPercent(), msText(t.getDiskReadSlow()), msText(t.getDiskWriteSlow()), t.getLicenseWarningDays(),
-                t.getLicenseCriticalDays());
+                t.getLicenseCriticalDays(), Durations.text(t.getStuckThreadAfter()), Durations.text(t.getIdleInTransactionAfter()));
         ObsConfig.Failover fo = c.getFailover();
         long automatic = c.getInstances().stream().filter(i -> {
             FailoverPlan p = FailoverPlan.of(c, i.getId());

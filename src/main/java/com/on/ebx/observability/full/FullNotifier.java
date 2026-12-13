@@ -5,6 +5,7 @@ import com.on.ebx.observability.alert.AlertEngine;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
 import com.on.ebx.observability.store.ObsStore;
+import com.on.ebx.observability.config.HttpCalls;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -171,7 +172,7 @@ public class FullNotifier {
                 .header("Content-Type", "application/json")
                 .method(method, HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body)));
         headers.forEach(b::header);
-        return http.send(b.build(), HttpResponse.BodyHandlers.ofString());
+        return HttpCalls.send(http, b.build(), HttpResponse.BodyHandlers.ofString());
     }
 
     private static String trim(String s, int max) {

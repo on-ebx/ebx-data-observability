@@ -1,5 +1,5 @@
 @echo off
-rem Starts EBX Observability from the project folder (Windows) and opens the report.
+rem Starts EBX Observability from the project folder (Windows) and opens the dashboard.
 rem Usage: scripts\start.cmd [--port 9090] [--home D:\obs-data] [--no-browser] [--logs] [--foreground]
 rem   (from any folder, or double-click "Start EBX Observability.cmd" in the project folder)
 rem Builds target\ebx-data-observability.jar first when it is missing, then runs the start script of

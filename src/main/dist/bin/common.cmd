@@ -32,7 +32,7 @@ if %JAVA_MAJOR% lss 17 (
 )
 rem Java options: OBS_JAVA_OPTS, else java-options= of start-options.properties, else the default
 if defined OBS_JAVA_OPTS exit /b 0
-set "OBS_JAVA_OPTS=-Xms256m -Xmx2g"
+set "OBS_JAVA_OPTS=-Xms256m -Xmx1g"
 if exist "%BASE%\start-options.properties" for /f "usebackq tokens=1,* delims==" %%a in (`findstr /r /b /c:"java-options *=" "%BASE%\start-options.properties"`) do if not "%%b"=="" set "OBS_JAVA_OPTS=%%b"
 exit /b 0
 
@@ -48,7 +48,7 @@ if not exist "%JAR%" (
 )
 exit /b 0
 
-rem ---- settings the scripts need: data folder and the report address ----------
+rem ---- settings the scripts need: data folder and the dashboard address ----------
 :read_settings
 rem port and data folder: --port / --home (or OBS_PORT / OBS_HOME) for one run (ARG_*), else
 rem start-options.properties of the installation (OPT_*), else the settings file
@@ -126,17 +126,39 @@ exit /b 0
 
 rem ---- running? sets PID and errorlevel 0 when it is ------------------------------
 :is_running
+rem a Java process: a pid file left by a crash may name a pid Windows has since given to another program
 set "PID="
 if not exist "%PIDFILE%" exit /b 1
 set /p PID=<"%PIDFILE%"
-tasklist /FI "PID eq %PID%" 2>nul | find "%PID%" >nul
+for /f "tokens=* delims= " %%x in ("%PID%") do set "PID=%%x"
+if not defined PID exit /b 1
+tasklist /FI "PID eq %PID%" /FO CSV /NH 2>nul | findstr /i /c:"java.exe" /c:"javaw.exe" >nul
 exit /b %errorlevel%
 
-rem ---- health of the report: sets CODE ---------------------------------------------
+rem ---- health of the dashboard: sets CODE ---------------------------------------------
 :health
-set "CODE="
-where curl >nul 2>&1 || (set "CODE=unknown" & exit /b 0)
-for /f %%c in ('curl -k -s -o nul -w "%%{http_code}" "%URL%actuator/health" 2^>nul') do set "CODE=%%c"
+rem never through a proxy (HTTP_PROXY would send localhost to it); without curl, PowerShell asks
+set "CODE=000"
+where curl >nul 2>&1 || goto health_ps
+for /f %%c in ('curl -k -s --noproxy "*" -m 5 -o nul -w "%%{http_code}" "%URL%actuator/health" 2^>nul') do set "CODE=%%c"
+exit /b 0
+:health_ps
+set "OBS_HEALTH_URL=%URL%actuator/health"
+for /f %%c in ('powershell -NoProfile -Command "[Net.ServicePointManager]::ServerCertificateValidationCallback={$true}; $r=[Net.HttpWebRequest]::Create($env:OBS_HEALTH_URL); $r.Proxy=$null; $r.Timeout=5000; try { [int]$r.GetResponse().StatusCode } catch [Net.WebException] { if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { 0 } }" 2^>nul') do set "CODE=%%c"
+exit /b 0
+
+rem ---- the last lines of the logs, for a start that failed ----------------------------
+:show_last_lines
+set "SHOWN=no"
+for %%f in ("%OBS_HOME%\logs\console-error.log" "%OBS_HOME%\logs\console.log") do (
+  if exist "%%~f" for %%z in ("%%~f") do if %%~zz gtr 0 (
+    echo ---- last lines of %%~f
+    set "OBS_TAIL=%%~f"
+    powershell -NoProfile -Command "Get-Content -LiteralPath $env:OBS_TAIL -Tail 25" 2>nul
+    set "SHOWN=yes"
+  )
+)
+if "%SHOWN%"=="no" echo ^(no log was written: Java may not have started; try start.bat --foreground to see why^)
 exit /b 0
 
 rem ---- a one-time token for a setup from another machine ---------------------------
@@ -167,11 +189,17 @@ rem The PID goes through a file, not through "for /f": Java would inherit that p
 rem so start.bat would wait until Java stops.
 set "OBS_PIDTMP=%OBS_HOME%\launch.pid.tmp"
 del "%OBS_PIDTMP%" >nul 2>&1
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Remove-Item Env:OBS_HOME,Env:OBS_PORT -ErrorAction SilentlyContinue; $p = Start-Process -FilePath $env:JAVA -ArgumentList $env:OBS_ARGS -WorkingDirectory $env:BASE -RedirectStandardOutput $env:OBS_LOG -RedirectStandardError $env:OBS_ERR -WindowStyle Hidden -PassThru; [IO.File]::WriteAllText($env:OBS_PIDTMP, [string]$p.Id)" <nul >nul 2>&1
+set "OBS_LAUNCHERR=%OBS_HOME%\logs\launch-error.log"
+del "%OBS_LAUNCHERR%" >nul 2>&1
+rem PowerShell writes its error to the file itself: a file opened here would be inherited (and held) by Java
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Remove-Item Env:OBS_HOME,Env:OBS_PORT -ErrorAction SilentlyContinue; try { $p = Start-Process -FilePath $env:JAVA -ArgumentList $env:OBS_ARGS -WorkingDirectory $env:BASE -RedirectStandardOutput $env:OBS_LOG -RedirectStandardError $env:OBS_ERR -WindowStyle Hidden -PassThru -ErrorAction Stop; [IO.File]::WriteAllText($env:OBS_PIDTMP, [string]$p.Id) } catch { [IO.File]::WriteAllText($env:OBS_LAUNCHERR, $_.Exception.Message) }" <nul >nul 2>&1
 if exist "%OBS_PIDTMP%" set /p PID=<"%OBS_PIDTMP%"
 del "%OBS_PIDTMP%" >nul 2>&1
 if not defined PID (
-  echo Could not start Java. See "%OBS_ERR%".
+  rem what PowerShell said (blocked by a policy, Java not found, the log folder not writable...)
+  echo Could not start Java:
+  if exist "%OBS_LAUNCHERR%" (type "%OBS_LAUNCHERR%" & echo.) else echo PowerShell could not be run ^(missing, or blocked by a policy^).
+  if exist "%OBS_ERR%" type "%OBS_ERR%"
   exit /b 1
 )
 > "%PIDFILE%" echo %PID%

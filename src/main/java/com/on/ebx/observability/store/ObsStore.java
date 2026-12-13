@@ -34,11 +34,13 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.Arrays;
+import java.util.HashMap;
 
 /**
  * Local DuckDB store: metric samples, events, alerts and AI proposals.
  * One file, obs.home/data/observability.duckdb (with its write-ahead log
- * observability.duckdb.wal next to it); fast for the live report and for MCP queries.
+ * observability.duckdb.wal next to it); fast for the live dashboard and for MCP queries.
  * <p>
  * Built for sustained load: samples and events are buffered in memory and written
  * by one background writer in batched transactions (every obs.store.flush-interval);
@@ -467,6 +469,69 @@ public class ObsStore {
             LOG.warn("series query failed: {}", e.getMessage());
         }
         return out;
+    }
+
+    /**
+     * The highest value of each of the last {@code days} days, per subject (UTC days, oldest first; NaN for a day without
+     * figures): the busiest moment per day, from the raw figures and the one-minute averages they are rolled up into.
+     */
+    public synchronized Map<String, double[]> dailyPeaks(String instance, String metric, int days) {
+        flush();
+        Map<String, double[]> out = new HashMap<>();
+        long day = 86_400_000L;
+        long today = System.currentTimeMillis() / day * day;
+        long from = today - (days - 1) * day;
+        // one query for every subject of the metric (every data source), not one each
+        String sql = "SELECT subject, ts // " + day + " AS d, MAX(value) FROM ("
+                + "SELECT subject, ts, value FROM samples WHERE instance = ? AND metric = ? AND ts >= ? "
+                + "UNION ALL SELECT subject, ts, value FROM samples_1m WHERE instance = ? AND metric = ? AND ts >= ?) GROUP BY subject, d";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            for (int k = 0; k < 2; k++) {
+                ps.setString(1 + 3 * k, instance);
+                ps.setString(2 + 3 * k, metric);
+                ps.setLong(3 + 3 * k, from);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    double[] v = out.computeIfAbsent(rs.getString(1), x -> {
+                        double[] d = new double[days];
+                        Arrays.fill(d, Double.NaN);
+                        return d;
+                    });
+                    int i = (int) (rs.getLong(2) - from / day);
+                    if (i >= 0 && i < days) {
+                        v[i] = rs.getDouble(3);
+                    }
+                }
+            }
+        } catch (SQLException e) {
+            LOG.warn("daily peaks query failed: {}", e.getMessage());
+        }
+        return out;
+    }
+
+    /** Minutes, within the window, with at least one figure at or above the threshold (a pool at its maximum, say). */
+    public synchronized int minutesAtLeast(String instance, String metric, String subject, Duration window, double threshold) {
+        flush();
+        String sql = "SELECT COUNT(DISTINCT ts // 60000) FROM ("
+                + "SELECT ts, value FROM samples WHERE instance = ? AND metric = ? AND subject = ? AND ts >= ? "
+                + "UNION ALL SELECT ts, value FROM samples_1m WHERE instance = ? AND metric = ? AND subject = ? AND ts >= ?) WHERE value >= ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            long from = Instant.now().minus(window).toEpochMilli();
+            for (int k = 0; k < 2; k++) {
+                ps.setString(1 + 4 * k, instance);
+                ps.setString(2 + 4 * k, metric);
+                ps.setString(3 + 4 * k, subject == null ? "" : subject);
+                ps.setLong(4 + 4 * k, from);
+            }
+            ps.setDouble(9, threshold);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 0;
+            }
+        } catch (SQLException e) {
+            LOG.warn("minutes query failed: {}", e.getMessage());
+            return 0;
+        }
     }
 
     /** Average over a window, used as the volume baseline. Null when there is not enough history. */

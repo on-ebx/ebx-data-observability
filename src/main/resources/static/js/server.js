@@ -45,7 +45,7 @@ export function init() {
     var v = { 'obs.server.port': val('srvPort'), 'obs.server.address': val('srvAddr'), 'obs.server.http.enabled': String($('srvHttpOn').checked),
       'obs.server.https.enabled': String($('srvHttpsOn').checked), 'obs.server.https.port': val('srvHttpsPort'), 'obs.server.https.redirect-http': String($('srvRedirect').checked),
       'obs.server.https.key-store': val('srvKs'), 'obs.server.https.key-store-type': $('srvKsType').value, 'obs.server.https.key-alias': val('srvAlias') };
-    if (!$('srvHttpOn').checked && !$('srvHttpsOn').checked) { toast('Keep HTTP or HTTPS on, or the report cannot be reached', true); return; }
+    if (!$('srvHttpOn').checked && !$('srvHttpsOn').checked) { toast('Keep HTTP or HTTPS on, or the dashboard cannot be reached', true); return; }
     if ($('srvKsPwd').value) v['obs.server.https.key-store-password'] = $('srvKsPwd').value;
     api('PUT', 'api/v1/config/values', v).then(function (r) { toast('Saved. Restart the service (scripts\\restart.cmd) to use the new ports.'); renderWarnings(r.warnings || []); loadServer(); })
       .catch(function (e) { toast(e.message, true); });

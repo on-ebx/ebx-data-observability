@@ -23,6 +23,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -83,13 +84,21 @@ public class CollectorService {
     private final DiskProbe disks;
     /** EBX's license and start-up times, from kernel.log */
     private final EbxKernelLog kernel;
+    /** Where the memory left after garbage collection is heading */
+    private final ConnectionWatch connections;
+    private final FileReads files;
+    private final HeapForecast heapForecast;
 
     public CollectorService(ConfigService config, Probes probes, LogTailer logs, ObsStore store,
                             IgnoreRuleService ignore, AlertEngine alerts, ObsMetrics metrics, JmxProbe jmx,
-                            FullEdition full, FailoverService failover, DiskProbe disks, EbxKernelLog kernel) {
+                            FullEdition full, FailoverService failover, DiskProbe disks, EbxKernelLog kernel, HeapForecast heapForecast,
+                            ConnectionWatch connections, FileReads files) {
+        this.connections = connections;
+        this.files = files;
         this.failover = failover;
         this.disks = disks;
         this.kernel = kernel;
+        this.heapForecast = heapForecast;
         int threads = Math.max(1, Math.min(64, config.get().getWorkers()));
         AtomicInteger n = new AtomicInteger();
         this.workers = Executors.newFixedThreadPool(threads, r -> {
@@ -225,6 +234,16 @@ public class CollectorService {
                 } catch (Exception e) {
                     LOG.warn("A collection task did not finish: {}", e.toString());
                 }
+            }
+        }
+        // an environment removed from the settings: its connection and what was kept for it go, so nothing grows over time
+        for (String gone : new ArrayList<>(latest.keySet())) {
+            if (!ids.contains(gone)) {
+                jmx.forget(gone);
+                heapForecast.forget(gone);
+                connections.forget(gone);
+                disks.forget(gone);
+                files.forget(gone);
             }
         }
         latest.keySet().retainAll(ids);
@@ -432,9 +451,10 @@ public class CollectorService {
         }
         s.setLogs(logResult);
         s.setDisks(timed(s, "Disks", () -> disks.check(cfg, in, force)));
-        if (logs.enabled(in)) {
-            s.setEbx(timed(s, "License and start-up", () -> kernel.read(cfg, in)));
-        }
+        // kernel.log, within a time limit (the folder may be a network share): the last figures while it does not answer
+        Snapshot.Ebx before = prev == null ? null : prev.getEbx();
+        s.setEbx(timed(s, "License and start-up", () -> files.within(in.getId() + "|kernel-log", FileReads.LIMIT,
+                () -> Optional.ofNullable(logs.enabled(in) ? kernel.read(cfg, in) : null), first -> Optional.ofNullable(before)).orElse(null)));
         if (s.getLogs().heartbeatMs() != null) {
             store.sample(in.getId(), "db_heartbeat_ms", null, s.getLogs().heartbeatMs());
         }
@@ -468,6 +488,14 @@ public class CollectorService {
             if (Boolean.TRUE.equals(jvm.restarted())) {
                 store.event(in.getId(), "jmx", "jvm", "WARN", "The EBX JVM restarted (uptime went back to " + jvm.uptimeSeconds() + " s)", null, Instant.now());
             }
+            // threads (stuck requests, long EBX tasks, locks), looked at once a minute; and where memory is heading
+            ObsConfig.Thresholds th = cfg.getThresholds();
+            boolean restarted = Boolean.TRUE.equals(jvm.restarted());
+            s.setThreads(timed(s, "Threads", () -> jmx.threads(in, th.getStuckThreadAfter(), th.getExpectedLongWork(), restarted)));
+            if (s.getThreads() != null) {
+                sampleIf(in, "jvm_stuck_threads", (double) s.getThreads().stuck().size());
+            }
+            s.setHeapForecast(heapForecast.update(in.getId(), jvm.oldGenAfterGcPercent(), System.currentTimeMillis(), restarted));
             s.setPlatform(jmx.platform(in, ebxVersion(in)));
             if (s.getPlatform() != null) {
                 sampleIf(in, "machine_free_ram_mb", s.getPlatform().machineFreeRamMb());
@@ -484,6 +512,11 @@ public class CollectorService {
             s.setPlatform(new Snapshot.Platform(ebxVersion(in), null, null, null, null, null, null, null, null,
                     null, null, null, null, null, null, null, null));
         }
+
+        // the database connections per data source (both editions), looked at once a minute
+        boolean jvmUp = "OK".equals(jvm.status());
+        boolean dbUp = s.getDatabase() != null && "UP".equals(s.getDatabase().status());
+        s.setConnections(timed(s, "Database connections", () -> connections.look(cfg, in, s.getThreads(), jvmUp, dbUp)));
 
         if (fullEdition) {
             timed(s, "Database details", () -> {
@@ -538,21 +571,37 @@ public class CollectorService {
 
     private record Counts(int errors, int warnings, int ignored, String lastError) { }
 
+    /**
+     * A log folder that did not answer within {@link FileReads#LIMIT} (a network share that dropped, say): nothing read
+     * this time, said once in the events and the service log; its read ends, and is used, when the folder answers.
+     */
+    private LogTailer.Result stalled(ObsConfig.Instance in, boolean first, String what, String folder) {
+        if (first) {
+            String msg = "The " + what + " (" + folder + ") did not answer within " + FileReads.LIMIT.toSeconds()
+                    + " s; the checks go on without it until it answers (a network share that dropped?).";
+            LOG.warn("{} {}", in.logTag(), msg);
+            store.event(in.getId(), "log-tailer", "service", "WARN", msg, null, Instant.now());
+        }
+        return new LogTailer.Result(List.of(), null, List.of(), null);
+    }
+
     private Snapshot.Logs processLogs(ObsConfig cfg, ObsConfig.Instance in, List<AlertEngine.Candidate> extra) {
-        if (!logs.enabled(in)) {
+        LogTailer.Result r = files.within(in.getId() + "|ebx-logs", FileReads.LIMIT, () -> logs.enabled(in) ? logs.tail(in) : null,
+                first -> stalled(in, first, "EBX log folder", in.getLogDir()));
+        if (r == null) {
             return new Snapshot.Logs(false, 0, 0, 0, null, null);
         }
-        LogTailer.Result r = logs.tail(in);
         Counts c = handle(cfg, in, r, extra, "log-errors:", "log-fatal:");
         return new Snapshot.Logs(true, c.errors(), c.warnings(), c.ignored(), r.maxHeartbeatMs(), c.lastError());
     }
 
     /** The application server's logs (Tomcat, JBoss or Liberty): errors, and requests from its access log. */
     private Snapshot.Tomcat processTomcat(ObsConfig cfg, ObsConfig.Instance in, AppServer server, List<AlertEngine.Candidate> extra) {
-        if (!logs.serverLogsEnabled(in)) {
+        LogTailer.Result r = files.within(in.getId() + "|server-logs", FileReads.LIMIT, () -> logs.serverLogsEnabled(in) ? logs.tailServer(in, server) : null,
+                first -> stalled(in, first, server.label() + " log folder", in.getServer() == null ? null : in.getServer().getLogDir()));
+        if (r == null) {
             return Snapshot.Tomcat.off();
         }
-        LogTailer.Result r = logs.tailServer(in, server);
         Counts c = handle(cfg, in, r, extra, "tomcat-errors:", "tomcat-fatal:");
         LogTailer.Access a = r.access();
         if (a == null) {

@@ -32,7 +32,7 @@ import java.util.function.UnaryOperator;
 
 /**
  * First-run setup: when there is no settings file (or it lists no EBX environment), the
- * browser opens a guided setup instead of the report. It finds the EBX servers running on
+ * browser opens a guided setup instead of the dashboard. It finds the EBX servers running on
  * this machine, tests them, and writes a complete, documented settings file.
  */
 @Service

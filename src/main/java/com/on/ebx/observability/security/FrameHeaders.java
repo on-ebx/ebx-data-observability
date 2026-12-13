@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.function.Supplier;
 
 /**
- * The content security policy, and who may show the report in a frame, read at each response so a change to
+ * The content security policy, and who may show the dashboard in a frame, read at each response so a change to
  * obs.security.embed.allowed-sites applies at once.
  * <ul>
  *   <li>No sites listed (default): only this service's own pages may frame it (frame-ancestors 'self' and

@@ -2,6 +2,7 @@ package com.on.ebx.observability.ebx;
 
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
+import com.on.ebx.observability.config.HttpCalls;
 import org.springframework.stereotype.Component;
 
 import java.io.InputStream;
@@ -100,7 +101,9 @@ public class EbxClient {
             HttpResponse<InputStream> rsp = client(in).send(b.build(), HttpResponse.BodyHandlers.ofInputStream());
             String body;
             try (InputStream in2 = rsp.body()) {
-                byte[] bytes = in2.readNBytes(MAX_BODY + 1);
+                // the request timeout covers the headers only: the body gets what is left of it, then is closed
+                Duration left = timeout.minusNanos(System.nanoTime() - t0);
+                byte[] bytes = HttpCalls.readAtMost(in2, MAX_BODY, left.compareTo(Duration.ofSeconds(1)) < 0 ? Duration.ofSeconds(1) : left);
                 if (bytes.length > MAX_BODY) {
                     return new Result(rsp.statusCode(), null, elapsed(t0), "Response larger than " + (MAX_BODY / 1024 / 1024) + " MB; not read");
                 }

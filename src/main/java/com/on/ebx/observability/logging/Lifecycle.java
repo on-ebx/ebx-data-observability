@@ -10,11 +10,16 @@ import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
+import java.io.PrintStream;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.stream.Collectors;
 
-/** The start-up and shut-down lines of the service log (obs.logging.level=info or debug). */
+/**
+ * The start-up and shut-down lines of the service log (obs.logging.level=info or debug). The start-up line is also
+ * printed on the console (console.log of the start scripts) when the log leaves it out, so the scripts can tell
+ * the service started even without curl or wget.
+ */
 @Component
 public class Lifecycle {
 
@@ -44,12 +49,23 @@ public class Lifecycle {
         String envs = c.getInstances().stream()
                 .map(i -> i.getId() + (i.isEnabled() ? "" : " (off)"))
                 .collect(Collectors.joining(", "));
-        LOG.info("STARTED {}{} ({} edition) on {}{} | settings {} | data {} | {} environment(s){} | Java {}, PID {}",
+        String line = String.format("STARTED %s%s (%s edition) on %s%s | settings %s | data %s | %d environment(s)%s | Java %s, PID %d",
                 c.appName(), version == null ? "" : " " + version, c.isFullEdition() ? "Full" : "Lite",
                 p == null || p.http() == null ? "" : "http port " + p.http(),
                 p == null || p.https() == null ? "" : (p.http() == null ? "" : " and ") + "https port " + p.https(),
                 config.file(), c.getHome(), c.getInstances().size(), envs.isEmpty() ? "" : ": " + envs,
                 Runtime.version(), ProcessHandle.current().pid());
+        announce(LOG, System.out, line);
+    }
+
+    /** The line in the log when it takes info lines; otherwise on the console alone (never twice). */
+    static void announce(Logger log, PrintStream console, String line) {
+        if (log.isInfoEnabled()) {
+            log.info("{}", line);
+        } else {
+            console.println(line);
+            console.flush();
+        }
     }
 
     @EventListener(ContextClosedEvent.class)

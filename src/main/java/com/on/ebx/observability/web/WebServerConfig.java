@@ -34,7 +34,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * Ports of the report, from ebx-data-observability.properties (read at start):
+ * Ports of the dashboard, from ebx-data-observability.properties (read at start):
  * <pre>
  *   obs.server.port=48090                 HTTP
  *   obs.server.https.enabled=true        adds HTTPS on obs.server.https.port (8443)
@@ -44,7 +44,7 @@ import java.util.stream.Collectors;
  * The certificate is a PKCS12 (or JKS) key store; its password may be plain text,
  * ENC(...) or a reference like every other password. A key store that cannot be
  * opened never stops the service: HTTPS is left off, an error is logged and shown
- * on the Configuration screen, and the report stays reachable over HTTP.
+ * on the Configuration screen, and the dashboard stays reachable over HTTP.
  */
 @Configuration
 public class WebServerConfig {
@@ -99,7 +99,7 @@ public class WebServerConfig {
             }
             String problem = checkKeyStore(https, secrets);
             if (problem != null) {
-                LOG.error("HTTPS is not started: {} The report stays on HTTP port {}.", problem, httpPort);
+                LOG.error("HTTPS is not started: {} The dashboard stays on HTTP port {}.", problem, httpPort);
                 factory.setPort(httpPort);
                 ports = new Ports(httpPort, null, problem);
                 return;
@@ -112,12 +112,12 @@ public class WebServerConfig {
                 applySsl(c, https, password);
                 factory.addAdditionalConnectors(c);
                 ports = new Ports(httpPort, https.getPort(), null);
-                LOG.info("Report on http port {} and https port {}", httpPort, https.getPort());
+                LOG.info("Dashboard on http port {} and https port {}", httpPort, https.getPort());
             } else {
                 factory.setPort(https.getPort());
                 factory.addConnectorCustomizers(c -> applySsl(c, https, password));
                 ports = new Ports(null, https.getPort(), null);
-                LOG.info("Report on https port {} only", https.getPort());
+                LOG.info("Dashboard on https port {} only", https.getPort());
             }
         };
     }

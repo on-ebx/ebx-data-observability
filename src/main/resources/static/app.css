@@ -192,6 +192,43 @@ td input, td select { padding: 4px 6px; font-size: 13px; }
 .facts .v { font-weight: 700; text-align: right; min-width: 0; overflow-wrap: anywhere; }
 .gauge { display: flex; gap: 14px; align-items: center; margin-bottom: 8px; }
 .gauge:last-child { margin-bottom: 0; }
+/* the database connections per data source: a bar of active, idle, stale and idle-in-transaction connections */
+.dslist { display: grid; gap: 14px; }
+.dsblock + .dsblock { border-top: 1px solid var(--line); padding-top: 12px; }
+.dshead { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.chip.dsrepo { background: var(--main-soft, #EEF); color: var(--main); }
+.cbar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: #EEEEF2; gap: 1px; }
+.cbar i { display: block; height: 100%; min-width: 3px; }
+.c-act { background: var(--blue); }
+.c-idle { background: #9BB7F0; }
+.c-stale { background: #E3A008; }
+.c-tx { background: var(--crit); }
+.clegend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); margin-top: 5px; }
+.clegend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.peaks { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: end; margin-top: 10px; font-size: 13px; }
+.peaks .k { color: var(--muted); }
+.pbars { display: flex; gap: 4px; align-items: flex-end; height: 28px; }
+.pbars i { flex: 1; background: var(--blue); opacity: .75; border-radius: 2px 2px 0 0; min-height: 0; }
+/* the out-of-memory forecast under the memory rings */
+.facts.forecast { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line, #EEEEF2); }
+/* stuck threads and long tasks: what each waits on, its stack on demand */
+table.threads td { vertical-align: top; }
+table.threads .mono { font-size: 12px; word-break: break-all; }
+/* on a phone each thread is a small card: name and time, then what it waits on, then where */
+@media (max-width: 600px) {
+  table.threads thead { display: none; }
+  table.threads tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; padding: 8px 0; border-bottom: 1px solid #F0F0F4; }
+  table.threads td { display: block; padding: 0; border: 0; }
+  table.threads td:nth-child(3), table.threads td:nth-child(4) { grid-column: 1 / -1; }
+}
+.chip.cause { background: #EEEEF2; color: var(--text); }
+.chip.cause.database { background: #E8F0FE; color: #1A56B8; }
+.chip.cause.lock { background: var(--crit-bg); color: var(--crit); }
+.chip.cause.network { background: var(--warn-bg); color: var(--warn); }
+.chip.expected { background: var(--ok-bg); color: var(--ok); font-size: 10.5px; vertical-align: 1px; }
+details.tstack { display: block; margin-top: 4px; }
+details.tstack summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+details.tstack pre { margin: 6px 0 0; padding: 8px 10px; max-height: 220px; overflow: auto; font-size: 11.5px; line-height: 1.45; background: var(--bg, #F7F7FA); border-radius: 8px; white-space: pre; }
 .gauge svg { width: 68px; height: 68px; flex: none; }
 .gauge .gv { font-size: 16px; font-weight: 700; }
 .gauge .gl { color: var(--muted); font-size: 12px; }
@@ -204,6 +241,17 @@ td input, td select { padding: 4px 6px; font-size: 13px; }
 .adv .ic.WARNING { color: var(--warn); }
 .adv .ic.INFO { color: var(--info); }
 .adv .fix { color: #145C40; font-size: 13px; }
+.adv { grid-template-columns: 24px 1fr auto; }
+/* hide an item: a quiet link that shows on hover (always on touch screens), then a small panel to choose for how long */
+.adv .hidebtn { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; color: var(--muted); opacity: 0; transition: opacity .15s; align-self: start; padding-top: 3px; }
+.adv:hover .hidebtn, .adv .hidebtn:focus { opacity: 1; }
+@media (hover: none) { .adv .hidebtn { opacity: 1; } }
+.hidepanel { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; padding: 8px 10px; background: #F7F7FA; border-radius: 8px; font-size: 13px; }
+.hidepanel select { width: auto; padding: 3px 8px; font-size: 12.5px; }
+.hidepanel .hint { flex-basis: 100%; margin-top: 0; }
+details.hiddenadv { margin-top: 8px; border-top: 1px solid #F0F0F4; padding-top: 8px; }
+details.hiddenadv summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+details.hiddenadv .hrow { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; padding: 8px 0 0 24px; font-size: 13px; }
 
 /* charts */
 .charttools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }

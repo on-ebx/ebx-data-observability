@@ -35,7 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * The whole service started on a random port against the fake EBX:
- * security roles, the report API, configuration changes, Prometheus and MCP.
+ * security roles, the dashboard API, configuration changes, Prometheus and MCP.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ApplicationIT {
@@ -177,7 +177,7 @@ class ApplicationIT {
     void peopleSignInOnThePageAndCanSignOut() throws Exception {
         HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
         String base = "http://localhost:" + port;
-        // a browser opening the report: the sign-in page, not a password box
+        // a browser opening the dashboard: the sign-in page, not a password box
         HttpResponse<String> page = http.send(HttpRequest.newBuilder(URI.create(base + "/")).header("Accept", "text/html").build(),
                 HttpResponse.BodyHandlers.ofString());
         assertThat(page.statusCode()).isEqualTo(302);
@@ -239,6 +239,41 @@ class ApplicationIT {
         // a link or an image on another site cannot ask any more
         assertThat(viewer().getForEntity("/api/v1/ai/summary").getStatusCode().is2xxSuccessful()).isFalse();
         assertThat(anonymous().postForEntity("/api/v1/ai/summary", null).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void itemsOfWhatNeedsAttentionAreHiddenForEveryoneByAdminsOrByEachUserForThemselves() throws Exception {
+        Map<String, Object> form = Map.of("key", "database.stale-connections",
+                "instance", "it", "text", "6 connections of Repository database have been idle for more than 30 min.", "level", "INFO", "value", 6, "days", 3);
+        // a viewer may hide for themselves, not for everyone
+        assertThat(viewer().postForEntity("/api/v1/admin/hidden-advice", form).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(viewer().postForEntity("/api/v1/me/hidden-advice", form).getStatusCode()).isEqualTo(HttpStatus.OK);
+        JsonNode v = mapper.readTree(viewer().getForObject("/api/v1/hidden-advice"));
+        assertThat(v.path("mine")).hasSize(1);
+        assertThat(v.path("team")).isEmpty();
+        // the admin hides it for everyone, for good, in all environments
+        Map<String, Object> all = new java.util.HashMap<>(form);
+        all.put("instance", "*");
+        all.put("days", 0);
+        assertThat(admin().postForEntity("/api/v1/admin/hidden-advice", all).getStatusCode()).isEqualTo(HttpStatus.OK);
+        JsonNode a = mapper.readTree(viewer().getForObject("/api/v1/hidden-advice"));
+        assertThat(a.path("team").get(0).path("until").isNull()).isTrue();
+        assertThat(a.path("team").get(0).path("by").asString()).isEqualTo("admin");
+        // wrong days or an unknown environment are refused
+        Map<String, Object> bad = new java.util.HashMap<>(form);
+        bad.put("days", 2);
+        assertThat(admin().postForEntity("/api/v1/admin/hidden-advice", bad).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        bad.put("days", 1);
+        bad.put("instance", "nowhere");
+        assertThat(admin().postForEntity("/api/v1/me/hidden-advice", bad).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        // shown again
+        String key = (String) form.get("key");
+        assertThat(admin().delete("/api/v1/admin/hidden-advice?key=" + key + "&instance=*").getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(viewer().delete("/api/v1/me/hidden-advice?key=" + key + "&instance=it").getStatusCode()).isEqualTo(HttpStatus.OK);
+        JsonNode none = mapper.readTree(viewer().getForObject("/api/v1/hidden-advice"));
+        assertThat(none.path("team")).isEmpty();
+        assertThat(none.path("mine")).isEmpty();
+        assertThat(viewer().getForObject("/api/v1/events?q=Hidden")).contains("Hidden");
     }
 
     @Test

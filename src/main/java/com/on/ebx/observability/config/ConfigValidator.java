@@ -58,7 +58,7 @@ public class ConfigValidator {
     private volatile boolean encryptedMode;
 
     /**
-     * Same as {@link #validate} for the live configuration, reused for a few seconds: the report
+     * Same as {@link #validate} for the live configuration, reused for a few seconds: the dashboard
      * asks for the warnings on every refresh of every open browser.
      */
     public List<Warning> validateCached(ObsConfig c, String loadError) {
@@ -72,21 +72,21 @@ public class ConfigValidator {
         return w;
     }
 
-    /** Sites allowed to show the report in a frame (obs.security.embed.*). */
+    /** Sites allowed to show the dashboard in a frame (obs.security.embed.*). */
     private static void embed(ObsConfig c, List<Warning> w) {
         ObsConfig.Embed e = c.getSecurity().getEmbed();
         String p = "obs.security.embed";
         for (String bad : e.invalidSites()) {
             w.add(new Warning(Level.WARNING, p + ".allowed-sites", "'" + bad + "' is not a site (for example https://ebx.mycompany.com:8443"
-                    + " or https://*.mycompany.com); it is left out, so it cannot show the report in a frame."));
+                    + " or https://*.mycompany.com); it is left out, so it cannot show the dashboard in a frame."));
         }
         if (e.isCrossSite() && e.sites().isEmpty()) {
-            w.add(new Warning(Level.WARNING, p + ".cross-site", "Frames from another domain are on, but no site is allowed to show the report "
+            w.add(new Warning(Level.WARNING, p + ".cross-site", "Frames from another domain are on, but no site is allowed to show the dashboard "
                     + "in a frame: list it in " + p + ".allowed-sites."));
         }
         if (e.isCrossSite() && !c.getServer().getHttps().isEnabled()) {
             w.add(new Warning(Level.WARNING, p + ".cross-site", "A frame on another domain needs HTTPS: browsers send the sign-in cookie there "
-                    + "only over HTTPS. Switch HTTPS on (Configuration > Server and storage) or serve the report through an HTTPS proxy, or keep the sites on this service's domain."));
+                    + "only over HTTPS. Switch HTTPS on (Configuration > Server and storage) or serve the dashboard through an HTTPS proxy, or keep the sites on this service's domain."));
         }
     }
 
@@ -176,7 +176,7 @@ public class ConfigValidator {
             ObsConfig.Jmx jmx = in.getJmx();
             if (jmx != null && jmx.isEnabled()) {
                 if (jmx.isLocal()) {
-                    // local attach: nothing to validate here; the Test button and the report show whether the JVM was found
+                    // local attach: nothing to validate here; the Test button and the dashboard show whether the JVM was found
                 } else if (jmx.serviceUrl() == null) {
                     w.add(new Warning(Level.ERROR, p + ".jmx", "JMX is on but neither jmx.local=true, jmx.url nor jmx.port is set."));
                 } else if (!jmx.serviceUrl().startsWith("service:jmx:")) {
@@ -352,6 +352,17 @@ public class ConfigValidator {
         if (th.getLicenseCriticalDays() < 0 || th.getLicenseWarningDays() < th.getLicenseCriticalDays()) {
             w.add(new Warning(Level.WARNING, "obs.thresholds.license-warning-days", "License days: the warning ("
                     + th.getLicenseWarningDays() + ") must be at least the critical level (" + th.getLicenseCriticalDays() + "), and both 0 or more (default 30 and 7)."));
+        }
+        if (th.getStuckThreadAfter() == null || th.getStuckThreadAfter().toSeconds() < 60) {
+            w.add(new Warning(Level.WARNING, "obs.thresholds.stuck-thread-after", "Stuck threads: the limit must be at least 1 minute (default 5m); "
+                    + "threads are looked at once a minute."));
+        }
+        if (th.getIdleInTransactionAfter() == null || th.getIdleInTransactionAfter().toSeconds() < 60) {
+            w.add(new Warning(Level.WARNING, "obs.thresholds.idle-in-transaction-after", "Idle transactions: the limit must be at least 1 minute (default 10m); "
+                    + "connections are looked at once a minute."));
+        }
+        if (th.getStaleConnectionAfter() == null || th.getStaleConnectionAfter().toSeconds() < 60) {
+            w.add(new Warning(Level.WARNING, "obs.thresholds.stale-connection-after", "Stale connections: the limit must be at least 1 minute (default 30m)."));
         }
         if (th.getDiskInterval() != null && th.getDiskInterval().toSeconds() < 10) {
             w.add(new Warning(Level.WARNING, "obs.thresholds.disk-interval", "The disks are checked more often than every 10 s; "
@@ -638,7 +649,7 @@ public class ConfigValidator {
         }
         if (!https.isEnabled()) {
             if (!srv.getHttp().isEnabled()) {
-                w.add(new Warning(Level.ERROR, "obs.server.http.enabled", "HTTP is off but HTTPS is not on; the report would not be reachable, so HTTP stays on."));
+                w.add(new Warning(Level.ERROR, "obs.server.http.enabled", "HTTP is off but HTTPS is not on; the dashboard would not be reachable, so HTTP stays on."));
             }
             return;
         }

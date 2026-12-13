@@ -8,16 +8,16 @@ monitoring server. Nothing is installed inside EBX.
 | File | Purpose |
 |---|---|
 | `ebx-data-observability.jar` | The application. It is in the release zip; in the project, `scripts/` runs these scripts with `target/ebx-data-observability.jar` and the project folder (`OBS_BASE`), so the jar is never stored twice |
-| `start.bat` / `start.sh` | Start in the background, wait until the report answers, open the browser |
+| `start.bat` / `start.sh` | Start in the background, wait until the dashboard answers, open the browser |
 | `stop.bat` / `stop.sh` | Stop politely (it saves what it holds), force after 30 seconds |
 | `restart.bat` / `restart.sh` | Stop, then start |
-| `status.bat` / `status.sh` | Running or not, and whether the report answers (exit code 0 when healthy) |
+| `status.bat` / `status.sh` | Running or not, and whether the dashboard answers (exit code 0 when healthy) |
 | `encrypt.bat` / `encrypt.sh` | Password tools: `encrypt`, `genkey <file>`, `verify` |
 | `start-options.properties` | Port, data folder and Java options used by the scripts (`port=`, `home=`, `java-options=`), over the settings file |
 | `bin/` | Shared script code (not run directly) |
 | `service/` | Run as a service: Windows (WinSW), Linux (systemd), macOS (launchd) |
 | `ebx-data-observability.properties.example` | In the release zip: every setting, documented, for servers set up by editing a file |
-| `EBX Observability - User Guide.pdf` | In the release zip: the user guide (reading the report, configuration, common situations) |
+| `EBX Observability - User Guide.pdf` | In the release zip: the user guide (reading the dashboard, configuration, common situations) |
 
 Created at the first start, in this folder: `ebx-data-observability.properties` (your settings) and
 `observability-data/` (history, logs, secrets). To move or back up an installation, copy the whole folder.
@@ -26,13 +26,15 @@ Created at the first start, in this folder: `ebx-data-observability.properties` 
 
 - **Java 17 or later** (Java 21 recommended). A JRE is enough. To read memory from an EBX on the same machine without a JMX port,
   the service uses the JDK's Attach API when it runs on a JDK, and a built-in backup (Byte Buddy) on a JRE.
+  Run it as the same OS user and primary group as EBX (or as root); on Linux with a JRE and a `/tmp` mounted `noexec`,
+  add `-Djna.tmpdir=<a folder that allows running programs>` to `java-options=` of `start-options.properties`.
   The scripts look for Java in this order:
   1. a runtime copied into `jre/` in this folder (makes the package fully self-contained),
   2. `JAVA_HOME`,
   3. `java` on the `PATH`.
 - Network access from this machine to each EBX (its HTTP or HTTPS port) and, optionally, to its repository
   database and JMX port.
-- One free port for the report: 48090 by default (`obs.server.port`).
+- One free port for the dashboard: 48090 by default (`obs.server.port`).
 
 ## Install and first start
 
@@ -62,6 +64,7 @@ First start: open the guided setup
   from another machine: http://monitor-01:48090/setup.html?token=3f9c...e1
 ```
 
+No desktop in the terminal (SSH, a server): the script prints the address to open instead of opening a browser.
 Open the second one from your own computer. The token works only until the setup is saved; after that,
 only a signed-in admin can change settings. You can also skip the setup: copy
 `ebx-data-observability.properties.example` to `ebx-data-observability.properties`, edit it, then start.
@@ -85,7 +88,7 @@ Optional environment variables, read by every script:
 | Variable | Default | Purpose |
 |---|---|---|
 | `OBS_CONFIG` | `./ebx-data-observability.properties` | Use a settings file elsewhere |
-| `OBS_JAVA_OPTS` | `java-options=` of `start-options.properties` (`-Xms256m -Xmx2g`) | Java options, for one run or a service |
+| `OBS_JAVA_OPTS` | `java-options=` of `start-options.properties` (`-Xms256m -Xmx1g`) | Java options, for one run or a service |
 | `OBS_MASTER_KEY` | | Master key for `ENC(...)` passwords; when not set, the service uses the key file `secrets/master.key` in its home folder (created at the first start) |
 | `OBS_PORT` | `port=` of `start-options.properties` | Same as `--port` |
 | `OBS_HOME` | `home=` of `start-options.properties` | Same as `--home`: the folder for data and logs |
@@ -95,7 +98,7 @@ Logs: `observability-data/logs/` (`ebx-data-observability.log`, and `console.log
 
 **Disks of EBX:** the EBX repository and log folders are checked every minute: space, how fast they fill, and a disk test in a `disk-test` folder the service makes inside each (a small file written and forced to the disk, read back and deleted). The service's account needs write access to them; untick **Test the disks of the repository and log folders** in the environment (**Configuration → Edit**) to turn the test off. Read and write limits (2 ms, 10 ms by default) are in **Configuration → Monitoring**. Run this service on the EBX server to measure its own disks rather than a network share.
 
-**Port, data folder and memory:** `start-options.properties` next to the scripts holds them (`port=48090`, `home=observability-data`, `java-options=-Xms256m -Xmx2g`) and every script reads it; its values win over `obs.server.port` and `obs.home` of the settings file. Change a value and restart; empty a value (`port=`) to use the settings file instead. A relative `home` is inside this folder.
+**Port, data folder and memory:** `start-options.properties` next to the scripts holds them (`port=48090`, `home=observability-data`, `java-options=-Xms256m -Xmx1g`) and every script reads it; its values win over `obs.server.port` and `obs.home` of the settings file. Change a value and restart; empty a value (`port=`) to use the settings file instead. A relative `home` is inside this folder.
 
 For one run, `start` notes a `--port` / `--home` it was given in `ebx-data-observability.run.cmd` (`.run` on macOS and Linux) next to the scripts: `stop`, `status` and a plain `restart` then find the service by themselves, and `restart` starts it again with the same port and folder. `restart --port …` or `--home …` changes them; a plain `start` uses the settings file again.
 
@@ -120,9 +123,17 @@ history stay: they are in `ebx-data-observability.properties` and `observability
 - **New:** the EBX license of each environment (days left, end date, warning and critical alerts) and the EBX
   start-up time (last, and average of the last 10), read from `kernel.log`; the MCP server switched on or off from
   Configuration → AI, without a restart.
+- **New:** stuck requests (waiting for the database, a lock or an outside call for 5 minutes) raise an alert, with what
+  each waits on; long work (add-ons such as Match and Merge, EBX tasks) is shown for information only; a memory forecast
+  from what is left after each clean-up, for information.
+- **New:** the database connections per data source (both editions): pool use and settings, and active, idle, stale and
+  idle-in-transaction sessions in the database, with suggestions; a warning for a transaction left open for 10 minutes.
+- **New:** hide an item of What needs attention for 1, 3 or 7 days or for good, for everyone (administrators) or only for
+  oneself; it comes back early if it gets worse.
 - **Improved:** the top of an environment's details (name, state colour, license circle); AI answers end with a
   reminder that they can contain mistakes; the limits in Configuration → Monitoring in three groups.
 - **Improved:** the first-run setup's Alerts step (same address for warnings, mail server presets and a test email).
+- **Fixed:** Deadlocked threads showed 0 when the JMX user could only read; it now shows "not checked".
 - **Fixed:** port 465 mail servers (SSL); the version of an EBX 5 environment was not shown; Turn alerts off / on, its dialog and the Alerts off notes, and the advice in What needs attention, were
   in English only (in French a sentence could come out half translated); now also in French and Spanish.
 

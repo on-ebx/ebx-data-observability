@@ -1,5 +1,6 @@
 package com.on.ebx.observability.collect;
 
+import com.on.ebx.observability.config.EbxPropertiesReader;
 import com.on.ebx.observability.config.ObsConfig;
 
 import java.util.ArrayList;
@@ -163,6 +164,24 @@ public final class Advisor {
                     "Ask your ON EBX contact for a new license key, and put it in the license file EBX reads (ebx.license.file in "
                             + "ebx.properties). EBX checks the license when it starts."));
         }
+        Snapshot.Threads tr = s.getThreads();
+        if (tr != null && !tr.checked()) {
+            a.add("readonly".equals(tr.notChecked())
+                    ? new Snapshot.Advice("INFO", "threads", "Deadlocks and stuck threads are not looked for: the JMX user may only read.",
+                        "Give the JMX user read and write access (readwrite in jmxremote.access), or use JMX on the same machine (jmx.local=true). "
+                                + "Looking at threads only reads them: nothing changes in EBX.")
+                    : new Snapshot.Advice("INFO", "threads", "Deadlocks and stuck threads could not be looked for over JMX.",
+                        "Check the JMX settings of this environment; it is tried again every minute."));
+        }
+        if (tr != null && tr.stuck() != null && !tr.stuck().isEmpty()) {
+            int n = tr.stuck().size();
+            String after = human(cfg.getThresholds().getStuckThreadAfter().toSeconds());
+            a.add(new Snapshot.Advice(n >= 10 ? "ERROR" : "WARNING", "threads",
+                    n == 1 ? "1 request thread has been stuck for more than " + after + "." : n + " request threads have been stuck for more than " + after + ".",
+                    "See below what each waits for: the database (look at its long queries and locks), a lock (the thread holding it is named) "
+                            + "or an outside call. Take a thread dump in Diagnostics before restarting EBX, for support."));
+        }
+        a.addAll(connectionAdvice(cfg, in.getEnvironment(), s.getConnections()));
         Snapshot.Reclaim rc = s.getReclaim();
         if (rc != null && "OK".equals(rc.status()) && rc.reclaimableMb() != null && cfg.isFullEdition()
                 && rc.reclaimableMb() >= cfg.getFull().getDatabase().getReclaimNoteMb()) {
@@ -176,6 +195,114 @@ public final class Advisor {
                     a.add(new Snapshot.Advice("WARNING", "timing", name + " took " + String.format("%.1f s", ms / 1000d) + ".",
                             "EBX or the database answers slowly. Check heap, GC and " + srv + " threads; the check is cut off at the environment timeout ("
                                     + in.getTimeout().toSeconds() + " s).")));
+        }
+        return a;
+    }
+
+    /** A pool allowing at least this many connections is worth sizing down when it never uses a quarter of them. */
+    static final int LARGE_POOL = 20;
+    /** Days of figures needed before a pool's size is judged. */
+    static final int SIZING_DAYS = 3;
+
+    /**
+     * Suggestions on the database connections of EBX, per data source (see {@link ConnectionWatch}): a pool instead of
+     * ebx.properties, transactions left open, stale connections, a pool too large or too small for what EBX used over
+     * the last days, how a pool is set, the database close to its limit, and sessions the pool does not explain.
+     */
+    static List<Snapshot.Advice> connectionAdvice(ObsConfig cfg, Snapshot.Connections cs) {
+        return connectionAdvice(cfg, null, cs);
+    }
+
+    /**
+     * The same, for an environment of this type (dev, test, uat, prod...). An H2 repository is for development: on a
+     * dev environment nothing is said of it (connecting without a pool is fine there); elsewhere the advice is to move to
+     * a production database with a pool, instead of a pool in front of H2.
+     */
+    static List<Snapshot.Advice> connectionAdvice(ObsConfig cfg, String environment, Snapshot.Connections cs) {
+        List<Snapshot.Advice> a = new ArrayList<>();
+        if (cs == null) {
+            return a;
+        }
+        String repoProduct = cs.dataSources().stream().filter(Snapshot.DataSourceUse::repository).map(Snapshot.DataSourceUse::product)
+                .filter(x -> x != null).findFirst().orElse(null);
+        boolean h2 = "h2".equals(repoProduct);
+        boolean dev = environment != null && (environment.trim().equalsIgnoreCase("dev") || environment.trim().equalsIgnoreCase("development"));
+        if (h2 && !dev) {
+            boolean prod = environment != null && (environment.trim().equalsIgnoreCase("prod") || environment.trim().equalsIgnoreCase("production"));
+            a.add(new Snapshot.Advice(prod ? "WARNING" : "INFO", "database", "The EBX repository is an H2 database: H2 is meant for development and evaluation.",
+                    "For a shared environment (test, UAT, production), move the repository to PostgreSQL, Oracle or SQL Server, reached through "
+                            + "a connection pool of the application server (the data source jdbc/EBX_REPOSITORY). Plan the move of the content with ON EBX support."));
+        }
+        if ("direct".equals(cs.mode()) && !h2) {
+            a.add(new Snapshot.Advice("INFO", "database", "EBX connects to its repository from ebx.properties (ebx.persistence.url), without a connection pool of the application server.",
+                    "Define the data source jdbc/EBX_REPOSITORY with a pool in the application server (Tomcat: conf/context.xml or the context file of EBX), "
+                            + "then remove ebx.persistence.url from ebx.properties. A pool can be sized, tests its connections, recovers after a database "
+                            + "restart, and this service can then show how it is used."));
+        }
+        if (cs.waiting() >= 2) {
+            a.add(new Snapshot.Advice("WARNING", "database", cs.waiting() + " threads are waiting for a database connection.",
+                    "The pool is full: raise its maximum, or find the requests that hold connections for long (Stuck threads, and the database's long queries)."));
+        }
+        String stale = human(cfg.getThresholds().getStaleConnectionAfter().toSeconds());
+        for (Snapshot.DataSourceUse d : cs.dataSources()) {
+            String n = d.name();
+            Snapshot.Sessions ss = d.sharedWith() == null ? d.sessions() : null;
+            Snapshot.Pool p = d.pool();
+            if (ss != null && "OK".equals(ss.status())) {
+                if (ss.idleInTransaction() > 0 && ss.oldestIdleInTransactionSeconds() != null
+                        && ss.oldestIdleInTransactionSeconds() >= cfg.getThresholds().getIdleInTransactionAfter().toSeconds()) {
+                    String age = human(ss.oldestIdleInTransactionSeconds());
+                    a.add(new Snapshot.Advice("WARNING", "database", ss.idleInTransactionHost() != null
+                            ? "A connection of " + n + " from " + ss.idleInTransactionHost() + " has been idle in a transaction for " + age + "."
+                            : "A connection of " + n + " has been idle in a transaction for " + age + ".",
+                            "Some code opened a transaction and did not end it: it holds locks, so other requests wait, and on PostgreSQL it stops the "
+                                    + "database's clean-up. A thread dump in Diagnostics shows which code; if it stays, end that session in the database."));
+                }
+                if (ss.stale() >= 5) {
+                    a.add(new Snapshot.Advice("INFO", "database", ss.stale() + " connections of " + n + " have been idle for more than " + stale + ".",
+                            p != null ? "The pool keeps more connections than EBX needs: let it close idle ones (Tomcat: timeBetweenEvictionRunsMillis and "
+                                    + "minEvictableIdleTimeMillis, or a lower maxIdle; JBoss: idle-timeout-minutes)."
+                                    : "EBX keeps them open itself: a pool of the application server can close idle connections."));
+                }
+                if (ss.databaseMax() != null && ss.databaseMax() > 0 && ss.databaseTotal() != null && ss.databaseTotal() * 10 >= ss.databaseMax() * 9) {
+                    a.add(new Snapshot.Advice("WARNING", "database", "The database holds " + ss.databaseTotal() + " of its " + ss.databaseMax() + " connections.",
+                            "New connections will soon be refused: lower the pools of EBX and of other programs, or raise the database's limit "
+                                    + "(max_connections on PostgreSQL, sessions on Oracle)."));
+                }
+                if (p != null && p.max() != null && p.max() > 0 && ss.total() > p.max() + 2 && ss.byHost().isEmpty()) {
+                    a.add(new Snapshot.Advice("INFO", "database", "The database shows " + ss.total() + " sessions of the user of " + n
+                            + ", more than its pool allows (" + p.max() + ").",
+                            "Another program, or another EBX, signs in with the same database user: give each its own user, so their connections can be told apart."));
+                }
+            } else if (ss != null && "NOT_CHECKED".equals(ss.status())) {
+                a.add(new Snapshot.Advice("INFO", "database", "The connections of " + n + " could not be looked at in the database.", ss.error()));
+            }
+            if (p == null) {
+                continue;
+            }
+            if (p.max() != null && p.max() > 0 && d.fullMinutes() >= 3) {
+                a.add(new Snapshot.Advice("WARNING", "database", n + " was full for " + d.fullMinutes() + " minutes in the last 24 hours.",
+                        "Requests then wait for a connection. Raise its maximum, or look at the slow queries that hold connections "
+                                + "(Stuck threads, and the database's long queries)."));
+            } else if (p.max() != null && p.max() >= LARGE_POOL && d.peakDays() >= SIZING_DAYS) {
+                double peak = d.dailyPeaks().stream().filter(v -> v != null).mapToDouble(Double::doubleValue).max().orElse(0);
+                if (peak * 4 <= p.max()) {
+                    long suggest = Math.max(10, Math.round(Math.ceil(peak * 2 / 5) * 5));
+                    a.add(new Snapshot.Advice("INFO", "database", "In " + d.peakDays() + " days " + n + " never had more than " + Math.round(peak)
+                            + " connections in use; its maximum is " + p.max() + ".",
+                            "A maximum of about " + suggest + " is enough and frees database resources."));
+                }
+            }
+            if (Boolean.FALSE.equals(p.validates())) {
+                a.add(new Snapshot.Advice("INFO", "database", n + " does not test its connections before use.",
+                        "After a database restart or a network cut EBX would get broken connections: set testOnBorrow=true with validationQuery="
+                                + EbxPropertiesReader.validationQuery("jdbc:" + (d.product() == null ? "postgresql" : d.product()) + ":") + " (Tomcat), "
+                                + "or validate-on-match (JBoss)."));
+            }
+            if (p.maxWaitMs() != null && p.maxWaitMs() < 0) {
+                a.add(new Snapshot.Advice("INFO", "database", "Requests wait without limit when " + n + " is full.",
+                        "Set maxWaitMillis (Tomcat), for example 30000, so a request fails with a clear error instead of hanging."));
+            }
         }
         return a;
     }
@@ -257,4 +384,5 @@ public final class Advisor {
         }
         return (seconds / 86400) + " days";
     }
+
 }

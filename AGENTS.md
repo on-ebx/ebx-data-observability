@@ -7,7 +7,7 @@ Cursor and other assistants read `AGENTS.md` directly. Step-by-step recipes for 
 ## What this is
 
 An ON EBX accelerator: a standalone Spring Boot service that watches one or many EBX environments from the outside
-(REST, log folders, JMX, a read-only database ping) and shows a live report, alerts, diagnostics and AI summaries.
+(REST, log folders, JMX, a read-only database ping) and shows a live dashboard, alerts, diagnostics and AI summaries.
 Nothing is installed inside EBX, and the EBX account it uses is read-only.
 
 - Java 17 or later (compiled for 17, built and tested on 17 and 21: use no API newer than Java 17), Spring Boot 4.2 (Spring Framework 7, Spring Security 7, Tomcat 11), Maven, DuckDB for the history.
@@ -111,7 +111,8 @@ the `EBX Observability - User Guide.pdf` at the root, made from it (LibreOffice:
 Release notes: every change adds a line to **Release notes** in README.md, under the next version (New, Improved,
 Fixed, and Upgrading when something behaves differently for an administrator), and the short list in
 `src/main/dist/README.md`. The user guide and the online guide have a Release notes chapter for what people see on the
-screens. The version is the one in `pom.xml`; the release tag is `v<version>`.
+screens. The version is the one in `pom.xml`; the release tag is `v<version>`, made by the maintainer with
+`scripts/release.sh` (or `scripts\release.cmd`), never by an assistant.
 
 ## Way of working
 

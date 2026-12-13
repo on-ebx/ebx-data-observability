@@ -1,5 +1,5 @@
 # Shows the service log live while EBX Data Observability starts and runs (start.bat --logs).
-# Prints the log from its first line, says when the report answers, and keeps following new lines.
+# Prints the log from its first line, says when the dashboard answers, and keeps following new lines.
 # Ctrl+C stops showing the log only: the service runs on in the background.
 param(
     [Parameter(Mandatory = $true)][string]$Log,
@@ -84,7 +84,7 @@ while ($true) {
                 Write-Host "Running: $Url" -ForegroundColor Green
                 if ($OpenBrowser) { Start-Process $Url }
             } elseif (((Get-Date) - $started).TotalSeconds -gt $TimeoutSeconds) {
-                Write-Host "The report has not answered for $TimeoutSeconds seconds; still showing the log." -ForegroundColor Yellow
+                Write-Host "EBX Observability has not answered for $TimeoutSeconds seconds; still showing the log." -ForegroundColor Yellow
                 $started = [datetime]::MaxValue.AddYears(-1)
             }
         }

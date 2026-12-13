@@ -12,6 +12,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
+# The same OS user (and group) as EBX for local attach (jmx.local=true); another user needs a JMX port.
 User=ebxobs
 WorkingDirectory=/opt/ebx-data-observability
 # Memory (-Xmx): java-options in /opt/ebx-data-observability/start-options.properties.

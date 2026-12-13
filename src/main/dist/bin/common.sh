@@ -29,7 +29,7 @@ find_java() {
   # Java options: OBS_JAVA_OPTS, else java-options= of start-options.properties, else the default.
   # Out of memory: exit (the service manager restarts it) rather than run on half-broken.
   OPT_JAVA="$(opt java-options)"
-  JAVA_OPTS="${OBS_JAVA_OPTS:-${OPT_JAVA:--Xms256m -Xmx2g}} -XX:+ExitOnOutOfMemoryError"
+  JAVA_OPTS="${OBS_JAVA_OPTS:-${OPT_JAVA:--Xms256m -Xmx1g}} -XX:+ExitOnOutOfMemoryError"
 }
 
 # ---- the application: next to the scripts (package), or a build in target/ (source checkout)
@@ -44,7 +44,7 @@ find_jar() {
   fi
 }
 
-# ---- settings that the scripts need: data folder and the report address
+# ---- settings that the scripts need: data folder and the dashboard address
 prop() { [ -f "$OBS_CONFIG" ] && grep -E "^[[:space:]]*$1[[:space:]]*=" "$OBS_CONFIG" | tail -1 | cut -d= -f2- | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'; }
 # port and data folder: --port / --home (or OBS_PORT / OBS_HOME) for one run (ARG_*), else
 # start-options.properties of the installation (OPT_*), else the settings file
@@ -85,24 +85,60 @@ write_runfile() {
   return 0
 }
 
-is_running() { [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; }
-
-health_code() {
-  if command -v curl >/dev/null 2>&1; then curl -k -s -o /dev/null -w '%{http_code}' "${URL}actuator/health" 2>/dev/null
-  elif command -v wget >/dev/null 2>&1; then wget -q --no-check-certificate -O /dev/null "${URL}actuator/health" 2>/dev/null && echo 200
-  else echo unknown; fi
+# running: the process of the pid file is alive and is this service (a pid file left by a crash may name a pid the
+# system has since given to another program: that one is neither "already running" nor stopped by stop.sh)
+is_running() {
+  [ -f "$PIDFILE" ] || return 1
+  pid="$(tr -dc '0-9' < "$PIDFILE" 2>/dev/null)"
+  [ -n "$pid" ] || return 1
+  kill -0 "$pid" 2>/dev/null || return 1
+  if [ -r "/proc/$pid/cmdline" ]; then
+    tr '\000' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q 'ebx-data-observability'
+    return $?
+  fi
+  args="$(ps -p "$pid" -o args= 2>/dev/null)" || return 0
+  [ -z "$args" ] && return 0
+  echo "$args" | grep -q 'ebx-data-observability'
 }
 
+# the dashboard's health over HTTP, never through a proxy (http_proxy / https_proxy would send localhost to it);
+# without curl or wget: "started" once the log says the service started, "failed" when it says it did not
+health_code() {
+  if command -v curl >/dev/null 2>&1; then
+    curl -k -s --noproxy '*' --max-time 5 -o /dev/null -w '%{http_code}' "${URL}actuator/health" 2>/dev/null
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q -S --no-proxy --no-check-certificate -T 5 -t 1 -O /dev/null "${URL}actuator/health" 2>&1 | sed -n 's/^ *HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p' | tail -1
+  elif grep -q 'STARTED .* edition) on' "$OBS_HOME/logs/console.log" 2>/dev/null; then echo started
+  elif grep -q 'APPLICATION FAILED TO START' "$OBS_HOME/logs/console.log" 2>/dev/null; then echo failed
+  else echo 000; fi
+}
+
+# waits until the dashboard answers (at most $1 seconds). 0: it answers; 1: the service stopped; 2: no answer in time.
+# HEALTH is what it answered last: 200 (all well), 503 (it runs but reports a problem), started (seen in its log).
 wait_healthy() {
   i=0
   while [ "$i" -lt "$1" ]; do
-    code="$(health_code)"
-    [ "$code" = 200 ] && return 0
-    [ "$code" = unknown ] && { sleep 15; return 0; }
+    HEALTH="$(health_code)"
+    # an answer counts only while this service runs: another program on the port does not make it started
+    case "$HEALTH" in
+      200|503|started) is_running && return 0; return 1 ;;
+      failed) return 1 ;;
+    esac
     is_running || return 1
     sleep 2; i=$((i + 2)); [ "${QUIET_WAIT:-}" = yes ] || printf '.'
   done
-  return 1
+  return 2
+}
+
+# the last lines of the logs, for a start that failed
+show_last_lines() {
+  for f in "$OBS_HOME/logs/console.log" "$OBS_HOME/logs/ebx-data-observability.log"; do
+    [ -s "$f" ] || continue
+    echo "---- last lines of $f"
+    tail -n 25 "$f"
+    return 0
+  done
+  echo "(no log was written: Java may not have started; try ./start.sh --foreground to see why)"
 }
 
 # --logs: show the log live while the service starts ($1 = from-start | recent).
@@ -143,11 +179,48 @@ print_setup() {
   echo "  (the token works only until the setup is saved)"
 }
 
+# runs a browser launcher; it counts when it is still running after 3 s, or ended without an error
+try_launcher() {
+  "$@" >/dev/null 2>&1 &
+  lp=$!
+  n=0
+  while [ "$n" -lt 3 ]; do
+    kill -0 "$lp" 2>/dev/null || { wait "$lp"; return $?; }
+    sleep 1; n=$((n + 1))
+  done
+  return 0
+}
+
+# opens the dashboard in a browser: BROWSER when set; macOS open; on Windows' Linux (WSL) the Windows browser; on a
+# Linux desktop xdg-open, gio, sensible-browser... Says how to open it when no browser can be opened from here (SSH,
+# a server without desktop, none of those programs), instead of failing silently.
 open_browser() {
   [ "${NO_BROWSER:-}" = yes ] && return 0
-  case "$(uname -s 2>/dev/null)" in
-    Darwin) open "$1" >/dev/null 2>&1 ;;
-    *) if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v xdg-open >/dev/null 2>&1; then xdg-open "$1" >/dev/null 2>&1 & fi ;;
-  esac
+  # the browser the user chose (BROWSER, as many tools read it)
+  if [ -n "${BROWSER:-}" ] && command -v "${BROWSER%% *}" >/dev/null 2>&1 && try_launcher ${BROWSER} "$1"; then return 0; fi
+  if [ "$(uname -s 2>/dev/null)" = Darwin ]; then
+    open "$1" >/dev/null 2>&1 && return 0
+    echo "Open EBX Observability in your browser: $1"; return 0
+  fi
+  # Windows Subsystem for Linux: the browser of Windows
+  if [ -n "${WSL_DISTRO_NAME:-}" ] || grep -qi microsoft /proc/version 2>/dev/null; then
+    command -v wslview >/dev/null 2>&1 && try_launcher wslview "$1" && return 0
+    for c in cmd.exe /mnt/c/Windows/System32/cmd.exe; do
+      if command -v "$c" >/dev/null 2>&1; then (cd /mnt/c 2>/dev/null; try_launcher "$c" /c start '""' "$1") && return 0; fi
+    done
+    echo "Open EBX Observability in your Windows browser: $1"; return 0
+  fi
+  if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    echo "Open EBX Observability in your browser: $1"
+    echo "  (no desktop session in this terminal, as over SSH or on a server: no browser is opened here)"
+    return 0
+  fi
+  for l in xdg-open "gio open" sensible-browser x-www-browser gnome-open kde-open firefox google-chrome chromium chromium-browser; do
+    command -v "${l%% *}" >/dev/null 2>&1 || continue
+    # shellcheck disable=SC2086
+    try_launcher $l "$1" && return 0
+  done
+  echo "Open EBX Observability in your browser: $1"
+  echo "  (no browser could be opened from this terminal: install xdg-utils, or set BROWSER)"
   return 0
 }

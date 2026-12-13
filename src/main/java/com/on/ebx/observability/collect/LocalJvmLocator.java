@@ -1,10 +1,12 @@
 package com.on.ebx.observability.collect;
 
 import com.sun.jna.Native;
+import net.bytebuddy.agent.VirtualMachine;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -13,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import javax.management.remote.JMXConnector;
 import javax.management.remote.JMXConnectorFactory;
@@ -52,7 +55,9 @@ public class LocalJvmLocator {
     private static final String VM = "com.sun.tools.attach.VirtualMachine";
     private static final String DESCRIPTOR = "com.sun.tools.attach.VirtualMachineDescriptor";
     static final String NOT_AVAILABLE = "Local Java processes cannot be reached: this Java has no Attach API (jdk.attach) "
-            + "and the Byte Buddy fallback could not load JNA. Run the service with a JDK, or use a JMX port instead.";
+            + "and the Byte Buddy fallback could not load JNA. Run the service with a JDK, or use a JMX port instead. On Linux, JNA "
+            + "unpacks its native library into the temporary folder: when /tmp is mounted noexec, start the service with "
+            + "-Djna.tmpdir=<a folder of this user that allows running programs>.";
 
     /** How this service attaches to other Java processes on this machine. */
     interface Attacher {
@@ -120,7 +125,7 @@ public class LocalJvmLocator {
                     name = displayName(name, p);
                     AppServer server = AppServer.fromProperties(p);
                     AppServer.Ports ports = server != null ? ports(a.startLocalManagementAgent(pid)) : new AppServer.Ports(List.of(), List.of());
-                    out.add(new LocalJvm(pid, name, isEbx(p), absolute(p, "ebx.home"), server == null ? null : server.id(),
+                    out.add(new LocalJvm(pid, name, isEbx(p) || ebxDeployed(server == null ? null : server.baseDir(p)), absolute(p, "ebx.home"), server == null ? null : server.id(),
                             server == null ? null : server.baseDir(p), server == null ? null : server.logDir(p),
                             p.getProperty("user.dir"), ports.all(), ports.https(), p.getProperty("java.version"), null));
                 } catch (Exception e) {
@@ -152,6 +157,9 @@ public class LocalJvmLocator {
         String m = match == null ? "" : match.trim();
         boolean byPid = !m.isEmpty() && m.chars().allMatch(Character::isDigit);
         String needle = norm(m);
+        // a folder given through a link (/opt/ebx -> /apps/ebx-6.2) is also compared as the folder it points to
+        String needleReal = byPid || m.isEmpty() ? "" : norm(realPath(m));
+        List<String> refused = new ArrayList<>();
         for (Map.Entry<String, String> d : a.list().entrySet()) {
             String pid = d.getKey();
             if (pid.equals(self) || (byPid && !pid.equals(m))) {
@@ -161,23 +169,23 @@ public class LocalJvmLocator {
             try {
                 p = a.systemProperties(pid);
             } catch (Exception e) {
+                // said in the error below: the process may be the EBX looked for
+                String hint = attachHint(Path.of("/proc"), pid);
+                refused.add("pid " + pid + " (" + d.getValue() + "): " + rootMessage(e) + (hint == null ? "" : " [" + hint + "]"));
                 continue;
             }
             boolean textHit;
             if (byPid) {
                 textHit = true;
             } else if (needle.isEmpty()) {
-                textHit = isEbx(p);
+                AppServer server = AppServer.fromProperties(p);
+                textHit = isEbx(p) || ebxDeployed(server == null ? null : server.baseDir(p));
             } else {
-                textHit = norm(displayName(d.getValue(), p)).contains(needle)
-                        || norm(p.getProperty("user.dir")).contains(needle)
-                        || norm(absolute(p, "ebx.home")).contains(needle)
-                        || norm(absolute(p, "ebx.properties")).contains(needle)
-                        || norm(absolute(p, "catalina.base")).contains(needle)
-                        || norm(absolute(p, "jboss.server.base.dir")).contains(needle)
-                        || norm(absolute(p, "jboss.home.dir")).contains(needle)
-                        || norm(absolute(p, "server.output.dir")).contains(needle)
-                        || norm(absolute(p, "wlp.user.dir")).contains(needle);
+                textHit = norm(displayName(d.getValue(), p)).contains(needle) || folderHit(p.getProperty("user.dir"), needle, needleReal);
+                for (String key : new String[] {"ebx.home", "ebx.properties", "catalina.base", "catalina.home", "jboss.server.base.dir", "jboss.home.dir",
+                        "server.output.dir", "wlp.user.dir"}) {
+                    textHit = textHit || folderHit(absolute(p, key), needle, needleReal);
+                }
             }
             if (!textHit) {
                 continue;
@@ -198,7 +206,146 @@ public class LocalJvmLocator {
         if (httpPort != null) {
             why.append(" listening on HTTP or HTTPS port ").append(httpPort);
         }
-        return fail(why.append(" was found (same OS user required)").toString());
+        why.append(" was found");
+        if (!refused.isEmpty()) {
+            // the EBX looked for may be one of these: what refused it tells what to fix
+            why.append("; ").append(refused.size()).append(refused.size() == 1 ? " Java process" : " Java processes").append(" could not be read: ")
+                    .append(String.join("; ", refused.subList(0, Math.min(3, refused.size()))))
+                    .append(". Reading a Java process needs the same OS user and the same primary group as the process (or root), and a process "
+                            + "started without -XX:+DisableAttachMechanism; if its attach file in /tmp was cleaned away, restart EBX or use a JMX port");
+        } else {
+            why.append(" (same OS user and group required)");
+        }
+        return fail(why.toString());
+    }
+
+    /**
+     * On Linux, why attaching to a process cannot work, read from {@code /proc}: another effective user or group than
+     * this service (HotSpot accepts only the same user and group, or root), or -XX:+DisableAttachMechanism on its
+     * command line. Null when nothing is found (or not on Linux).
+     */
+    static String attachHint(Path proc, String pid) {
+        try {
+            Path status = proc.resolve(pid).resolve("status");
+            if (!Files.isReadable(status)) {
+                return null;
+            }
+            List<String> why = new ArrayList<>();
+            String[] mine = ids(proc.resolve("self").resolve("status"));
+            String[] its = ids(status);
+            if (mine != null && its != null && !"0".equals(mine[0])) {
+                if (!mine[0].equals(its[0])) {
+                    why.add("runs as another OS user (uid " + its[0] + ", this service " + mine[0] + ")");
+                } else if (!mine[1].equals(its[1])) {
+                    why.add("same OS user but another primary group (gid " + its[1] + ", this service " + mine[1]
+                            + "): start this service with the group of EBX");
+                }
+            }
+            Path cmdline = proc.resolve(pid).resolve("cmdline");
+            if (Files.isReadable(cmdline) && new String(Files.readAllBytes(cmdline), StandardCharsets.UTF_8).contains("+DisableAttachMechanism")) {
+                why.add("started with -XX:+DisableAttachMechanism: use a JMX port");
+            }
+            return why.isEmpty() ? null : String.join("; ", why);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Effective uid and gid (the second value of the Uid: and Gid: lines) of a /proc status file, else null. */
+    static String[] ids(Path status) {
+        try {
+            String uid = null;
+            String gid = null;
+            for (String line : Files.readAllLines(status, StandardCharsets.UTF_8)) {
+                String[] f = line.trim().split("\\s+");
+                if (f.length > 2 && f[0].equals("Uid:")) {
+                    uid = f[2];
+                } else if (f.length > 2 && f[0].equals("Gid:")) {
+                    gid = f[2];
+                }
+            }
+            return uid == null || gid == null ? null : new String[] {uid, gid};
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** A folder of the process (as given, or as the link it is reached through points to) holds the needle. */
+    static boolean folderHit(String folder, String needle, String needleReal) {
+        if (folder == null || folder.isBlank()) {
+            return false;
+        }
+        if (norm(folder).contains(needle)) {
+            return true;
+        }
+        return !needleReal.isEmpty() && norm(realPath(folder)).contains(needleReal);
+    }
+
+    /** The real path of an existing folder (links followed), else null. */
+    static String realPath(String folder) {
+        try {
+            Path p = Path.of(folder.trim());
+            return Files.exists(p) ? p.toRealPath().toString() : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * EBX deployed in the application server of a process, for an EBX started without the ebx.home or ebx.properties
+     * system property (its location then set in the server's configuration): an ebx* application in webapps (Tomcat),
+     * deployments (JBoss / WildFly), or apps / dropins (Liberty) of the server folder, or a Tomcat context file
+     * conf/Catalina/&lt;host&gt;/ebx*.xml (an application whose folder is outside webapps).
+     */
+    static boolean ebxDeployed(String serverBase) {
+        if (serverBase == null || serverBase.isBlank()) {
+            return false;
+        }
+        for (String sub : new String[] {"webapps", "deployments", "apps", "dropins"}) {
+            Path dir = Path.of(serverBase.trim(), sub);
+            if (!Files.isDirectory(dir)) {
+                continue;
+            }
+            try (Stream<Path> files = Files.list(dir)) {
+                if (files.anyMatch(f -> f.getFileName().toString().toLowerCase(Locale.ROOT).startsWith("ebx"))) {
+                    return true;
+                }
+            } catch (Exception ignored) {
+                // not readable
+            }
+        }
+        Path catalina = Path.of(serverBase.trim(), "conf", "Catalina");
+        if (Files.isDirectory(catalina)) {
+            try (Stream<Path> files = Files.find(catalina, 2, (f, attrs) -> attrs.isRegularFile()
+                    && f.getFileName().toString().toLowerCase(Locale.ROOT).matches("ebx.*\\.xml"))) {
+                return files.findAny().isPresent();
+            } catch (Exception ignored) {
+                // not readable
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The Java processes of this OS user from the process table (all of them for root): those missing from the
+     * hsperfdata folder of this machine's /tmp, such as an EBX whose service has a private /tmp (systemd PrivateTmp),
+     * runs with -XX:-UsePerfData, or another temporary folder. The JDK, and the Byte Buddy fallback, still reach them through /proc/&lt;pid&gt;/root/tmp.
+     */
+    static Map<String, String> javaProcesses() {
+        Map<String, String> out = new LinkedHashMap<>();
+        String me = System.getProperty("user.name", "");
+        boolean root = "root".equals(me);
+        ProcessHandle.allProcesses().forEach(h -> {
+            ProcessHandle.Info info = h.info();
+            String cmd = info.command().orElse("");
+            String user = info.user().orElse("");
+            // the user name may come with a domain (DOMAIN\name on Windows)
+            boolean mine = user.isEmpty() || root || user.equalsIgnoreCase(me) || user.toLowerCase(Locale.ROOT).endsWith("\\" + me.toLowerCase(Locale.ROOT));
+            if (mine && ByteBuddyAttacher.isJavaLauncher(cmd)) {
+                out.putIfAbsent(String.valueOf(h.pid()), cmd);
+            }
+        });
+        return out;
     }
 
     private static String fail(String message) {
@@ -277,6 +424,8 @@ public class LocalJvmLocator {
             for (Object d : (List<?>) Class.forName(VM).getMethod("list").invoke(null)) {
                 out.put((String) desc.getMethod("id").invoke(d), (String) desc.getMethod("displayName").invoke(d));
             }
+            // also those missing from this /tmp (a private /tmp, -XX:-UsePerfData): the JDK attaches to them all the same
+            javaProcesses().forEach(out::putIfAbsent);
             return out;
         }
 
@@ -313,20 +462,20 @@ public class LocalJvmLocator {
 
     // ---------------------------------------------------------------- 2. backup: Byte Buddy Agent (JRE)
     /**
-     * Byte Buddy Agent's {@code net.bytebuddy.agent.VirtualMachine}: the HotSpot (or OpenJ9) attach protocol
+     * Byte Buddy Agent's {@code VirtualMachine}: the HotSpot (or OpenJ9) attach protocol
      * in plain Java over JNA (Unix socket, Windows named pipe). Used only when jdk.attach is missing.
      */
     static final class ByteBuddyAttacher implements Attacher {
-        private final Class<? extends net.bytebuddy.agent.VirtualMachine> type;
+        private final Class<? extends VirtualMachine> type;
 
-        private ByteBuddyAttacher(Class<? extends net.bytebuddy.agent.VirtualMachine> type) {
+        private ByteBuddyAttacher(Class<? extends VirtualMachine> type) {
             this.type = type;
         }
 
         /** Null when Byte Buddy or JNA (or its native library for this OS) cannot be loaded. */
         static ByteBuddyAttacher create() {
             try {
-                Class<? extends net.bytebuddy.agent.VirtualMachine> t = net.bytebuddy.agent.VirtualMachine.Resolver.INSTANCE.run();
+                Class<? extends VirtualMachine> t = VirtualMachine.Resolver.INSTANCE.run();
                 if (Native.POINTER_SIZE <= 0) {   // reading it loads JNA's native library now, not on the first check
                     throw new IllegalStateException("JNA native library not loaded");
                 }
@@ -357,17 +506,12 @@ public class LocalJvmLocator {
                     // folder not readable
                 }
             }
-            ProcessHandle.allProcesses().forEach(h -> {
-                String cmd = h.info().command().orElse("");
-                if (isJavaLauncher(cmd)) {
-                    out.putIfAbsent(String.valueOf(h.pid()), cmd);
-                }
-            });
+            javaProcesses().forEach(out::putIfAbsent);
             return out;
         }
 
         public Properties systemProperties(String pid) throws Exception {
-            net.bytebuddy.agent.VirtualMachine vm = attach(pid);
+            VirtualMachine vm = attach(pid);
             try {
                 return vm.getSystemProperties();
             } finally {
@@ -376,7 +520,7 @@ public class LocalJvmLocator {
         }
 
         public String startLocalManagementAgent(String pid) throws Exception {
-            net.bytebuddy.agent.VirtualMachine vm = attach(pid);
+            VirtualMachine vm = attach(pid);
             try {
                 return vm.startLocalManagementAgent();
             } finally {
@@ -384,9 +528,32 @@ public class LocalJvmLocator {
             }
         }
 
-        private net.bytebuddy.agent.VirtualMachine attach(String pid) throws Exception {
+        private VirtualMachine attach(String pid) throws Exception {
+            String tmp = type == VirtualMachine.ForHotSpot.class ? privateTmp(Path.of("/proc"), pid, Path.of("/tmp")) : null;
+            if (tmp != null) {
+                // Byte Buddy looks for the attach socket in this service's /tmp only: a process with its own /tmp
+                // (systemd PrivateTmp) is reached through /proc/<pid>/root/tmp, as the JDK does
+                return VirtualMachine.ForHotSpot.attach(pid,
+                        new VirtualMachine.ForHotSpot.Connection.ForJnaPosixSocket.Factory(tmp, 15, 100, TimeUnit.MILLISECONDS));
+            }
             // ForHotSpot.attach(String) or ForOpenJ9.attach(String)
-            return (net.bytebuddy.agent.VirtualMachine) type.getMethod("attach", String.class).invoke(null, pid);
+            return (VirtualMachine) type.getMethod("attach", String.class).invoke(null, pid);
+        }
+
+        /**
+         * The /tmp of a Linux process when it is not this service's /tmp (systemd PrivateTmp, another mount
+         * namespace), as {@code /proc/<pid>/root/tmp}; null when it is the same folder, or not on Linux.
+         */
+        static String privateTmp(Path proc, String pid, Path mine) {
+            try {
+                Path theirs = proc.resolve(pid).resolve("root").resolve("tmp");
+                if (!Files.isDirectory(theirs) || !Files.isDirectory(mine) || Files.isSameFile(theirs, mine)) {
+                    return null;
+                }
+                return theirs.toString();
+            } catch (Exception e) {
+                return null;   // not readable (another user): the default path is tried
+            }
         }
 
         static List<Path> perfDataFolders() {
@@ -418,7 +585,8 @@ public class LocalJvmLocator {
             if (n.endsWith(".exe")) {
                 n = n.substring(0, n.length() - 4);
             }
-            return n.equals("java") || n.equals("javaw") || n.matches("tomcat\\d*") || n.equals("prunsrv") || n.matches("(wildfly|jboss)[\\w-]*service");
+            // jsvc: Apache Commons Daemon, which runs Tomcat as a Linux service on some systems
+            return n.equals("java") || n.equals("javaw") || n.equals("jsvc") || n.equals("jsvc.exec") || n.matches("tomcat\\d*") || n.equals("prunsrv") || n.matches("(wildfly|jboss)[\\w-]*service");
         }
     }
 

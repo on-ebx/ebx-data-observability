@@ -4,6 +4,9 @@ import com.on.ebx.observability.alert.Alert;
 import com.on.ebx.observability.collect.CollectorService;
 import com.on.ebx.observability.collect.DiskProbe;
 import com.on.ebx.observability.collect.EbxKernelLog;
+import com.on.ebx.observability.collect.ConnectionWatch;
+import com.on.ebx.observability.collect.FileReads;
+import com.on.ebx.observability.collect.HeapForecast;
 import com.on.ebx.observability.collect.JmxProbe;
 import com.on.ebx.observability.collect.LocalJvmLocator;
 import com.on.ebx.observability.collect.LogTailer;
@@ -77,7 +80,8 @@ class CollectorIT {
         registry = new SimpleMeterRegistry();
         collector = new CollectorService(env.config, probes, new LogTailer(), env.store, env.ignore, env.alerts,
                 new ObsMetrics(registry), jmx, full, new FailoverService(env.store, env.notifier, new StandbyClient(client, env.secrets),
-                        new RepositoryOwnership(probes)), new DiskProbe(env.store), new EbxKernelLog());
+                        new RepositoryOwnership(probes)), new DiskProbe(env.store), new EbxKernelLog(), new HeapForecast(),
+                new ConnectionWatch(probes, jmx, env.store), new FileReads());
     }
 
     private Snapshot prod() {
@@ -152,7 +156,7 @@ class CollectorIT {
         Snapshot s = prod();
         assertThat(s.getHealth().status()).isEqualTo("UP");
         assertThat(s.isEbx5()).isTrue();
-        // data health is not offered: no table is asked, and the report says why
+        // data health is not offered: no table is asked, and the dashboard says why
         assertThat(s.getChecks()).isEmpty();
         assertThat(s.getDataNote()).isEqualTo(Probes.DATA_HEALTH_EBX5);
         assertThat(s.getAdvice()).anySatisfy(a -> assertThat(a.reason()).isEqualTo(Probes.DATA_HEALTH_EBX5));
@@ -282,6 +286,33 @@ class CollectorIT {
              ResultSet rs = c.createStatement().executeQuery("SELECT COUNT(*) FROM OBS_SAMPLES")) {
             rs.next();
             assertThat(rs.getLong(1)).isPositive();
+        }
+    }
+
+    @Test
+    void theRepositoryConnectionsAreLookedAtInLiteAndATransactionLeftOpenWarns() throws Exception {
+        String db = "jdbc:h2:mem:obsconn;DB_CLOSE_DELAY=-1";
+        try (Connection open = DriverManager.getConnection(db, "sa", "")) {
+            open.setAutoCommit(false);
+            open.createStatement().execute("CREATE TABLE IF NOT EXISTS T (I INT)");
+            open.createStatement().execute("INSERT INTO T VALUES (1)");
+            start(String.join("\n",
+                    "obs.instances[0].database.enabled=true",
+                    "obs.instances[0].database.url=" + db,
+                    "obs.instances[0].database.user=sa",
+                    "obs.edition=lite",
+                    "obs.thresholds.idle-in-transaction-after=0s", ""));
+            collector.runCycle();
+            Snapshot.Connections c = prod().getConnections();
+            assertThat(c).isNotNull();
+            assertThat(c.mode()).isEqualTo("settings");
+            assertThat(c.dataSources()).singleElement().satisfies(d -> {
+                assertThat(d.repository()).isTrue();
+                assertThat(d.sessions().status()).isEqualTo("OK");
+                assertThat(d.sessions().idleInTransaction()).isEqualTo(1);
+            });
+            assertThat(openKeys()).contains("db-idle-in-transaction:Repository database");
+            open.rollback();
         }
     }
 

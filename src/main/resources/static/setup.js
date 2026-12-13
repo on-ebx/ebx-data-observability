@@ -41,7 +41,7 @@
       $('blocked').classList.remove('hidden');
       $('blocked').innerHTML = s.needed
         ? '<h2>' + ic('warn') + 'Open the setup on the server</h2><p>For safety, the first setup only works in a browser on the machine where the service runs: open <code>http://localhost:' + esc(location.port || '80') + '/</code> there.</p>'
-        : '<h2>Already set up</h2><p><a href="/">Open the report</a>. To add environments, sign in to the report as admin first, then come back here.</p>';
+        : '<h2>Already set up</h2><p><a href="/">Open the dashboard</a>. To add environments, sign in to the dashboard as admin first, then come back here.</p>';
       document.querySelectorAll('.sstep').forEach(function (x) { x.classList.add('hidden'); });
       $('steps').classList.add('hidden');
       return;

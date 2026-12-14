@@ -21,6 +21,7 @@ import { init as init_wizard } from './wizard.js';
 import { init as init_rawfile } from './rawfile.js';
 import { init as init_tips } from './tips.js';
 import { init as init_aisetup } from './aisetup.js';
+import { loadAbout, init as init_about } from './about.js';
 import './minicharts.js';
 import { renderDetail } from './detail.js';
 import './diagnostics.js';
@@ -53,6 +54,7 @@ init_secrets();
 init_wizard();
 init_rawfile();
 init_aisetup();
+init_about();
 
 // ------------------------------------------------------------------ start
 loadLayoutFromServer().then(function () {
@@ -70,6 +72,7 @@ api('GET', 'api/v1/me').then(function (me) {
   }
   $('checkNow').classList.toggle('hidden', !me.admin);
   document.querySelectorAll('.admin-only').forEach(function (el) { el.classList.toggle('hidden', !me.admin); });
+  loadAbout();
 }).catch(function () { }).then(function () {
   loadFleet().then(function () {
     show(location.hash.replace('#', '') || 'overview');

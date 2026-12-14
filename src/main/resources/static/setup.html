@@ -33,6 +33,7 @@
       <h2>Welcome</h2>
       <p class="lead">In three short steps this service will watch your EBX servers: whether they answer, their memory, logs and errors, and email you when something goes wrong. Nothing is installed inside EBX.</p>
       <div class="grid3">
+        <div class="field hidden" id="adminKept"><label>Admin sign-in</label><div class="hint">Already set, so this setup keeps it: user <b id="adminKeptUser">admin</b>.<br>Change its password later in Configuration → Passwords.</div></div>
         <div class="field" id="adminBox0"><label>Admin user name</label><input id="sAdminUser" value="admin" autocomplete="username"><div class="hint">Simple is fine for testing, e.g. admin / admin.</div></div>
         <div class="field" id="adminBox"><label>Admin password</label><input id="sAdmin" type="password" autocomplete="new-password"><div class="hint">Use a longer one on shared or production machines.</div></div>
         <div class="field" id="adminBox2"><label>Type it again</label><input id="sAdmin2" type="password" autocomplete="new-password"></div>

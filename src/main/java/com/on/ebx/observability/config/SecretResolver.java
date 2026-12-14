@@ -215,9 +215,34 @@ public class SecretResolver {
         return encryptedMode ? encrypt(value) : value;
     }
 
+    /**
+     * A password typed for a Test (setup, Add environment) in encrypted mode, where plain text is not used: encrypted
+     * with the master key when there is one, else with a key of this run only, never written anywhere. So a Test works
+     * before the first setup has made the master key.
+     */
+    public String protectForCheck(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String v = value.trim();
+        if (isReference(v) || SecretCipher.isEncrypted(v) || !encryptedMode) {
+            return protect(value);
+        }
+        return masterKey() != null ? encrypt(value) : SecretCipher.encrypt(value, RUN_KEY);
+    }
+
+    /** The key of this run for {@link #protectForCheck}: random, in memory only. */
+    private static final String RUN_KEY = SecretCipher.generateKey();
+
     private String decrypt(String enc) {
         String key = masterKey();
         if (key == null) {
+            // a password typed for a Test before there is a master key
+            try {
+                return SecretCipher.decrypt(enc, RUN_KEY);
+            } catch (RuntimeException notThisRun) {
+                // not one of those: said below
+            }
             warnOnce("nokey", "An ENC(...) password cannot be decrypted: the master key " + masterKeyRef + " is not available on this host.");
             return null;
         }
@@ -231,7 +256,17 @@ public class SecretResolver {
         if (hit != null) {
             return hit;
         }
-        String plain = SecretCipher.decrypt(enc, key);
+        String plain;
+        try {
+            plain = SecretCipher.decrypt(enc, key);
+        } catch (IllegalArgumentException wrongKey) {
+            // typed for a Test before the master key existed (the key made since by the setup)
+            try {
+                plain = SecretCipher.decrypt(enc, RUN_KEY);
+            } catch (RuntimeException notThisRun) {
+                throw wrongKey;
+            }
+        }
         if (decrypted.size() > MAX_CACHE) {
             decrypted.clear();
         }

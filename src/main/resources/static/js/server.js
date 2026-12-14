@@ -1,11 +1,13 @@
 /* Configuration > Server and storage. */
 import { $, api, esc, ic, num, state, toast } from './core.js';
+import { loadAbout } from './about.js';
 import { saveValues, val } from './config.js';
 import { renderWarnings } from './fleet.js';
 
 // server ports and storage
 export function size(b) { return b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : (b || 0) + ' B'; }
 export function loadServer() {
+  loadAbout();   // the About panel at the top of this pane
   api('GET', 'api/v1/admin/server').then(function (r) {
     var now = [];
     if (r.runningHttp) now.push('<a href="http://' + location.hostname + ':' + r.runningHttp + '/">http://' + esc(location.hostname) + ':' + esc(r.runningHttp) + '</a>');

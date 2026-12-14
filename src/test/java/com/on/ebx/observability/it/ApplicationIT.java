@@ -382,6 +382,23 @@ class ApplicationIT {
         assertThat(anonymous().getForEntity("/api/v1/instances/a/charts?metrics=jvm_heap_percent").getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     }
 
+    /** About this service: the version for everyone, the folders and the machine for administrators only. */
+    @Test
+    void aboutGivesTheVersionToAllAndTheFoldersToAdministrators() throws Exception {
+        JsonNode v = mapper.readTree(viewer().getForObject("/api/v1/about"));
+        assertThat(v.path("version").asString()).isNotBlank();
+        assertThat(v.path("product").asString()).contains("EBX");
+        assertThat(v.has("settingsFile")).isFalse();
+        assertThat(v.has("installedIn")).isFalse();
+        assertThat(v.has("java")).isFalse();
+        JsonNode a = mapper.readTree(admin().getForObject("/api/v1/about"));
+        assertThat(a.path("settingsFile").asString()).endsWith(".properties");
+        assertThat(a.path("installedIn").asString()).isNotBlank();
+        assertThat(a.path("dataFolder").asString()).isNotBlank();
+        assertThat(a.path("pid").asLong()).isPositive();
+        assertThat(anonymous().getForEntity("/api/v1/about").getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
     /** Fonts and images are kept by the browser for a week; pages and scripts are asked again each time. */
     @Test
     void fontsAndImagesAreKeptByTheBrowser() {

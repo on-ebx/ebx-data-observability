@@ -38,6 +38,10 @@ class SetupStatusTest {
             assertThat(c.status(from("10.0.0.9"))).containsOnlyKeys("needed", "allowed");
             Map<String, Object> local = c.status(from("127.0.0.1"));
             assertThat(local).containsEntry("allowed", true).containsKeys("configFile", "environments", "adminConfigured");
+            assertThat(local).doesNotContainKey("adminUser");
+            // an admin password already set (settings file, environment variable): the setup keeps it and names the user
+            when(setup.adminConfigured()).thenReturn(true);
+            assertThat(c.status(from("127.0.0.1"))).containsEntry("adminConfigured", true).containsEntry("adminUser", "admin");
             // a proxy on this machine relays other people: not local
             MockHttpServletRequest relayed = from("127.0.0.1");
             relayed.addHeader("X-Forwarded-For", "203.0.113.9");

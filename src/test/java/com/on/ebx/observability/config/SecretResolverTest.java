@@ -64,6 +64,36 @@ class SecretResolverTest {
         assertThat(r.masterKey()).isNull();
     }
 
+    /** A Test before the first setup made the master key: the typed password is still used, and never saved. */
+    @Test
+    void aPasswordTypedForATestWorksBeforeThereIsAMasterKey() throws Exception {
+        s.setMode("encrypted");
+        s.setMasterKey("env:OBS_TEST_KEY_THAT_IS_NOT_SET");
+        r.configure(s);
+        assertThat(r.masterKey()).isNull();
+        String forCheck = r.protectForCheck("typed");
+        assertThat(forCheck).startsWith("ENC(");
+        assertThat(r.resolve(forCheck)).isEqualTo("typed");
+        assertThat(r.protectForCheck("env:X")).isEqualTo("env:X");
+        assertThat(r.protectForCheck(" ")).isNull();
+        // the setup then makes the master key: the value typed for the Test still resolves in this run
+        r.configure(fileKey());
+        assertThat(r.resolve(forCheck)).isEqualTo("typed");
+        // with a master key it is encrypted with that key, as when saved
+        assertThat(SecretCipher.decrypt(r.protectForCheck("again"), key)).isEqualTo("again");
+        // plain mode: as typed
+        s.setMode("plain");
+        r.configure(s);
+        assertThat(r.protectForCheck("typed")).isEqualTo("typed");
+    }
+
+    private ObsConfig.Secrets fileKey() {
+        ObsConfig.Secrets k = new ObsConfig.Secrets();
+        k.setMode("encrypted");
+        k.setMasterKey("file:" + dir.resolve("master.key"));
+        return k;
+    }
+
     @Test
     void describeNeverShowsTheSecret() {
         assertThat(SecretResolver.describe("s3cret")).isEqualTo("(plain text)");

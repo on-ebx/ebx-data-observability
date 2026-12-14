@@ -1,5 +1,6 @@
 package com.on.ebx.observability;
 
+import com.on.ebx.observability.collect.LoopbackRmiSockets;
 import com.on.ebx.observability.config.SecretsCli;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -19,6 +20,8 @@ public class ObservabilityApplication {
             System.exit(SecretsCli.run(args, System.out, System.err));
         }
         rmiTimeouts();
+        // JMX to a Java process of this machine through 127.0.0.1, not the machine's network address (firewalls)
+        LoopbackRmiSockets.install();
         SpringApplication app = new SpringApplication(ObservabilityApplication.class);
         app.addListeners(new ApplicationPidFileWriter());
         app.run(args);

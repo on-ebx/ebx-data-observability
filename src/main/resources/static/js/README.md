@@ -11,6 +11,7 @@ The dashboard and configuration screens are written as native ES modules, one fi
 | `fleet.js` | Fleet polling, advice, warnings, KPI tiles |
 | `glance.js` | Overview "at a glance" charts and environment cards |
 | `minicharts.js` | Small inline SVG charts (donut, bars, legend) |
+| `about.js` | The version in the top bar, and About this service (Configuration → Server and storage): installation folder, settings file, folders, Copy support details |
 | `aisetup.js` | Configuration → AI → Quick setup: fills in Google Gemini, Groq or Ollama, with the key link and the privacy note |
 | `tips.js` | What each figure means: the hover, focus and tap explanations (`data-tip`), translated when shown |
 | `charts.js` | History charts: lazy loading, one request for the charts that need points (`/api/v1/instances/{id}/charts`), points kept until a new one is due (`freshFor`), time axis, batched painting, chart modal |

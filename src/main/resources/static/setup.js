@@ -47,6 +47,9 @@
       return;
     }
     if (s.adminConfigured) {
+      // the admin password is already in the settings (or given to the service at start): say so, rather than hide it silently
+      $('adminKeptUser').textContent = s.adminUser || 'admin';
+      $('adminKept').classList.remove('hidden');
       $('adminBox0').classList.add('hidden');
       $('adminBox').classList.add('hidden');
       $('adminBox2').classList.add('hidden');
@@ -145,8 +148,8 @@
         f('ebxProperties', 'ebx.properties file', e.ebxProperties, '') +
         f('serverLogDir', (SERVERS[e.serverType] || 'Application server') + ' log folder', e.serverLogDir, ' placeholder="Tomcat logs, JBoss standalone/log or Liberty logs"') +
         '<div class="field"><label class="plain"><input type="checkbox" data-f="jmxEnabled"' + (e.jmxEnabled ? ' checked' : '') + '> Memory and threads (JMX, this machine)</label></div>' +
-        f('jmxLocalMatch', 'Its project folder', e.jmxLocalMatch, '') +
-        f('jmxLocalHttpPort', 'Its HTTP or HTTPS port', e.jmxLocalHttpPort, ' inputmode="numeric"') +
+        f('jmxLocalMatch', 'Its project folder (optional)', e.jmxLocalMatch, '') +
+        f('jmxLocalHttpPort', 'Its HTTP or HTTPS port (optional)', e.jmxLocalHttpPort, ' inputmode="numeric"') +
         '</div></details><div class="tres" id="t-' + e.key + '"></div></div>';
     }).join('') + '<datalist id="envTypes"><option>dev</option><option>test</option><option>stage</option><option>uat</option><option>prod</option><option>dr</option></datalist>';
     if (window.OBSF) OBSF.enhance($('envList'));

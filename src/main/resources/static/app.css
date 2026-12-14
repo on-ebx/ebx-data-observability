@@ -819,6 +819,13 @@ body.is-resizing, body.is-resizing * { cursor: nwse-resize !important; user-sele
 .diag .logjob .lw { display: inline-flex; align-items: center; gap: 6px; }
 .diag .logjob .meter { width: 120px; }
 .top .edition:empty { display: none; }
+/* the version next to the product name; administrators open About this service with it */
+.top .ver { border: 0; background: none; padding: 2px 4px; font-size: 12px; color: var(--muted); cursor: default; }
+.top .ver.link { cursor: pointer; }
+.top .ver.link:hover { color: var(--main); text-decoration: underline; }
+.aboutv { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.aboutv code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; word-break: normal; }
+.aboutv button { padding: 2px 6px; }
 .top .signout { margin-left: 6px; color: inherit; opacity: .8; display: inline-flex; align-items: center; justify-content: center;
   width: 32px; height: 32px; border-radius: 6px; }
 .top .signout:hover, .top .signout:focus-visible { opacity: 1; background: var(--main-soft); color: var(--main); }

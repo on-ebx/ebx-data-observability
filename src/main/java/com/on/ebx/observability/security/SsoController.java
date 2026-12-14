@@ -117,7 +117,7 @@ public class SsoController {
         HttpSession session = req.getSession(true);
         session.setAttribute(SsoRoles.TEST, Boolean.TRUE);
         session.setAttribute(SsoRoles.TESTER, who);
-        store.event("service", "security", "sign-in", "INFO", "test sign-in with " + s.effectiveType().toUpperCase(Locale.ROOT)
+        store.event("service", ObsStore.AUDIT, "sign-in", "INFO", "test sign-in with " + s.effectiveType().toUpperCase(Locale.ROOT)
                 + " started by " + (who == null ? "an administrator" : who.getName()), null, Instant.now());
         res.sendRedirect(req.getContextPath() + SecurityConfig.startPath(s));
     }
@@ -161,7 +161,7 @@ public class SsoController {
             throw new IllegalArgumentException("Nothing to change.");
         }
         config.setValues(values);
-        store.event("service", "security", "sign-in", "WARN", (body.enabled() == null ? "direct sign-in set to " + direct
+        store.event("service", ObsStore.AUDIT, "sign-in", "WARN", (body.enabled() == null ? "direct sign-in set to " + direct
                 : "single sign-on switched " + (on ? "on" : "off")) + " by " + (who == null ? "an administrator" : who.getName()), null, Instant.now());
         return state();
     }

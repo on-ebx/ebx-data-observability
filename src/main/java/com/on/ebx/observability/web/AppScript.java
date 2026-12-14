@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -21,11 +22,14 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.Deflater;
+import java.util.zip.GZIPOutputStream;
 
 /**
  * The page script, {@code /app.js}. The source is a set of native ES modules in {@code static/js/} (one per area of
@@ -35,6 +39,10 @@ import java.util.regex.Pattern;
  * (dependencies first), their {@code import} lines dropped and {@code export} words removed, inside one strict
  * function. This is possible because every top-level name is unique across the modules, which is checked here.
  * One request instead of one per module: the overview shows as fast as with the former single app.js.
+ * <p>
+ * The joined script is then made smaller ({@link ScriptMinifier}: comments and indentation out, about a fifth less once
+ * compressed) and compressed once, at start: each browser gets the same gzip bytes instead of the server compressing
+ * the largest file of the page again for every request.
  * <p>
  * With {@code obs.ui.modules=true} (or when joining fails, for example two modules declaring the same top-level name)
  * {@code /app.js} only loads {@code js/main.js}, and the browser loads the modules one by one: handy while developing,
@@ -52,7 +60,8 @@ public class AppScript {
     private static final Pattern TOP_NAME = Pattern.compile("^(?:(?:async\\s+)?function\\s*\\*?\\s*([\\w$]+)|(?:var|let|const|class)\\s+([\\w$]+))", Pattern.MULTILINE);
     private static final Pattern INIT = Pattern.compile("^function\\s+init\\s*\\(", Pattern.MULTILINE);
 
-    private final String body;
+    private final byte[] body;
+    private final byte[] gzipped;
     private final String etag;
 
     public AppScript(Environment env) {
@@ -62,26 +71,79 @@ public class AppScript {
             js = loader("obs.ui.modules=true");
         } else {
             try {
-                js = bundle(name -> read(DIR + name + ".js"));
+                js = small(bundle(name -> read(DIR + name + ".js")));
             } catch (Exception e) {
                 LOG.error("The page script could not be joined into one file ({}); the browser loads the modules one by one instead.", e.getMessage());
                 js = loader(e.getMessage());
             }
         }
-        this.body = js;
+        this.body = js.getBytes(StandardCharsets.UTF_8);
+        this.gzipped = gzip(body);
         // a weak validator: Tomcat does not compress a response with a strong ETag (it could not keep it byte-exact),
-        // and this script is the largest file of the page (about 250 KB, 70 KB compressed)
+        // and this script is the largest file of the page (about 230 KB, 70 KB compressed)
         this.etag = "W/\"" + sha(js) + "\"";
     }
 
     @GetMapping(value = "/app.js", produces = "text/javascript")
-    public ResponseEntity<String> script(@RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch) {
+    public ResponseEntity<byte[]> script(@RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch,
+                                         @RequestHeader(value = HttpHeaders.ACCEPT_ENCODING, required = false) String acceptEncoding) {
         // like the other files of the page: asked again each time, answered "not modified" while unchanged
         if (matches(ifNoneMatch)) {
-            return ResponseEntity.status(304).eTag(etag).cacheControl(CacheControl.noCache()).build();
+            return ResponseEntity.status(304).eTag(etag).cacheControl(CacheControl.noCache()).varyBy(HttpHeaders.ACCEPT_ENCODING).build();
         }
-        return ResponseEntity.ok().eTag(etag).cacheControl(CacheControl.noCache())
-                .contentType(new MediaType("text", "javascript", StandardCharsets.UTF_8)).body(body);
+        ResponseEntity.BodyBuilder ok = ResponseEntity.ok().eTag(etag).cacheControl(CacheControl.noCache()).varyBy(HttpHeaders.ACCEPT_ENCODING)
+                .contentType(new MediaType("text", "javascript", StandardCharsets.UTF_8));
+        if (gzipped != null && acceptsGzip(acceptEncoding)) {
+            // already compressed: the web server leaves a response with a Content-Encoding as it is
+            return ok.header(HttpHeaders.CONTENT_ENCODING, "gzip").body(gzipped);
+        }
+        return ok.body(body);
+    }
+
+    /** Accept-Encoding allows gzip (and does not refuse it with q=0). */
+    static boolean acceptsGzip(String acceptEncoding) {
+        if (acceptEncoding == null) {
+            return false;
+        }
+        for (String part : acceptEncoding.toLowerCase(Locale.ROOT).split(",")) {
+            String[] p = part.trim().split(";");
+            if (p[0].trim().equals("gzip") || p[0].trim().equals("*")) {
+                for (int k = 1; k < p.length; k++) {
+                    String q = p[k].trim();
+                    if (q.startsWith("q=") && q.substring(2).trim().matches("0(\\.0*)?")) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The joined script made smaller; the joined one as it is if that fails (it never should). */
+    static String small(String joined) {
+        try {
+            return ScriptMinifier.minify(joined);
+        } catch (RuntimeException e) {
+            LOG.warn("The page script could not be made smaller ({}); it is sent as joined.", e.toString());
+            return joined;
+        }
+    }
+
+    private static byte[] gzip(byte[] data) {
+        try {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream(data.length / 3);
+            try (GZIPOutputStream z = new GZIPOutputStream(bytes) {
+                {
+                    def.setLevel(Deflater.BEST_COMPRESSION);
+                }
+            }) {
+                z.write(data);
+            }
+            return bytes.toByteArray();
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     /** If-None-Match names this script (weak or strong form, in a list, or "*"). */

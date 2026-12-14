@@ -60,7 +60,13 @@ public class SameOriginFilter extends OncePerRequestFilter {
         }
         String origin = req.getHeader("Origin");
         if (origin == null || origin.isBlank()) {
-            return false;   // not sent by a browser page (curl, tools), or an old browser on a same-origin form
+            // an old browser sends no Origin: the page it comes from (Referer), when given, must be of this site;
+            // without either it is not sent by a browser page (curl, tools)
+            String referer = req.getHeader("Referer");
+            if (referer == null || referer.isBlank()) {
+                return false;
+            }
+            origin = referer;
         }
         if (origin.trim().equals("null")) {
             return true;    // sandboxed or local-file page

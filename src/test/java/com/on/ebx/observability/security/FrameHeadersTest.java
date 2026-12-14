@@ -26,6 +26,9 @@ class FrameHeadersTest {
         MockHttpServletResponse res = write(new ObsConfig.Embed(), "/index.html");
         assertEquals("SAMEORIGIN", res.getHeader("X-Frame-Options"));
         assertTrue(res.getHeader("Content-Security-Policy").endsWith("frame-ancestors 'self'"));
+        // features the pages never use stay off
+        assertEquals(FrameHeaders.PERMISSIONS, res.getHeader("Permissions-Policy"));
+        assertTrue(res.getHeader("Permissions-Policy").contains("camera=()"));
     }
 
     @Test

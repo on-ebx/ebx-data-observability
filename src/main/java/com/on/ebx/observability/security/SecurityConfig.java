@@ -24,6 +24,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.authentication.www.BasicAuthenticationEntryPoint;
+import org.springframework.security.web.access.ExceptionTranslationFilter;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
@@ -63,7 +64,7 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain filterChain(HttpSecurity http, Environment env, LoginThrottle throttle, ConfigService config, ObsStore store,
-                                    SsoState ssoState, SecretResolver secrets) throws Exception {
+                                    SsoState ssoState, SecretResolver secrets, AuditTrail audit) throws Exception {
         ObsConfig.Sso sso = config.get().getSecurity().getSso();
         ssoState.started(sso);
         Supplier<ObsConfig.Sso> live = () -> config.get().getSecurity().getSso();
@@ -106,6 +107,8 @@ public class SecurityConfig {
                 .addFilterBefore(throttle.filter(), BasicAuthenticationFilter.class)
                 .addFilterBefore(new MetricsTokenFilter(() -> config.get().getMetrics().getPrometheus(), secrets, throttle), BasicAuthenticationFilter.class)
                 .addFilterBefore(new DirectAccessFilter(live, ssoState), BasicAuthenticationFilter.class)
+                // the audit trail: every change and download, with the account, after sign-in and before the role check
+                .addFilterBefore(audit.filter(), ExceptionTranslationFilter.class)
                 // direct sign-in: HTTP basic for scripts and tools, and the form of the sign-in page for people
                 .httpBasic(Customizer.withDefaults())
                 .formLogin(f -> f.loginPage("/signin.html").loginProcessingUrl("/login/direct").failureUrl("/signin.html?error=direct").permitAll())
@@ -189,7 +192,7 @@ public class SecurityConfig {
         SsoRoles roles = new SsoRoles(live, ssoState, e -> {
             int bar = e.indexOf('|');
             try {
-                store.event("service", "security", "sign-in", e.substring(0, bar), e.substring(bar + 1), null, Instant.now());
+                store.event("service", ObsStore.AUDIT, "sign-in", e.substring(0, bar), e.substring(bar + 1), null, Instant.now());
             } catch (Exception ignored) {
                 // events are best-effort
             }

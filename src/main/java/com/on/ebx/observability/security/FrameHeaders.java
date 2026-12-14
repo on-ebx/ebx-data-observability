@@ -25,6 +25,9 @@ final class FrameHeaders implements HeaderWriter {
     static final String POLICY = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
             + "script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'";
 
+    /** Browser features the pages never use, switched off for them and for anything they could load. */
+    static final String PERMISSIONS = "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
+
     private final Supplier<ObsConfig.Embed> embed;
 
     FrameHeaders(Supplier<ObsConfig.Embed> embed) {
@@ -39,6 +42,9 @@ final class FrameHeaders implements HeaderWriter {
         }
         if (!request.getServletPath().startsWith("/saml2/") && !response.containsHeader("Content-Security-Policy")) {
             response.setHeader("Content-Security-Policy", policy(sites));
+        }
+        if (!response.containsHeader("Permissions-Policy")) {
+            response.setHeader("Permissions-Policy", PERMISSIONS);
         }
     }
 

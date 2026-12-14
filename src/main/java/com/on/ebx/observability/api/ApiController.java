@@ -30,6 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -132,6 +133,49 @@ public class ApiController {
         }
         return out;
     }
+
+    /**
+     * Several measures of one environment in one request (the charts of its details): {"<metric>": [[time, value], ...]}.
+     * Each is answered as by /instances/{id}/series, from the same short cache; the ones not in it are read from the
+     * history database in ONE query: one request and one pass over the history instead of one per chart.
+     */
+    @GetMapping("/instances/{id}/charts")
+    public Map<String, List<double[]>> charts(@PathVariable String id, @RequestParam String metrics,
+                                              @RequestParam(required = false) Integer minutes) {
+        List<String> names = Arrays.stream(metrics.split(",")).map(String::trim).filter(s -> !s.isEmpty()).distinct().toList();
+        if (names.isEmpty() || names.size() > MAX_CHARTS) {
+            throw new IllegalArgumentException("Choose 1 to " + MAX_CHARTS + " measures.");
+        }
+        int m = Math.min(Math.max(minutes != null ? minutes : 5, 1), 60 * 24 * 31);
+        long ttl = Math.max(1000, Math.min(15_000, m * 60_000L / 300));
+        long now = System.currentTimeMillis();
+        Map<String, List<double[]>> out = new LinkedHashMap<>();
+        List<String> missing = new ArrayList<>();
+        for (String metric : names) {
+            if (!metric.matches("[a-z0-9_]{1,64}")) {
+                throw new IllegalArgumentException("Unknown metric.");
+            }
+            CachedSeries c = seriesCache.get(id + '|' + metric + "||" + m);
+            out.put(metric, c != null && now - c.at() < ttl ? c.points() : null);
+            if (out.get(metric) == null) {
+                missing.add(metric);
+            }
+        }
+        if (!missing.isEmpty()) {
+            Map<String, List<double[]>> read = store.seriesOf(id, missing, m);
+            if (seriesCache.size() > 5000) {
+                seriesCache.clear();
+            }
+            for (String metric : missing) {
+                List<double[]> pts = read.getOrDefault(metric, List.of());
+                out.put(metric, pts);
+                seriesCache.put(id + '|' + metric + "||" + m, new CachedSeries(now, pts));
+            }
+        }
+        return out;
+    }
+
+    static final int MAX_CHARTS = 40;
 
     private record CachedSeries(long at, List<double[]> points) { }
 

@@ -34,7 +34,7 @@ export function loadServer() {
       line('file', 'logs', l.dir, l.files + ' files · ' + size(l.bytes)) +
       line('key', 'secrets', r.secretsDir, 'master key, certificates') + '</div>' +
       line('gear', 'Settings', r.configFile, 'kept outside the service folder');
-    $('stoKeep').value = d.retention || ''; $('stoRaw').value = d.rawRetention || ''; $('stoMem').value = d.memoryLimit || '';
+    $('stoKeep').value = d.retention || ''; $('stoAudit').value = d.auditRetention || ''; $('stoRaw').value = d.rawRetention || ''; $('stoMem').value = d.memoryLimit || '';
     $('logKeep').value = l.keepDays; $('logMax').value = l.maxTotalSize || ''; var lv = String(l.level || 'off').toLowerCase(); $('logLevel').value = lv === 'info' || lv === 'debug' ? lv : 'off';
   }).catch(function (e) { toast(e.message, true); });
 }
@@ -55,7 +55,7 @@ export function init() {
       'Saved. The sites apply at once; "On another domain" applies after a restart.');
   };
   $('stoSave').onclick = function () {
-    saveValues({ 'obs.store.retention': val('stoKeep'), 'obs.store.raw-retention': val('stoRaw'), 'obs.store.memory-limit': val('stoMem'),
+    saveValues({ 'obs.store.retention': val('stoKeep'), 'obs.store.audit-retention': val('stoAudit'), 'obs.store.raw-retention': val('stoRaw'), 'obs.store.memory-limit': val('stoMem'),
       'obs.logging.keep-days': val('logKeep'), 'obs.logging.max-total-size': val('logMax'), 'obs.logging.level': $('logLevel').value }, 'Storage settings saved');
   };
   $('stoLogs').onclick = function () {

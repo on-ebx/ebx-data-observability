@@ -17,7 +17,15 @@ import javax.management.remote.JMXConnectorServer;
 import javax.management.remote.JMXConnectorServerFactory;
 import javax.management.remote.JMXServiceURL;
 import java.lang.management.ManagementFactory;
+import javax.management.remote.rmi.RMIConnectorServer;
+import java.io.IOException;
+import java.io.Serializable;
+import java.net.InetAddress;
 import java.net.ServerSocket;
+import java.net.Socket;
+import java.rmi.server.RMIClientSocketFactory;
+import java.rmi.server.RMIServerSocketFactory;
+import java.util.Map;
 import java.rmi.registry.LocateRegistry;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
@@ -37,14 +45,44 @@ class JmxIT {
 
     @BeforeAll
     static void openJmxPort() throws Exception {
-        try (ServerSocket s = new ServerSocket(0)) {
+        try (ServerSocket s = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
             port = s.getLocalPort();
         }
-        LocateRegistry.createRegistry(port);
+        // everything on 127.0.0.1: by default RMI puts the machine's network address (for example 192.168.1.5) in
+        // the connector it hands out, and a firewall or endpoint security product may refuse a connection to it
+        LoopbackSockets sockets = new LoopbackSockets();
+        LocateRegistry.createRegistry(port, sockets, sockets);
         server = JMXConnectorServerFactory.newJMXConnectorServer(
-                new JMXServiceURL("service:jmx:rmi:///jndi/rmi://127.0.0.1:" + port + "/jmxrmi"), null,
+                new JMXServiceURL("service:jmx:rmi:///jndi/rmi://127.0.0.1:" + port + "/jmxrmi"),
+                Map.of(RMIConnectorServer.RMI_CLIENT_SOCKET_FACTORY_ATTRIBUTE, sockets,
+                        RMIConnectorServer.RMI_SERVER_SOCKET_FACTORY_ATTRIBUTE, sockets),
                 ManagementFactory.getPlatformMBeanServer());
         server.start();
+    }
+
+    /** Listens on 127.0.0.1 only, and connects to 127.0.0.1 whatever address the connector names. */
+    static final class LoopbackSockets implements RMIClientSocketFactory, RMIServerSocketFactory, Serializable {
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public Socket createSocket(String host, int p) throws IOException {
+            return new Socket(InetAddress.getLoopbackAddress(), p);
+        }
+
+        @Override
+        public ServerSocket createServerSocket(int p) throws IOException {
+            return new ServerSocket(p, 50, InetAddress.getLoopbackAddress());
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof LoopbackSockets;
+        }
+
+        @Override
+        public int hashCode() {
+            return LoopbackSockets.class.hashCode();
+        }
     }
 
     @AfterAll

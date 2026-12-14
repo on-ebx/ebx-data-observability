@@ -253,7 +253,7 @@ public class CollectorService {
         alerts.retire(ids);
         lastCycle = Instant.now();
         if (lastPurge.plus(Duration.ofHours(1)).isBefore(lastCycle)) {
-            store.purge(cfg.getStore().getRetention());
+            store.purge(cfg.getStore().getRetention(), cfg.getStore().getAuditRetention());
             lastPurge = lastCycle;
         }
     }

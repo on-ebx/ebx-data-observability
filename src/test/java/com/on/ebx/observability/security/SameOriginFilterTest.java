@@ -47,6 +47,19 @@ class SameOriginFilterTest {
         assertThat(status("POST", "/login/saml2/sso/sso", "obs:48090", "https://idp.example", "cross-site")).isEqualTo(200);
     }
 
+    /** An old browser sends no Origin: the page it comes from (Referer) decides. */
+    @Test
+    void withoutOriginThePageItComesFromDecides() {
+        MockHttpServletRequest other = new MockHttpServletRequest("POST", "/api/v1/collect");
+        other.addHeader("Host", "obs:48090");
+        other.addHeader("Referer", "https://evil.example/page");
+        assertThat(SameOriginFilter.crossSite(other)).isTrue();
+        MockHttpServletRequest own = new MockHttpServletRequest("POST", "/api/v1/collect");
+        own.addHeader("Host", "obs:48090");
+        own.addHeader("Referer", "http://obs:48090/index.html");
+        assertThat(SameOriginFilter.crossSite(own)).isFalse();
+    }
+
     @Test
     void behindAProxyTheForwardedHostCounts() throws Exception {
         MockHttpServletRequest req = new MockHttpServletRequest("PUT", "/api/v1/config/values");

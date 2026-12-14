@@ -143,7 +143,21 @@ function checkTranslation() {
     for (const [en, fr] of expect) { const got = box.OBSF.tr(en); if (got !== fr) bad('fields.js: "' + en + '" became "' + got + '", expected "' + fr + '"'); }
   });
 }
+// the smaller /app.js (web/ScriptMinifier.java), written by AppScriptTest when the Maven tests ran: the same program
+// as the joined modules, node for node (only comments, indentation and line breaks that end nothing are gone)
+let smallChecked = false;
+(function checkSmallScript() {
+  const out = path.join(__dirname, '../../target/js-check'), joined = path.join(out, 'app.joined.js'), small = path.join(out, 'app.small.js');
+  if (!fs.existsSync(joined) || !fs.existsSync(small)) return;
+  const tree = f => JSON.stringify(acorn.parse(fs.readFileSync(f, 'utf8'), { ecmaVersion: 'latest' }),
+    (k, v) => (k === 'start' || k === 'end' || k === 'raw') ? undefined : v);
+  try {
+    if (tree(joined) !== tree(small)) bad('app.js: the smaller script is not the same program as the joined modules (web/ScriptMinifier.java)');
+    smallChecked = true;
+  } catch (e) { bad('app.js: the smaller script does not parse: ' + e.message); }
+})();
+
 checkTranslation().catch(e => bad('fields.js: ' + e.message)).then(() => {
-  console.log(problems ? problems + ' problem(s)' : files.length + ' modules: every name declared, imported or a browser global; imports exported; no imported name assigned; top-level names unique; tiles packed without overlap or empty space; the properties file coloured without changing its text; the texts of ' + TRANSLATED.join(', ') + ' translated; whole sentences translated whole');
+  console.log(problems ? problems + ' problem(s)' : files.length + ' modules: every name declared, imported or a browser global; imports exported; no imported name assigned; top-level names unique; tiles packed without overlap or empty space; the properties file coloured without changing its text; the texts of ' + TRANSLATED.join(', ') + ' translated; whole sentences translated whole' + (smallChecked ? '; the smaller /app.js the same program as the joined modules' : ''));
   process.exit(problems ? 1 : 0);
 });

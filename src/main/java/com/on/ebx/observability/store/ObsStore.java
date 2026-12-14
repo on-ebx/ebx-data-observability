@@ -73,6 +73,9 @@ public class ObsStore {
     });
     private volatile long lastDropWarning;
 
+    /** Source of the audit trail in events: kept for obs.store.audit-retention, never deleted from the screens. */
+    public static final String AUDIT = "audit";
+
     public ObsStore(ConfigService config) throws Exception {
         this.config = config;
         this.buffer = new LinkedBlockingQueue<>(Math.max(1000, config.get().getStore().getMaxBuffered()));
@@ -407,7 +410,7 @@ public class ObsStore {
         try (Statement s = conn.createStatement()) {
             n += s.executeUpdate("DELETE FROM samples");
             n += s.executeUpdate("DELETE FROM samples_1m");
-            n += s.executeUpdate("DELETE FROM events");
+            n += s.executeUpdate("DELETE FROM events WHERE source IS DISTINCT FROM '" + AUDIT + "'");   // the audit trail stays
             n += s.executeUpdate("DELETE FROM alerts WHERE status NOT IN ('OPEN', 'DISMISSED')");
             n += s.executeUpdate("DELETE FROM proposals WHERE status <> 'PENDING'");
             s.execute("CHECKPOINT");
@@ -463,6 +466,43 @@ public class ObsStore {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     out.add(new double[] {rs.getDouble(1), rs.getDouble(2)});
+                }
+            }
+        } catch (SQLException e) {
+            LOG.warn("series query failed: {}", e.getMessage());
+        }
+        return out;
+    }
+
+    /**
+     * Points for several charts of one environment over the last {@code minutes}, as {@link #series} gives each (no
+     * subject), read in one query: one pass over the history instead of one per chart.
+     */
+    public synchronized Map<String, List<double[]>> seriesOf(String instance, List<String> metrics, int minutes) {
+        flush();
+        Map<String, List<double[]>> out = new LinkedHashMap<>();
+        if (metrics.isEmpty()) {
+            return out;
+        }
+        long bucketMs = Math.max(1000L, minutes * 60_000L / 300);
+        String in = String.join(",", Collections.nCopies(metrics.size(), "?"));
+        String sql = "SELECT metric, (ts // " + bucketMs + ") * " + bucketMs + " AS b, AVG(value) FROM ("
+                + "SELECT ts, metric, value FROM samples WHERE instance = ? AND subject = '' AND metric IN (" + in + ") AND ts >= ? "
+                + "UNION ALL SELECT ts, metric, value FROM samples_1m WHERE instance = ? AND subject = '' AND metric IN (" + in + ") AND ts >= ?"
+                + ") GROUP BY metric, b ORDER BY metric, b";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            long from = Instant.now().minus(Duration.ofMinutes(minutes)).toEpochMilli();
+            int k = 1;
+            for (int part = 0; part < 2; part++) {
+                ps.setString(k++, instance);
+                for (String m : metrics) {
+                    ps.setString(k++, m);
+                }
+                ps.setLong(k++, from);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getString(1), x -> new ArrayList<>()).add(new double[] {rs.getDouble(2), rs.getDouble(3)});
                 }
             }
         } catch (SQLException e) {
@@ -711,7 +751,9 @@ public class ObsStore {
     }
 
     private long deleteWhere(String where, List<Object> args, boolean dryRun, String what) {
-        String sql = (dryRun ? "SELECT COUNT(*) FROM events e WHERE " : "DELETE FROM events e WHERE ") + where;
+        // the audit trail is never deleted from the screens
+        String sql = (dryRun ? "SELECT COUNT(*) FROM events e WHERE (" : "DELETE FROM events e WHERE (") + where
+                + ") AND e.source IS DISTINCT FROM '" + AUDIT + "'";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             bind(ps, args);
             long n;
@@ -993,9 +1035,16 @@ public class ObsStore {
 
     // ---------------------------------------------------------------- housekeeping
     public synchronized void purge(Duration retention) {
+        purge(retention, retention);
+    }
+
+    /** Removes what is older than {@code retention}; the audit trail is kept for {@code auditRetention} (at least as long). */
+    public synchronized void purge(Duration retention, Duration auditRetention) {
         flush();
         rollUp();
         long cutoff = Instant.now().minus(retention).toEpochMilli();
+        Duration keepAudit = auditRetention == null || auditRetention.compareTo(retention) < 0 ? retention : auditRetention;
+        long auditCutoff = Instant.now().minus(keepAudit).toEpochMilli();
         try (PreparedStatement r = conn.prepareStatement("DELETE FROM samples_1m WHERE ts < ?")) {
             r.setLong(1, cutoff);
             r.executeUpdate();
@@ -1003,10 +1052,11 @@ public class ObsStore {
             LOG.warn("purge of rolled-up samples failed: {}", e.getMessage());
         }
         try (PreparedStatement a = conn.prepareStatement("DELETE FROM samples WHERE ts < ?");
-             PreparedStatement b = conn.prepareStatement("DELETE FROM events WHERE ts < ?");
+             PreparedStatement b = conn.prepareStatement("DELETE FROM events WHERE ts < ? AND (source IS DISTINCT FROM '" + AUDIT + "' OR ts < ?)");
              PreparedStatement c = conn.prepareStatement("DELETE FROM alerts WHERE status NOT IN ('OPEN', 'DISMISSED') AND last_seen < ?")) {
             a.setLong(1, cutoff);
             b.setLong(1, cutoff);
+            b.setLong(2, auditCutoff);
             c.setLong(1, cutoff);
             int n = a.executeUpdate() + b.executeUpdate() + c.executeUpdate();
             if (n > 0) {

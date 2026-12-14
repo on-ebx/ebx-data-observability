@@ -13,7 +13,7 @@ The dashboard and configuration screens are written as native ES modules, one fi
 | `minicharts.js` | Small inline SVG charts (donut, bars, legend) |
 | `aisetup.js` | Configuration → AI → Quick setup: fills in Google Gemini, Groq or Ollama, with the key link and the privacy note |
 | `tips.js` | What each figure means: the hover, focus and tap explanations (`data-tip`), translated when shown |
-| `charts.js` | History charts: lazy loading, time axis, batched painting, chart modal |
+| `charts.js` | History charts: lazy loading, one request for the charts that need points (`/api/v1/instances/{id}/charts`), points kept until a new one is due (`freshFor`), time axis, batched painting, chart modal |
 | `detail.js` | Drill-down for one environment (memory pools, application server, stuck threads and long tasks, the memory forecast, database connections per data source) |
 | `diagnostics.js` | Thread dump, flight recording, histogram, GC, log zip; this service's memory and logs |
 | `alerts.js` · `events.js` · `known.js` | The Alerts, Events and Known issues views |
@@ -24,7 +24,7 @@ The dashboard and configuration screens are written as native ES modules, one fi
 
 ## How the browser gets them
 
-- **Normally:** `/app.js` serves all modules joined into one file. They're joined once, when the service starts (`web/AppScript.java`), in the order a browser would run them. That's one request, so the page loads as fast as with one hand-written file.
+- **Normally:** `/app.js` serves all modules joined into one file. They're joined once, when the service starts (`web/AppScript.java`), in the order a browser would run them. That's one request, so the page loads as fast as with one hand-written file. The joined script is then made smaller (`web/ScriptMinifier.java`: comments, indentation and line breaks that end nothing are removed; strings, templates and regular expressions are left as they are) and compressed once with gzip, so each browser gets the same bytes and the server does not compress it again for every request: about 230 KB, 70 KB sent, instead of 300 KB and 86 KB. With `obs.ui.modules=true` nothing is made smaller.
 - **While developing:** set `obs.ui.modules=true`, either in the properties file or as `-Dobs.ui.modules=true`, and restart. `/app.js` then loads `js/main.js` and the browser fetches each module itself. The debugger shows the real files, and a missing `import` fails at once with a `ReferenceError`. Always check a change in this mode as well.
 
 ## Rules (the joining relies on them; `AppScript` checks the first two at start)
@@ -46,4 +46,4 @@ The dashboard and configuration screens are written as native ES modules, one fi
 
 ## Optional checks
 
-`tools/js-check` uses Node with `acorn` and `eslint-scope`. It verifies that every name used in a module is declared there, imported, or a browser global, and that no imported name is assigned. It also runs `packTiles` (the placement of frames in `layout.js`) on sample frames and checks that they never overlap and leave no empty space. And it runs `highlightProperties` (the colours of Configuration → Properties file, in `rawfile.js`) on the settings template and edge cases, and checks that the coloured copy keeps the text exactly, so it lines up under the text box. Run it with `cd tools/js-check && npm install && node check.js`. The service itself doesn't need it.
+`tools/js-check` uses Node with `acorn` and `eslint-scope`. It verifies that every name used in a module is declared there, imported, or a browser global, and that no imported name is assigned. It also runs `packTiles` (the placement of frames in `layout.js`) on sample frames and checks that they never overlap and leave no empty space. And it runs `highlightProperties` (the colours of Configuration → Properties file, in `rawfile.js`) on the settings template and edge cases, and checks that the coloured copy keeps the text exactly, so it lines up under the text box. After `mvn verify` it also checks that the smaller `/app.js` (written to `target/js-check` by `AppScriptTest`) is the same program as the joined modules, node for node. Run it with `cd tools/js-check && npm install && node check.js`. The service itself doesn't need it.

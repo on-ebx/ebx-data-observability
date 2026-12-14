@@ -59,6 +59,7 @@
     aiVer: { kind: 'raw', empty: 'plain', values: ['2024-10-21', '2024-06-01', '2025-01-01-preview'] },
     stoKeep: { kind: 'dur', def: '30d', values: ['7d', '14d', '30d', '60d', '90d', '180d'] },
     stoRaw: { kind: 'dur', def: '2d', values: ['1d', '2d', '3d', '7d'] },
+    stoAudit: { kind: 'dur', def: '365d', values: ['90d', '180d', '365d', '730d'] },
     stoMem: { kind: 'size', def: '512MB', values: ['256MB', '512MB', '1GB', '2GB'] },
     logKeep: { kind: 'days', def: '14', values: ['7', '14', '30', '60', '90'] },
     logMax: { kind: 'size', def: '1GB', values: ['250MB', '500MB', '1GB', '2GB', '5GB'] }

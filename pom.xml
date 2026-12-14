@@ -197,6 +197,10 @@
                 <artifactId>maven-enforcer-plugin</artifactId>
                 <executions>
                     <execution>
+                        <!-- Eclipse (m2e) does not run this check: inside Eclipse the rule fails with "Cannot access
+                             Key[type=org.apache.maven.project.MavenProject] outside of a scoping block" and the project is
+                             left half configured. Maven builds (mvn, CI) still run it. -->
+                        <?m2e ignore?>
                         <id>enforce</id>
                         <goals>
                             <goal>enforce</goal>
@@ -220,6 +224,8 @@
                 <artifactId>maven-dependency-plugin</artifactId>
                 <executions>
                     <execution>
+                        <!-- only for the Maven test run (the Mockito agent of surefire and failsafe): nothing for Eclipse -->
+                        <?m2e ignore?>
                         <id>mockito-agent-path</id>
                         <goals>
                             <goal>properties</goal>

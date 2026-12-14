@@ -4,17 +4,25 @@ import { drag } from './layout.js';
 import { CHARTS, renderDetail } from './detail.js';
 
 // Charts: on a refresh only the charts on screen ask the server for points; the others are marked and load when
-// they are scrolled into view. Fewer requests, same picture.
+// they are scrolled into view. The charts that need points ask in ONE request, and a chart is asked again only when
+// a new point is due: a range has about 300 points, so 1 day gets one every 4.8 min and 1 month one every 2.4 h; in
+// between the browser redraws what it has. Fewer requests, same picture.
 function nearView(el) {
   var r = el.getBoundingClientRect();
   return r.width > 0 && r.bottom > -150 && r.top < window.innerHeight + 150;
 }
 export function loadCharts(id, all) {
+  var want = [];
   CHARTS.forEach(function (c) {
     var svg = $('c-' + c[1]);
     if (!svg) return;
-    if (all || nearView(svg)) { svg._stale = false; loadChart(id, c[1], c[2]); } else svg._stale = true;
+    if (all || nearView(svg)) { svg._stale = false; want.push(c); } else svg._stale = true;
   });
+  loadSome(id, want);
+}
+/** How long the points of a range stay current: one point of about 300 (at least the 5 s of a refresh). */
+function freshFor(minutes) {
+  return Math.max(5000, minutes * 60000 / 300);
 }
 // ------------------------------------------------------------------ charts: time axis always ends at "now", so the line scrolls
 function drawChart(svg, pts, minutes, unit, big) {
@@ -71,21 +79,33 @@ function flushPaints() {
   drawChart.main = null;
 }
 export function redrawCharts() {
-  CHARTS.forEach(function (c) { var hit = state.cache[state.selected + '|' + c[1] + '|' + state.range]; if (hit) paintChart(c[1], hit, c[2]); });
+  CHARTS.forEach(function (c) { var hit = state.cache[state.selected + '|' + c[1] + '|' + state.range]; if (hit) paintChart(c[1], hit.pts, c[2]); });
 }
-function loadChart(id, metric, unit) {
-  var ck = id + '|' + metric + '|' + state.range;
-  if (state.cache[ck]) paintChart(metric, state.cache[ck], unit);
-  api('GET', 'api/v1/instances/' + encodeURIComponent(id) + '/series?minutes=' + state.range + '&metric=' + metric).then(function (pts) {
-    state.cache[ck] = pts;
-    if (!drag) paintChart(metric, pts, unit);
+// paints what the browser has, then asks in one request for the charts whose points are no longer current
+function loadSome(id, list) {
+  var range = state.range, now = Date.now(), ask = [];
+  list.forEach(function (c) {
+    var hit = state.cache[id + '|' + c[1] + '|' + range];
+    if (hit) paintChart(c[1], hit.pts, c[2]);
+    if (!hit || now - hit.at >= freshFor(range) - 500) ask.push(c);
+  });
+  if (!ask.length) return;
+  api('GET', 'api/v1/instances/' + encodeURIComponent(id) + '/charts?minutes=' + range + '&metrics=' + ask.map(function (c) { return c[1]; }).join(',')).then(function (all) {
+    var at = Date.now();
+    ask.forEach(function (c) {
+      var pts = (all && all[c[1]]) || [];
+      state.cache[id + '|' + c[1] + '|' + range] = { at: at, pts: pts };
+      if (!drag && state.selected === id && state.range === range) paintChart(c[1], pts, c[2]);
+    });
   }).catch(function () { });
 }
 export function openModal(id, metric, title, unit) {
   var m = $('modal');
   m.classList.remove('hidden');
   $('mTitle').textContent = title + ' · ' + id;
-  var draw = function () {
+  var draw = function (again) {
+    // the refresh asks nothing while the tab is hidden or the chart closed
+    if (again === true && (document.hidden || m.classList.contains('hidden'))) return;
     api('GET', 'api/v1/instances/' + encodeURIComponent(id) + '/series?minutes=' + state.range + '&metric=' + metric).then(function (pts) { drawChart($('mChart'), pts, state.range, unit, true); });
   };
   $('mRanges').innerHTML = RANGES.map(function (r) { return '<button data-r="' + r[0] + '" class="' + (state.range === r[0] ? 'on' : '') + '">' + r[1] + '</button>'; }).join('');
@@ -94,7 +114,7 @@ export function openModal(id, metric, title, unit) {
   });
   draw();
   clearInterval(state.modalTimer);
-  state.modalTimer = setInterval(draw, Math.max(3000, ((state.fleet && state.fleet.interval) || 5) * 1000));
+  state.modalTimer = setInterval(function () { draw(true); }, Math.max(3000, ((state.fleet && state.fleet.interval) || 5) * 1000));
 }
 
 /** Wiring done once at start (event handlers, timers); main.js calls it. */
@@ -103,7 +123,7 @@ export function init() {
     if (loadCharts.h || !state.selected) return;
     loadCharts.h = setTimeout(function () {
       loadCharts.h = null;
-      CHARTS.forEach(function (c) { var svg = $('c-' + c[1]); if (svg && svg._stale && nearView(svg)) { svg._stale = false; loadChart(state.selected, c[1], c[2]); } });
+      loadSome(state.selected, CHARTS.filter(function (c) { var svg = $('c-' + c[1]); if (svg && svg._stale && nearView(svg)) { svg._stale = false; return true; } return false; }));
     }, 200);
   }, { passive: true });
   $('mClose').onclick = function () { $('modal').classList.add('hidden'); clearInterval(state.modalTimer); $('tip').classList.add('hidden'); if (state.selected) renderDetail(state.selected, false); };

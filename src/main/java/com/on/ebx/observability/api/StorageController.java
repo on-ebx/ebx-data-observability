@@ -54,6 +54,7 @@ public class StorageController {
         Long oldest = store.oldest();
         data.put("oldest", oldest == null ? null : Instant.ofEpochMilli(oldest).toString());
         data.put("retention", Durations.text(c.getStore().getRetention()));
+        data.put("auditRetention", Durations.text(c.getStore().getAuditRetention()));
         data.put("rawRetention", Durations.text(c.getStore().getRawRetention()));
         data.put("memoryLimit", c.getStore().getMemoryLimit());
         out.put("data", data);

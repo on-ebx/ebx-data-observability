@@ -1,14 +1,12 @@
-# Weekly pull requests for newer library and build-action versions (security fixes included).
+# Weekly checks of the libraries (Maven) and of the GitHub Actions used by the build, for known vulnerabilities and
+# new versions: Dependabot opens a pull request for each update, which the build then tests.
 version: 2
 updates:
   - package-ecosystem: maven
     directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
-    ignore:
-      # matches the H2 server shipped with EBX 6.3: the TCP client must talk to it (see pom.xml)
-      - dependency-name: com.h2database:h2
+    open-pull-requests-limit: 10
   - package-ecosystem: github-actions
     directory: /
     schedule:

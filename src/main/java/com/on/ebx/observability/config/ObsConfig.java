@@ -990,6 +990,8 @@ public class ObsConfig {
 
     public static class Store {
         private Duration retention = Duration.ofDays(30);
+        /** the audit trail (sign-ins and changes) is kept this long, at least as long as the history */
+        private Duration auditRetention = Duration.ofDays(365);
         /** raw samples are kept this long, then rolled up to one-minute averages */
         private Duration rawRetention = Duration.ofHours(48);
         /** DuckDB memory ceiling, e.g. 512MB or 2GB */
@@ -1001,6 +1003,8 @@ public class ObsConfig {
 
         public Duration getRetention() { return retention; }
         public void setRetention(Duration retention) { this.retention = retention; }
+        public Duration getAuditRetention() { return auditRetention; }
+        public void setAuditRetention(Duration v) { this.auditRetention = v; }
         public Duration getRawRetention() { return rawRetention; }
         public void setRawRetention(Duration v) { this.rawRetention = v; }
         public String getMemoryLimit() { return memoryLimit; }

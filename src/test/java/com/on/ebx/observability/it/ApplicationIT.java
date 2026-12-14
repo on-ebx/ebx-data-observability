@@ -1,8 +1,20 @@
 package com.on.ebx.observability.it;
 
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-import com.on.ebx.observability.harness.FakeEbx;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.Map;
+import java.util.function.Consumer;
+import java.util.stream.IntStream;
+
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,19 +31,10 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.client.EntityExchangeResult;
 import org.springframework.test.web.servlet.client.RestTestClient;
 
-import java.net.URI;
-import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.time.LocalDate;
-import java.util.Map;
-import java.util.function.Consumer;
+import com.on.ebx.observability.harness.FakeEbx;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * The whole service started on a random port against the fake EBX:
@@ -276,6 +279,20 @@ class ApplicationIT {
         assertThat(viewer().getForObject("/api/v1/events?q=Hidden")).contains("Hidden");
     }
 
+    /** Every change is in the audit trail with its account, refused ones too; the trail cannot be deleted from Events. */
+    @Test
+    void changesAreInTheAuditTrail() throws Exception {
+        assertThat(admin().postForEntity("/api/v1/collect", null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(viewer().postForEntity("/api/v1/collect", null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(anonymous().postForEntity("/api/v1/collect", null).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        Thread.sleep(1500);   // events are written in batches
+        String trail = viewer().getForObject("/api/v1/events?q=collect&hours=1");
+        assertThat(trail).contains("admin: POST /api/v1/collect done").contains("viewer: POST /api/v1/collect refused (not allowed)")
+                .contains("anonymous: POST /api/v1/collect refused (not signed in)").contains("\"source\":\"audit\"");
+        Res del = admin().postForEntity("/api/v1/admin/events/delete", Map.of("matching", true, "q", "collect", "hours", 1));
+        assertThat(del.getBody()).contains("\"deleted\":0");
+    }
+
     @Test
     void checkNowFillsTheReportAndPrometheus() throws Exception {
         assertThat(admin().postForEntity("/api/v1/collect", null).getStatusCode()).isEqualTo(HttpStatus.OK);
@@ -355,6 +372,27 @@ class ApplicationIT {
         assertThat(mapper.readTree(s.getBody()).propertyNames()).containsExactly("a", "b");
         assertThat(viewer().getForEntity("/api/v1/series?metric=Bad-Metric&instances=a").getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(viewer().getForEntity("/api/v1/series?metric=health_latency_ms&instances=").getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+
+        // the charts of one environment in one request
+        Res c = viewer().getForEntity("/api/v1/instances/a/charts?metrics=health_latency_ms,jvm_heap_percent,health_latency_ms&minutes=1440");
+        assertThat(c.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(mapper.readTree(c.getBody()).propertyNames()).containsExactly("health_latency_ms", "jvm_heap_percent");
+        assertThat(viewer().getForEntity("/api/v1/instances/a/charts?metrics=Bad-Metric").getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(viewer().getForEntity("/api/v1/instances/a/charts?metrics=" + String.join(",", IntStream.rangeClosed(0, 40).mapToObj(i -> "m" + i).toList())).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(anonymous().getForEntity("/api/v1/instances/a/charts?metrics=jvm_heap_percent").getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    /** Fonts and images are kept by the browser for a week; pages and scripts are asked again each time. */
+    @Test
+    void fontsAndImagesAreKeptByTheBrowser() {
+        for (String kept : new String[] {"/fonts/bitter.woff2", "/images/on-ebx-logo.svg", "/favicon.svg"}) {
+            var r = rest.get().uri(kept).exchange().returnResult(byte[].class);
+            assertThat(r.getStatus().value()).as(kept).isEqualTo(200);
+            assertThat(r.getResponseHeaders().getCacheControl()).as(kept).contains("max-age=604800");
+        }
+        var page = rest.get().uri("/signin.html").exchange().returnResult(byte[].class);
+        assertThat(page.getResponseHeaders().getCacheControl()).isEqualTo("no-cache");
+        assertThat(page.getResponseHeaders().getFirst("Permissions-Policy")).contains("camera=()");
     }
 
     @Test

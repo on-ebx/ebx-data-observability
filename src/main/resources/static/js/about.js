@@ -1,22 +1,12 @@
-/* About this service: the version in the top bar, and (administrators) Configuration > Server and storage > About
- * this service: version, where it runs from, the settings file, the folders, and the support details to copy. */
-import { $, api, dur, esc, ic, state, toast } from './core.js';
+/* About this service (administrators), in Configuration > Server and storage: the version, where it runs from, the
+ * settings file, the folders, and the support details to copy. */
+import { $, api, dur, esc, ic, toast } from './core.js';
 
 var about = null;
 
 /** Asks the server once (again after a save on Server and storage: the folders may have changed). */
 export function loadAbout() {
-  return api('GET', 'api/v1/about').then(function (a) { about = a; showVersion(); renderAbout(); return a; }).catch(function () { });
-}
-
-// the version next to the product name: a hover says more; administrators go to the About panel with a click
-function showVersion() {
-  var b = $('appVer');
-  if (!b || !about) return;
-  b.textContent = about.version === 'development build' ? 'dev' : 'v' + about.version;
-  b.title = about.product + ' ' + about.version + ' · ' + about.edition;
-  b.classList.remove('hidden');
-  b.classList.toggle('link', !!state.me.admin);
+  return api('GET', 'api/v1/about').then(function (a) { about = a; renderAbout(); return a; }).catch(function () { });
 }
 
 // a long path is shortened in the middle, so its start (the drive) and its end (the file) stay readable
@@ -83,11 +73,6 @@ function copy(text) {
 
 /** Wiring done once at start (event handlers); main.js calls it. */
 export function init() {
-  $('appVer').onclick = function () {
-    if (!state.me.admin) return;
-    state.cfgPane = 'server';
-    if (location.hash === '#config') { var b = document.querySelector('#cfgNav [data-cfg="server"]'); if (b) b.click(); } else location.hash = '#config';
-  };
   $('aboutCopy').onclick = function () { copy(supportText()); };
   $('aboutFacts').addEventListener('click', function (e) { var b = e.target.closest('[data-copy]'); if (b) copy(b.dataset.copy); });
 }

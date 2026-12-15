@@ -20,7 +20,8 @@ var SECTIONS = [['kpis', 'Tiles'], ['glance', 'Charts'], ['envs', 'Environments'
 var RESIZABLE = { kpis: 1, glance: 1, envs: 1, charts: 1 };
 // off: tiles, charts and frames the user took off the screen, by container (its data-sort): { glance: ['g-memory'] };
 // offTitle: their names for the "Hidden" line, so it can name what is not drawn
-function defaultLayout() { return { v: 1, preset: 'standard', hide: {}, order: {}, size: {}, off: {}, offTitle: {} }; }
+// a first visit (or Reset) starts simple: the environments only; Tiles and Charts are ticked in Layout when wanted
+function defaultLayout() { return { v: 1, preset: 'standard', hide: { kpis: true, glance: true }, order: {}, size: {}, off: {}, offTitle: {} }; }
 var L = defaultLayout();
 var layoutSaveTimer = null, layoutFromServer = false;
 function saveLayout() {
@@ -540,7 +541,11 @@ export function init() {
   window.addEventListener('resize', function () { clearTimeout(redrawCharts.h); redrawCharts.h = setTimeout(function () { refitSizes(); redrawCharts(); }, 150); });
   $('layoutSel').innerHTML = Object.keys(LAYOUTS).map(function (k) { return '<option value="' + k + '">' + LAYOUTS[k] + '</option>'; }).join('');
   $('layoutShow').innerHTML = SECTIONS.map(function (sec) { return '<label class="plain"><input type="checkbox" value="' + sec[0] + '" checked> ' + sec[1] + '</label>'; }).join('');
-  $('layoutSel').onchange = function () { L.preset = $('layoutSel').value; applyPreset(); saveLayout(); setTimeout(function () { refitSizes(); redrawCharts(); }, 0); };
+  $('layoutSel').onchange = function () {
+    L.preset = $('layoutSel').value;
+    // Charts first with the charts off would look empty: picking it shows them
+    if (L.preset === 'charts') delete L.hide.glance;
+    applyPreset(); saveLayout(); setTimeout(function () { refitSizes(); redrawCharts(); }, 0); };
   document.querySelectorAll('#layoutShow input').forEach(function (c) {
     c.onchange = function () { if (c.checked) delete L.hide[c.value]; else L.hide[c.value] = true; applyPreset(); saveLayout(); setTimeout(redrawCharts, 0); };
   });

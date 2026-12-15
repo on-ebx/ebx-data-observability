@@ -20,7 +20,7 @@ The dashboard and configuration screens are written as native ES modules, one fi
 | `alerts.js` · `events.js` · `known.js` | The Alerts, Events and Known issues views |
 | `views.js` | My views: the user's own screens of charts comparing several environments |
 | `config.js` | Configuration panes, `saveValues`, `loadConfig` |
-| `datahealth.js` · `settings.js` · `failover.js` · `sso.js` · `server.js` · `secrets.js` · `rawfile.js` | One Configuration tab each |
+| `datahealth.js` · `settings.js` (Monitoring) · `notify.js` (Alerts and Notifications, with the add-destination wizard) · `failover.js` · `sso.js` · `server.js` · `secrets.js` · `rawfile.js` | One Configuration tab each |
 | `wizard.js` | Environment wizard, including finding EBX on this machine |
 
 ## How the browser gets them

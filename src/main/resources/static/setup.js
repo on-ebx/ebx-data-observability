@@ -134,7 +134,8 @@
     $('envList').innerHTML = st.envs.map(function (e) {
       var f = function (name, label, val, extra) { return '<div class="field"><label>' + label + '</label><input data-f="' + name + '" value="' + esc(val || '') + '"' + (extra || '') + '></div>'; };
       return '<div class="ecard" data-key="' + e.key + '"><div class="ehead"><b>' + ic('server') + esc(e.baseUrl || 'New EBX') + '</b><span style="flex:1"></span>' +
-        '<button class="secondary small" data-test="' + e.key + '">' + ic('zap') + 'Test</button> <button class="danger small" data-rm="' + e.key + '">' + ic('trash') + '</button></div>' +
+        '<span class="tstate" id="s-' + e.key + '">' + stateChip(e) + '</span>' +
+        '<button class="test' + (e.tested === undefined ? ' due' : '') + '" data-test="' + e.key + '">' + ic('zap') + 'Test</button> <button class="danger small" data-rm="' + e.key + '">' + ic('trash') + '</button></div>' +
         '<div class="grid3">' +
         f('label', 'Name (shown in alerts)', e.label, ' placeholder="Production EU" maxlength="80" translate="no"') +
         '<div class="field"><label>Type</label><input data-f="environment" list="envTypes" value="' + esc(e.environment) + '"></div>' +
@@ -159,6 +160,38 @@
     document.querySelectorAll('[data-test]').forEach(function (b) {
       b.onclick = function () { readEnvs(); test(st.envs.filter(function (x) { return x.key === b.dataset.test; })[0]); };
     });
+    // a change to what the connection depends on asks for a new test (the name and type do not)
+    document.querySelectorAll('#envList .ecard').forEach(function (card) {
+      var again = function (ev) {
+        var f = ev.target.dataset && ev.target.dataset.f;
+        if (!f || f === 'label' || f === 'environment') return;
+        var e = st.envs.filter(function (x) { return x.key === card.dataset.key; })[0];
+        if (e && e.tested !== undefined) { e.tested = undefined; showState(e); }
+      };
+      card.addEventListener('input', again);
+      card.addEventListener('change', again);
+    });
+    gate();
+  }
+  // ---------------------------------------------------------------- testing each EBX before going on
+  function stateChip(e) {
+    if (e.testing) return '<span class="chip INFO">Testing...</span>';
+    if (e.tested === true) return '<span class="chip OK">Works</span>';
+    if (e.tested === false) return '<span class="chip CRITICAL">Did not answer</span>';
+    return '<span class="chip WARN">Not tested</span>';
+  }
+  /** the card's state and its Test button, then whether Next may be used */
+  function showState(e) {
+    var s = $('s-' + e.key), b = document.querySelector('[data-test="' + e.key + '"]');
+    if (s) s.innerHTML = stateChip(e);
+    if (b) { b.classList.toggle('due', e.tested === undefined && !e.testing); b.disabled = !!e.testing; }
+    gate();
+  }
+  /** Next only once every EBX has been tested since its connection settings last changed */
+  function gate() {
+    var ready = st.envs.length > 0 && st.envs.every(function (e) { return e.tested !== undefined && !e.testing; });
+    $('go3').disabled = !ready;
+    $('go3Hint').classList.toggle('hidden', ready);
   }
   function form(e) {
     // the id is made by the service from the name (spaces and dots are fine in the name)
@@ -183,25 +216,43 @@
       if (b) b.onclick = function () { readEnvs(); e.tlsCertificate = c.fingerprint; test(e); };
     }).catch(function (err) { div.innerHTML = '<span>' + esc(err.message) + '</span>'; });
   }
+  // the log folders line: a tick when the folders are found, a warning when one is not (with the folder looked for), the grey
+  // mark of a skipped check only when none is set; values in their own elements so each is translated whole
+  function folderState(v) { return !v || v === 'not configured' ? 'skip' : v === 'folder found' ? 'ok' : 'bad'; }
+  function logRow(r) {
+    var states = [folderState(r.logs), folderState(r.serverLogs)];
+    var cls = states.indexOf('bad') >= 0 ? 'bad' : states.indexOf('ok') >= 0 ? 'ok' : 'skip';
+    var part = function (name, v) { return '<span translate="no">' + esc(name) + '</span>: <span>' + esc(v || 'not configured') + '</span>'; };
+    return '<div class="trow ' + cls + '">' + ic(cls === 'ok' ? 'check' : cls === 'bad' ? 'warn' : 'chev') + '<span>Log folders</span><span class="muted">' +
+      part('EBX', r.logs) + ' · ' + part(r.serverName || 'Server', r.serverLogs) + '</span></div>';
+  }
   function test(e) {
     var box = $('t-' + e.key);
     box.innerHTML = '<span class="muted">Testing ' + esc(e.baseUrl) + '...</span>';
+    e.testing = true; showState(e);
     return api('POST', 'api/v1/setup/test', form(e)).then(function (r) {
+      e.testing = false;
       var row = function (name, v, ok, extra) {
         var good = v && ok(v);
         return '<div class="trow ' + (v ? (good ? 'ok' : 'bad') : 'skip') + '">' + ic(v ? (good ? 'check' : 'warn') : 'chev') + '<span>' + name + '</span><span class="muted">' + esc(extra || (v && (v.error || v.status)) || 'skipped') + '</span></div>';
       };
       var up = r.health && r.health.status === 'UP';
       e.tested = up;
+      showState(e);
       box.innerHTML = row('EBX answers', r.health, function (v) { return v.status === 'UP'; }, up ? r.health.latencyMs + ' ms' : null) +
         (r.signIn && r.signIn.status !== 'OFF' ? row('Sign-in with this user (for Data health)', r.signIn, function (v) { return v.status === 'OK'; }) : '') +
         row('Database', r.database, function (v) { return v.status === 'UP' || v.status === 'OFF'; }, r.database && r.database.status === 'UP' ? r.database.product : null) +
         row('Memory (JMX)', r.jmx, function (v) { return v.status === 'OK'; }, r.jmx && r.jmx.status === 'OK' ? Math.round(r.jmx.heapPercent) + ' % heap used' : null) +
-        '<div class="trow skip">' + ic('chev') + '<span>Log folders</span><span class="muted">' + esc(r.logs) + ' · ' + esc(r.serverName || 'Server') + ': ' + esc(r.serverLogs) + '</span></div>';
+        logRow(r);
       if (/^https:/i.test(e.baseUrl || '') && r.health && /PKIX|certification path|SSLHandshake|CertificateException|not trusted/i.test(r.health.error || '')) certBox(e, box);
       else if (e.tlsCertificate && up) box.insertAdjacentHTML('beforeend', '<div class="trow ok">' + ic('check') + '<span>HTTPS certificate</span><span class="muted">trusted for this EBX (SHA-256 ' + esc(e.tlsCertificate.slice(0, 17)) + '…)</span></div>');
       return up;
-    }).catch(function (err) { box.innerHTML = '<span class="pathbad">' + esc(err.message) + '</span>'; return false; });
+    }).catch(function (err) {
+      // not a test result (the form was refused): fix what it says, then test again
+      e.testing = false; e.tested = undefined; showState(e);
+      box.innerHTML = '<span class="pathbad">' + esc(err.message) + '</span>';
+      return false;
+    });
   }
 
   $('go3').onclick = function () {
@@ -209,12 +260,16 @@
     if (!st.envs.length) { toast('Add at least one EBX', true); return; }
     var bad = st.envs.filter(function (e) { return !e.baseUrl || !/^https?:\/\//i.test(e.baseUrl); })[0];
     if (bad) { toast('Give each EBX its address, starting with http:// or https://', true); return; }
-    var untested = st.envs.filter(function (e) { return e.tested === undefined; });
-    Promise.all(untested.map(test)).then(function () {
-      var down = st.envs.filter(function (e) { return e.tested === false; });
-      if (down.length && !confirm(down.map(function (e) { return e.label; }).join(', ') + ' did not answer. Continue anyway? (It is watched from now on and shows as down until it answers.)')) return;
-      step(3);
-    });
+    var untested = st.envs.filter(function (e) { return e.tested === undefined || e.testing; });
+    if (untested.length) {
+      toast('Test each EBX first, with its Test button.', true);
+      var b = document.querySelector('[data-test="' + untested[0].key + '"]');
+      if (b) { b.scrollIntoView({ block: 'center' }); b.focus(); }
+      return;
+    }
+    var down = st.envs.filter(function (e) { return e.tested === false; });
+    if (down.length && !confirm(down.map(function (e) { return e.label; }).join(', ') + ' did not answer. Continue anyway? (It is watched from now on and shows as down until it answers.)')) return;
+    step(3);
   };
 
   // ---------------------------------------------------------------- step 3: who gets email, and the mail server

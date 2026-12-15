@@ -26,12 +26,11 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
-import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -40,8 +39,10 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Sends alerts by email and to a chat webhook (Teams, Slack, or any tool
- * that accepts a JSON post). Warnings can be grouped into a digest.
+ * Sends alerts to the destinations of {@link NotifyPlan}: email, Teams, Slack or any tool that accepts a JSON post.
+ * Warnings sent by email can be grouped into a digest. Sending never runs on the thread that raised the alert: two
+ * sender threads and a bounded queue, a time limit on every call, and one retry when a webhook asks to wait (HTTP 429)
+ * or fails on its side (HTTP 5xx). The last result of each destination is kept for the screens.
  */
 @Service
 public class NotificationService {
@@ -55,8 +56,10 @@ public class NotificationService {
     private final ObjectMapper mapper;
     private final FullNotifier full;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
-    /** One sender thread, bounded queue: an alert storm never grows memory; the oldest pending message gives way. */
-    private final ExecutorService sender = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
+    /** Longest wait before the one retry of a webhook (its Retry-After is followed up to this). */
+    private static final long MAX_RETRY_WAIT_MS = 10_000;
+    /** Two sender threads (a slow webhook does not hold the email back), bounded queue: an alert storm never grows memory; the oldest pending message gives way. */
+    private final ExecutorService sender = new ThreadPoolExecutor(2, 2, 0L, TimeUnit.MILLISECONDS,
             new LinkedBlockingQueue<>(2000), r -> {
                 Thread t = new Thread(r, "obs-notify");
                 t.setDaemon(true);
@@ -74,6 +77,11 @@ public class NotificationService {
     /** recipient list -> lines waiting for the next warning digest */
     private final Map<String, List<String>> digest = new LinkedHashMap<>();
     private volatile Instant lastDigest = Instant.now();
+    /** destination name (lower case) -> its last delivery, for the screens */
+    private final Map<String, Delivery> last = new ConcurrentHashMap<>();
+
+    /** The result of one delivery: whether it worked, what happened in words, and when. */
+    public record Delivery(boolean ok, String message, Instant at) { }
 
     public NotificationService(ConfigService config, SecretResolver secrets, ObsStore store, ObjectMapper mapper, FullNotifier full) {
         this.full = full;
@@ -97,81 +105,99 @@ public class NotificationService {
         if (cfg.isFullEdition()) {
             sender.submit(() -> full.send(cfg, in, a, kind, subject, body));
         }
-        ObsConfig.Channels ch = cfg.policyFor(in.getEnvironment()).getAlerts();
-        String channels = (a.getSeverity() == Alert.Severity.CRITICAL ? ch.getCritical() : ch.getWarning());
-        if (channels == null || channels.isBlank() || channels.trim().equalsIgnoreCase("none")) {
-            LOG.info(alertLine(in, a, kind, "not sent: no channel for " + a.getSeverity().name().toLowerCase(Locale.ROOT)
-                    + " alerts of environment type " + in.getEnvironment() + (cfg.isFullEdition() ? " (Full edition tools, if set, still get it)" : "")));
+        List<NotifyPlan.Target> targets = NotifyPlan.of(cfg).targets(in.getEnvironment(), a.getSeverity());
+        if (targets.isEmpty()) {
+            LOG.info(alertLine(in, a, kind, "not sent: no destination for " + a.getSeverity().name().toLowerCase(Locale.ROOT)
+                    + " alerts of environment type " + in.getEnvironment() + " (shown on the dashboard)"
+                    + (cfg.isFullEdition() ? "; Full edition tools, if set, still get it" : "")));
             return;
         }
-        boolean email = channels.toLowerCase(Locale.ROOT).contains("email");
-        boolean webhook = channels.toLowerCase(Locale.ROOT).contains("webhook");
-
-        String to = recipients(cfg, in, a.getSeverity());
         Duration digestEvery = cfg.getAlerts().getWarning().getDigest();
-        if (a.getSeverity() == Alert.Severity.WARNING && digestEvery != null && !digestEvery.isZero() && email && to != null) {
-            synchronized (digest) {
-                List<String> lines = digest.computeIfAbsent(to, k -> new ArrayList<>());
-                if (lines.size() < 500) {
-                    lines.add(TIME.format(Instant.now()) + "  " + subject);
-                } else if (lines.size() == 500) {
-                    lines.add("... more warnings not listed; see the Alerts page.");
+        boolean digestIt = a.getSeverity() == Alert.Severity.WARNING && digestEvery != null && !digestEvery.isZero();
+        boolean mailReady = cfg.getMail().getHost() != null && !cfg.getMail().getHost().isBlank();
+        Payloads.Message msg = message(in, a, kind, subject, body);
+        List<String> route = new ArrayList<>();
+        for (NotifyPlan.Target t : targets) {
+            if (t.email()) {
+                String to = t.to();
+                if (to == null || to.isBlank()) {
+                    route.add(t.name() + " not sent: no recipient");
+                } else if (digestIt) {
+                    synchronized (digest) {
+                        List<String> lines = digest.computeIfAbsent(to, k -> new ArrayList<>());
+                        if (lines.size() < 500) {
+                            lines.add(TIME.format(Instant.now()) + "  " + subject);
+                        } else if (lines.size() == 500) {
+                            lines.add("... more warnings not listed; see the Alerts page.");
+                        }
+                    }
+                    route.add("warning digest to " + to);
+                } else if (!mailReady) {
+                    route.add("email not sent: no mail server (Configuration > Alerts and Notifications)");
+                } else {
+                    route.add("email to " + to);
+                    sender.submit(() -> remember(t, deliverEmail(cfg, to, subject, body, in.getId())));
                 }
+            } else {
+                route.add(t.name());
+                sender.submit(() -> remember(t, deliverWebhook(t, msg, in.getId())));
             }
-            email = false;
-            LOG.info(alertLine(in, a, kind, "warning digest to " + to + (webhook ? ", webhook" : "")));
-        } else {
-            boolean mailReady = to != null && !to.isBlank() && cfg.getMail().getHost() != null && !cfg.getMail().getHost().isBlank();
-            String mail = !email ? "" : mailReady ? "email to " + to
-                    : "email not sent: " + (to == null || to.isBlank() ? "no recipient" : "no mail server") + " (Configuration > Alerts and email)";
-            String route = mail + (email && webhook ? ", " : "") + (webhook ? "webhook" : "");
-            LOG.info(alertLine(in, a, kind, route.isEmpty() ? "not sent: channel '" + channels.trim() + "' is not email or webhook" : route));
         }
-        boolean sendEmail = email;
-        sender.submit(() -> {
-            if (sendEmail) {
-                deliverEmail(cfg, to, subject, body, in.getId());
-            }
-            if (webhook) {
-                deliverWebhook(cfg, a, subject, body, in.getId());
-            }
-        });
+        LOG.info(alertLine(in, a, kind, String.join(", ", route)));
     }
 
-    /** Sends a test message on every configured channel; returns one line per channel. */
+    /** Sends a test message to every destination; returns one line per destination. */
     public List<String> test() {
-        ObsConfig cfg = config.get();
+        NotifyPlan plan = NotifyPlan.of(config.get());
         List<String> out = new ArrayList<>();
-        Set<String> targets = new LinkedHashSet<>();
-        String global = recipients(cfg, Alert.Severity.CRITICAL);
-        if (global != null && !global.isBlank()) {
-            targets.add(global);
+        if (plan.destinations().isEmpty()) {
+            out.add("No destination: alerts are shown on the dashboard only.");
         }
-        for (ObsConfig.EnvironmentPolicy p : cfg.getEnvironments().values()) {
-            for (String t : new String[] {p.getAlerts().getCriticalEmail(), p.getAlerts().getWarningEmail()}) {
-                if (t != null && !t.isBlank()) {
-                    targets.add(t);
-                }
-            }
-        }
-        if (targets.isEmpty() || cfg.getMail().getHost() == null || cfg.getMail().getHost().isBlank()) {
-            out.add("email: not configured (needs obs.mail.host and at least one recipient)");
-        }
-        for (String to : targets) {
-            if (cfg.getMail().getHost() != null && !cfg.getMail().getHost().isBlank()) {
-                out.add("email to " + to + ": " + deliverEmail(cfg, to, "[" + cfg.appName() + "] Test message",
-                        "This is a test message from " + cfg.appName() + ".", "service"));
-            }
-        }
-        if (cfg.getAlerts().getWebhook().getUrl() != null) {
-            Alert a = new Alert();
-            a.setSeverity(Alert.Severity.WARNING);
-            out.add("webhook: " + deliverWebhook(cfg, a, "[" + cfg.appName() + "] Test message",
-                    "This is a test message from " + cfg.appName() + ".", "service"));
-        } else {
-            out.add("webhook: not configured");
+        for (NotifyPlan.Target t : plan.destinations()) {
+            Delivery d = testDestination(t);
+            out.add(t.name() + ": " + d.message());
         }
         return out;
+    }
+
+    /**
+     * Sends a test message to one destination, saved or not (the screen's Test, before saving): an email with the saved
+     * mail server, or a test card or message to the webhook. Waits for the answer (at most about 30 s).
+     */
+    public Delivery testDestination(NotifyPlan.Target t) {
+        ObsConfig cfg = config.get();
+        String app = cfg.appName();
+        String subject = "[" + app + "] Test message";
+        String body = "This is a test message from " + app + ". Alerts will be sent here.";
+        Delivery d;
+        if (t.email()) {
+            if (cfg.getMail().getHost() == null || cfg.getMail().getHost().isBlank()) {
+                d = new Delivery(false, "Set the mail server first (SMTP host, below).", Instant.now());
+            } else if (t.to() == null || t.to().isBlank()) {
+                d = new Delivery(false, "Type at least one address.", Instant.now());
+            } else {
+                d = deliverEmail(cfg, t.to(), subject, body, "service");
+            }
+        } else {
+            d = deliverWebhook(t, new Payloads.Message(subject, body, "WARNING", "TEST", null, null, null), "service");
+        }
+        remember(t, d);
+        return d;
+    }
+
+    /** The last delivery of each destination (by name, lower case) since the service started. */
+    public Map<String, Delivery> lastResults() {
+        return Map.copyOf(last);
+    }
+
+    private Delivery remember(NotifyPlan.Target t, Delivery d) {
+        last.put(t.name().toLowerCase(Locale.ROOT), d);
+        return d;
+    }
+
+    private static Payloads.Message message(ObsConfig.Instance in, Alert a, AlertEngine.Kind kind, String subject, String body) {
+        return new Payloads.Message(subject, body, a.getSeverity().name(), kind.name(), in.displayName() + " (" + in.getEnvironment() + ")",
+                a.getRuleKey(), a.getId());
     }
 
     private void flushDigestIfDue() {
@@ -197,43 +223,25 @@ public class NotificationService {
         });
     }
 
-    /** Recipients for one environment: its own addresses when set, otherwise the global ones. */
+    /** The older settings' recipients for one environment: its own addresses when set, otherwise the global ones. */
     static String recipients(ObsConfig cfg, ObsConfig.Instance in, Alert.Severity sev) {
-        ObsConfig.Channels ch = cfg.policyFor(in.getEnvironment()).getAlerts();
-        String own = sev == Alert.Severity.CRITICAL ? ch.getCriticalEmail() : ch.getWarningEmail();
-        if (own != null && !own.isBlank()) {
-            return own;
-        }
-        if (sev == Alert.Severity.WARNING && ch.getCriticalEmail() != null && !ch.getCriticalEmail().isBlank()
-                && (cfg.getAlerts().getWarning().getEmail() == null || cfg.getAlerts().getWarning().getEmail().isBlank())) {
-            return ch.getCriticalEmail();
-        }
-        return recipients(cfg, sev);
+        return NotifyPlan.legacyRecipients(cfg, in.getEnvironment(), sev);
     }
 
-    private static String recipients(ObsConfig cfg, Alert.Severity sev) {
-        String critical = cfg.getAlerts().getCritical().getEmail();
-        if (sev == Alert.Severity.CRITICAL) {
-            return critical;
-        }
-        String warning = cfg.getAlerts().getWarning().getEmail();
-        return warning != null && !warning.isBlank() ? warning : critical;
-    }
-
-    private String deliverEmail(ObsConfig cfg, String to, String subject, String body, String instance) {
+    private Delivery deliverEmail(ObsConfig cfg, String to, String subject, String body, String instance) {
         ObsConfig.Mail m = cfg.getMail();
         if (to == null || to.isBlank() || m.getHost() == null || m.getHost().isBlank()) {
-            return "skipped (no recipient or SMTP host)";
+            return new Delivery(false, "Not sent: no recipient or no mail server.", Instant.now());
         }
         try {
             send(m, m.getUser() != null && !m.getUser().isBlank() ? secrets.resolve(m.getPassword()) : null, to, subject, body);
             store.event(instance, "notify", "email", "INFO", "Email sent to " + to + ": " + subject, null, Instant.now());
             LOG.debug("[env={}] email sent to {}: {}", instance, to, subject);
-            return "sent";
+            return new Delivery(true, "Sent to " + to + ". Check the inbox (and the spam folder).", Instant.now());
         } catch (Exception e) {
             LOG.warn("[env={}] email to {} failed: {}", instance, to, e.getMessage());
             store.event(instance, "notify", "email", "ERROR", "Email to " + to + " failed: " + e.getMessage(), null, Instant.now());
-            return "failed: " + e.getMessage();
+            return new Delivery(false, explain(e, m), Instant.now());
         }
     }
 
@@ -324,46 +332,82 @@ public class NotificationService {
         return "The email was not sent: " + (root.getMessage() != null ? root.getMessage() : root.getClass().getSimpleName());
     }
 
-    private String deliverWebhook(ObsConfig cfg, Alert a, String subject, String body, String instance) {
-        String url = secrets.resolveLenient(cfg.getAlerts().getWebhook().getUrl());
+    /** Posts the message to a webhook destination in its own form; one retry when the tool asks to wait or fails on its side. */
+    private Delivery deliverWebhook(NotifyPlan.Target t, Payloads.Message m, String instance) {
+        String url = secrets.resolveLenient(t.webhookUrl());
         if (url == null || url.isBlank()) {
-            return "skipped (webhook URL cannot be resolved)";
+            return new Delivery(false, "Not sent: the webhook address of " + t.name() + " is empty or cannot be read.", Instant.now());
         }
         try {
-            Map<String, Object> payload = new LinkedHashMap<>();
-            if ("teams".equalsIgnoreCase(cfg.getAlerts().getWebhook().getFormat())) {
-                payload.put("@type", "MessageCard");
-                payload.put("@context", "http://schema.org/extensions");
-                payload.put("summary", subject);
-                payload.put("themeColor", a.getSeverity() == Alert.Severity.CRITICAL ? "D7263D" : "F2A900");
-                payload.put("title", subject);
-                payload.put("text", body.replace("\n", "<br>"));
-            } else {
-                payload.put("text", "*" + subject + "*\n" + body);
+            String json = mapper.writeValueAsString(Payloads.build(t.type(), m));
+            HttpResponse<String> rsp = post(url, json);
+            if (rsp.statusCode() == 429 || rsp.statusCode() >= 500) {
+                Thread.sleep(retryWait(rsp));
+                rsp = post(url, json);
             }
-            HttpRequest req = HttpRequest.newBuilder(URI.create(url))
-                    .timeout(Duration.ofSeconds(15))
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload)))
-                    .build();
-            HttpResponse<String> rsp = HttpCalls.send(http, req, HttpResponse.BodyHandlers.ofString());
-            boolean ok = rsp.statusCode() >= 200 && rsp.statusCode() < 300;
+            int code = rsp.statusCode();
+            boolean ok = code >= 200 && code < 300 && !slackRefused(t, rsp.body());
             store.event(instance, "notify", "webhook", ok ? "INFO" : "ERROR",
-                    "Webhook " + (ok ? "delivered" : "failed with HTTP " + rsp.statusCode()) + ": " + subject, null, Instant.now());
+                    t.name() + (ok ? " delivered: " : " failed with HTTP " + code + ": ") + m.subject(), null, Instant.now());
             if (ok) {
-                LOG.debug("[env={}] webhook delivered: {}", instance, subject);
-            } else {
-                LOG.warn("[env={}] webhook failed with HTTP {}: {}", instance, rsp.statusCode(), subject);
+                LOG.debug("[env={}] {} delivered: {}", instance, t.name(), m.subject());
+                return new Delivery(true, "Delivered. Check the channel.", Instant.now());
             }
-            return ok ? "sent" : "failed: HTTP " + rsp.statusCode();
+            LOG.warn("[env={}] {} failed with HTTP {}: {}", instance, t.name(), code, m.subject());
+            return new Delivery(false, explainHttp(t, code, rsp.body()), Instant.now());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return "interrupted";
+            return new Delivery(false, "Interrupted.", Instant.now());
         } catch (Exception e) {
-            LOG.warn("[env={}] webhook failed: {}", instance, e.getMessage());
-            store.event(instance, "notify", "webhook", "ERROR", "Webhook failed: " + e.getMessage(), null, Instant.now());
-            return "failed: " + e.getMessage();
+            LOG.warn("[env={}] {} failed: {}", instance, t.name(), e.getMessage());
+            store.event(instance, "notify", "webhook", "ERROR", t.name() + " failed: " + e.getMessage(), null, Instant.now());
+            return new Delivery(false, "Not delivered: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage())
+                    + ". Check the address, and that this machine can reach it (proxy, firewall).", Instant.now());
         }
+    }
+
+    private HttpResponse<String> post(String url, String json) throws Exception {
+        HttpRequest req = HttpRequest.newBuilder(URI.create(url))
+                .timeout(Duration.ofSeconds(15))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json))
+                .build();
+        return HttpCalls.send(http, req, HttpResponse.BodyHandlers.ofString());
+    }
+
+    /** The wait before the one retry: the tool's Retry-After (seconds) when given, else 2 s; at most 10 s. */
+    static long retryWait(HttpResponse<?> rsp) {
+        long ms = rsp.headers().firstValue("Retry-After").map(v -> {
+            try {
+                return Long.parseLong(v.trim()) * 1000;
+            } catch (NumberFormatException e) {
+                return 2000L;
+            }
+        }).orElse(2000L);
+        return Math.max(0, Math.min(ms, MAX_RETRY_WAIT_MS));
+    }
+
+    /** Slack answers 200 with "ok"; anything else in its body is a refusal. */
+    private static boolean slackRefused(NotifyPlan.Target t, String body) {
+        return NotifyPlan.SLACK.equals(t.type()) && body != null && !body.isBlank() && !"ok".equalsIgnoreCase(body.trim());
+    }
+
+    /** What a refused webhook call means, in words a person can act on. */
+    static String explainHttp(NotifyPlan.Target t, int code, String body) {
+        String said = body == null ? "" : body.trim();
+        if (said.length() > 200) {
+            said = said.substring(0, 200) + "…";
+        }
+        String fix = switch (code) {
+            case 400 -> NotifyPlan.TEAMS.equals(t.type()) || NotifyPlan.TEAMS_LEGACY.equals(t.type())
+                    ? "Teams did not accept the message: check that the type matches the address (Workflows or the older connector)."
+                    : "The tool did not accept the message: check the type of this destination.";
+            case 401, 403 -> "The address was refused: it may have been removed or its link changed. Create a new one and paste it again.";
+            case 404, 410 -> "The address no longer exists: create a new webhook and paste it again.";
+            case 429 -> "The tool asks to send less often; it was tried twice.";
+            default -> code >= 500 ? "The tool failed on its side; it was tried twice. Try again later." : "Not delivered.";
+        };
+        return "HTTP " + code + ": " + fix + (said.isEmpty() || said.startsWith("<") ? "" : " (" + said + ")");
     }
 
     /**

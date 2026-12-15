@@ -3,6 +3,7 @@ package com.on.ebx.observability.security;
 import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
+import com.on.ebx.observability.setup.SetupService;
 import com.on.ebx.observability.store.ObsStore;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
@@ -33,6 +34,7 @@ import org.springframework.util.ClassUtils;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.function.Supplier;
 
@@ -52,6 +54,27 @@ import java.util.function.Supplier;
 public class SecurityConfig {
 
     private static final Logger LOG = LoggerFactory.getLogger(SecurityConfig.class);
+
+    /**
+     * The pages and files anyone may load (GET) without signing in: the sign-in, signed-out and setup pages and what
+     * they need. A name ending in /** stands for everything under that folder.
+     */
+    static final String[] OPEN_FILES = {"/favicon.ico", "/favicon.svg", "/images/**", "/app.css", "/setup.html", "/setup.js", "/fields.js",
+        "/i18n/**", "/signed-out.html", "/signin.html", "/signin.js", "/signin.css", "/signed-out.js", "/fonts/**", "/sso-test-done.html",
+        "/sso-test-done.js", "/api/v1/theme", "/api/v1/signin-info"};
+
+    /**
+     * A GET of one of {@link #OPEN_FILES}, from the request's path without the context path. Used by
+     * {@link RememberedPasswordFilter}, so a password the browser remembers is not checked there.
+     */
+    static boolean openFile(HttpServletRequest req) {
+        if (!"GET".equalsIgnoreCase(req.getMethod())) {
+            return false;
+        }
+        String path = req.getRequestURI().substring(req.getContextPath().length());
+        return Arrays.stream(OPEN_FILES).anyMatch(f -> f.endsWith("/**") ? path.startsWith(f.substring(0, f.length() - 2)) : path.equals(f));
+    }
+
     @Bean
     PasswordEncoder passwordEncoder() {
         return PasswordEncoderFactories.createDelegatingPasswordEncoder();
@@ -64,7 +87,7 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain filterChain(HttpSecurity http, Environment env, LoginThrottle throttle, ConfigService config, ObsStore store,
-                                    SsoState ssoState, SecretResolver secrets, AuditTrail audit) throws Exception {
+                                    SsoState ssoState, SecretResolver secrets, AuditTrail audit, SetupService setup) throws Exception {
         ObsConfig.Sso sso = config.get().getSecurity().getSso();
         ssoState.started(sso);
         Supplier<ObsConfig.Sso> live = () -> config.get().getSecurity().getSso();
@@ -72,6 +95,8 @@ public class SecurityConfig {
         // open to anyone only when asked for (obs.metrics.prometheus.public=true, read at start); otherwise a scraper sends
         // the metrics token, or signs in as a viewer
         boolean openPrometheus = config.get().getMetrics().getPrometheus().isPublic();
+        // where someone who is not signed in goes, also after a wrong HTTP basic password
+        AuthenticationEntryPoint signIn = entryPoint(live, ssoState);
         http
                 .csrf(c -> c.disable())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
@@ -85,9 +110,7 @@ public class SecurityConfig {
                     } else {
                         a.requestMatchers("/actuator/prometheus").hasAnyRole("METRICS", "VIEWER");
                     }
-                    a.requestMatchers(HttpMethod.GET, "/api/v1/theme", "/api/v1/signin-info").permitAll();
-                    a.requestMatchers(HttpMethod.GET, "/favicon.ico", "/favicon.svg", "/images/**", "/app.css", "/setup.html", "/setup.js", "/fields.js", "/i18n/**",
-                            "/signed-out.html", "/signin.html", "/signin.js", "/signin.css", "/signed-out.js", "/fonts/**", "/sso-test-done.html", "/sso-test-done.js").permitAll();
+                    a.requestMatchers(HttpMethod.GET, OPEN_FILES).permitAll();
                     // first-run setup: the controller itself allows it only while needed, from this machine or for an admin
                     a.requestMatchers("/api/v1/setup/**").permitAll();
                     a.requestMatchers("/api/v1/admin/**", "/sso/test").hasRole("ADMIN");
@@ -102,6 +125,10 @@ public class SecurityConfig {
                     a.requestMatchers("/actuator/**").hasRole("ADMIN");
                     a.anyRequest().hasRole("VIEWER");
                 })
+                // a password the browser remembers from an earlier sign-in is not checked where it is not needed (open pages,
+                // the first-run setup, a session): an old account must not bring the browser's password box back. First, so a
+                // dropped password is not a password attempt for the filters after it.
+                .addFilterBefore(new RememberedPasswordFilter(setup::needed), BasicAuthenticationFilter.class)
                 // the screens' changing calls (POST, PUT, DELETE) only from this site's own pages: no cross-site request forgery
                 .addFilterBefore(new SameOriginFilter(), BasicAuthenticationFilter.class)
                 .addFilterBefore(throttle.filter(), BasicAuthenticationFilter.class)
@@ -110,7 +137,10 @@ public class SecurityConfig {
                 // the audit trail: every change and download, with the account, after sign-in and before the role check
                 .addFilterBefore(audit.filter(), ExceptionTranslationFilter.class)
                 // direct sign-in: HTTP basic for scripts and tools, and the form of the sign-in page for people
-                .httpBasic(Customizer.withDefaults())
+                // a wrong HTTP basic password is answered like no sign-in (the entry point below), not with the browser's
+                // password box: pages go to the sign-in page, the page's own calls get 401, scripts get 401 with HTTP basic.
+                // The wrong password still counts in LoginThrottle.
+                .httpBasic(b -> b.authenticationEntryPoint(signIn))
                 .formLogin(f -> f.loginPage("/signin.html").loginProcessingUrl("/login/direct").failureUrl("/signin.html?error=direct").permitAll())
                 .logout(l -> l.logoutUrl("/logout").logoutSuccessHandler(new SsoLogout(live)).invalidateHttpSession(true).deleteCookies("JSESSIONID"))
                 .headers(h -> h
@@ -121,7 +151,7 @@ public class SecurityConfig {
         if (sso.configured()) {
             singleSignOn(http, sso, live, ssoState, store);
         }
-        http.exceptionHandling(e -> e.authenticationEntryPoint(entryPoint(live, ssoState)));
+        http.exceptionHandling(e -> e.authenticationEntryPoint(signIn));
         // the address to come back to after signing in is kept for pages only: a refused script or page call makes no session
         HttpSessionRequestCache comeBack = new HttpSessionRequestCache();
         comeBack.setRequestMatcher(req -> !forScripts(req) && !"XMLHttpRequest".equals(req.getHeader("X-Requested-With")));

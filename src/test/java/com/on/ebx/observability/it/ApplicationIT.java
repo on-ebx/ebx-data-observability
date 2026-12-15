@@ -2,6 +2,7 @@ package com.on.ebx.observability.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -11,10 +12,14 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.util.Base64;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 
+import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -219,6 +224,99 @@ class ApplicationIT {
 
         // HTTP basic: no Sign out offered
         assertThat(mapper.readTree(viewer().getForObject("/api/v1/me")).path("signOut").asBoolean()).isFalse();
+    }
+
+    /**
+     * A password the browser remembers from an earlier sign-in, for an account that no longer works, does not bring the
+     * browser's password box back: open pages open, the dashboard goes to the sign-in page, a session wins, and scripts
+     * still get 401 with HTTP basic.
+     */
+    @Test
+    void aPasswordTheBrowserRemembersDoesNotBringThePasswordBoxBack() throws Exception {
+        HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
+        String base = "http://localhost:" + port;
+        String old = "Basic " + Base64.getEncoder().encodeToString("olduser:old-password".getBytes(StandardCharsets.UTF_8));
+        for (String open : new String[] {"/signin.html", "/setup.html", "/setup.js", "/fields.js", "/i18n/messages.properties"}) {
+            HttpResponse<String> r = http.send(HttpRequest.newBuilder(URI.create(base + open)).header("Authorization", old).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertThat(r.statusCode()).as(open).isEqualTo(200);
+            assertThat(r.headers().firstValue("WWW-Authenticate")).as(open).isEmpty();
+        }
+        HttpResponse<String> page = http.send(HttpRequest.newBuilder(URI.create(base + "/")).header("Accept", "text/html").header("Authorization", old).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(page.statusCode()).isEqualTo(302);
+        assertThat(page.headers().firstValue("Location").orElse("")).endsWith("/signin.html");
+        assertThat(page.headers().firstValue("WWW-Authenticate")).isEmpty();
+        HttpResponse<String> script = http.send(HttpRequest.newBuilder(URI.create(base + "/api/v1/fleet")).header("Authorization", old).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(script.statusCode()).isEqualTo(401);
+        assertThat(script.headers().firstValue("WWW-Authenticate").orElse("")).startsWith("Basic");
+
+        // signed in on the sign-in page while the browser still sends the old password: the session wins
+        String form = "username=viewer&password=" + URLEncoder.encode(VIEWER_PWD, StandardCharsets.UTF_8);
+        HttpResponse<String> in = http.send(HttpRequest.newBuilder(URI.create(base + "/login/direct")).header("Authorization", old)
+                .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(form)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(in.statusCode()).isEqualTo(302);
+        assertThat(in.headers().firstValue("Location").orElse("")).doesNotContain("error");
+        String cookie = in.headers().allValues("Set-Cookie").stream().filter(c -> c.startsWith("JSESSIONID=")).findFirst().orElseThrow().split(";")[0];
+        HttpResponse<String> me = http.send(HttpRequest.newBuilder(URI.create(base + "/api/v1/me")).header("Cookie", cookie).header("Authorization", old)
+                .header("X-Requested-With", "XMLHttpRequest").build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(me.statusCode()).isEqualTo(200);
+    }
+
+    /**
+     * Alerts and Notifications: viewers read the destinations without their addresses and cannot save or test; an
+     * administrator tests a Slack destination (the message reaches the webhook in Slack's form), saves it, and the
+     * webhook address is never sent back.
+     */
+    @Test
+    void alertsAndNotificationsAreSavedAndTestedByAdministratorsOnly() throws Exception {
+        AtomicReference<String> got = new AtomicReference<>();
+        HttpServer hook = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        hook.createContext("/services/T000/B000/secret-part", ex -> {
+            got.set(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] ok = "ok".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, ok.length);
+            ex.getResponseBody().write(ok);
+            ex.close();
+        });
+        hook.start();
+        try {
+            String url = "http://127.0.0.1:" + hook.getAddress().getPort() + "/services/T000/B000/secret-part";
+            Map<String, Object> dest = Map.of("name", "Ops Slack", "type", "slack", "webhookUrl", url);
+            Map<String, Object> form = Map.of("destinations", List.of(dest),
+                    "routes", List.of(Map.of("environmentType", "*", "critical", List.of("Ops Slack"), "warning", List.of())));
+            assertThat(viewer().postForEntity("/api/v1/admin/notify/test", dest).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+            assertThat(viewer().put("/api/v1/admin/notify", form).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+            assertThat(anonymous().getForEntity("/api/v1/notify").getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+
+            Res test = admin().postForEntity("/api/v1/admin/notify/test", dest);
+            assertThat(test.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(mapper.readTree(test.getBody()).path("ok").asBoolean()).isTrue();
+            assertThat(mapper.readTree(got.get()).path("attachments").get(0).path("blocks").isArray()).isTrue();
+
+            Res saved = admin().put("/api/v1/admin/notify", form);
+            assertThat(saved.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(saved.getBody()).doesNotContain("secret-part");
+            JsonNode adminView = mapper.readTree(admin().getForObject("/api/v1/notify"));
+            assertThat(adminView.path("destinations").get(0).path("name").asString()).isEqualTo("Ops Slack");
+            assertThat(adminView.path("destinations").get(0).path("last").path("ok").asBoolean()).isTrue();
+            assertThat(adminView.toString()).doesNotContain("secret-part");
+            JsonNode viewerView = mapper.readTree(viewer().getForObject("/api/v1/notify"));
+            assertThat(viewerView.path("destinations").get(0).path("webhook").isNull()).isTrue();
+            assertThat(viewerView.path("mail").isNull()).isTrue();
+
+            // a route naming a destination that does not exist is refused, with what to fix
+            Res bad = admin().put("/api/v1/admin/notify", Map.of("destinations", List.of(Map.of("name", "Ops Slack", "type", "slack", "was", "Ops Slack")),
+                    "routes", List.of(Map.of("environmentType", "*", "critical", List.of("Nobody")))));
+            assertThat(bad.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+            assertThat(bad.getBody()).contains("Nobody");
+        } finally {
+            // back to no destination, so the other tests send nothing
+            admin().put("/api/v1/admin/notify", Map.of("destinations", List.of(), "routes", List.of()));
+            hook.stop(0);
+        }
     }
 
     @Test

@@ -62,3 +62,10 @@ form:invalid .auth-btn { background: var(--btn-off); }
   .auth-row { grid-template-columns: 1fr; gap: 4px; }
   .auth-bar .app, .auth-bar .divider { display: none; }
 }
+
+/* show or hide a password (fields.js): the eye sits inside the right end of the box, out of the Tab order */
+.pwbox { position: relative; display: block; }
+.pwbox > input { padding-right: 40px; }
+.pwbox > .pweye { position: absolute; top: 50%; right: 3px; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 28px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--label); cursor: pointer; }
+.pwbox > .pweye:hover, .pwbox > .pweye[aria-pressed="true"] { color: var(--btn); }

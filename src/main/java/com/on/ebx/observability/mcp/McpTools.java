@@ -3,7 +3,6 @@ package com.on.ebx.observability.mcp;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import com.on.ebx.observability.ai.SummaryService;
-import com.on.ebx.observability.alert.AlertEngine;
 import com.on.ebx.observability.alert.IgnoreRuleService;
 import com.on.ebx.observability.collect.CollectorService;
 import com.on.ebx.observability.collect.Snapshot;
@@ -28,17 +27,15 @@ public class McpTools {
 
     private final ConfigService config;
     private final CollectorService collector;
-    private final AlertEngine alerts;
     private final ObsStore store;
     private final IgnoreRuleService ignore;
     private final SummaryService summary;
     private final ObjectMapper mapper;
 
-    public McpTools(ConfigService config, CollectorService collector, AlertEngine alerts, ObsStore store,
+    public McpTools(ConfigService config, CollectorService collector, ObsStore store,
                     IgnoreRuleService ignore, SummaryService summary, ObjectMapper mapper) {
         this.config = config;
         this.collector = collector;
-        this.alerts = alerts;
         this.store = store;
         this.ignore = ignore;
         this.summary = summary;

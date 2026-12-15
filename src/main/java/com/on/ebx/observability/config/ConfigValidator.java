@@ -224,35 +224,40 @@ public class ConfigValidator {
             }
         }
 
-        boolean emailUsed = false;
-        boolean webhookUsed = false;
-        for (ObsConfig.Instance in : c.getInstances()) {
-            if (!in.isEnabled()) {
-                continue;
+        // where alerts go: obs.notify when it has a destination, otherwise the older settings
+        if (c.getNotify() == null || c.getNotify().getDestinations().isEmpty()) {
+            boolean emailUsed = false;
+            boolean webhookUsed = false;
+            for (ObsConfig.Instance in : c.getInstances()) {
+                if (!in.isEnabled()) {
+                    continue;
+                }
+                ObsConfig.Channels ch = c.policyFor(in.getEnvironment()).getAlerts();
+                String all = (ch.getCritical() + "," + ch.getWarning()).toLowerCase();
+                emailUsed |= all.contains("email");
+                webhookUsed |= all.contains("webhook");
             }
-            ObsConfig.Channels ch = c.policyFor(in.getEnvironment()).getAlerts();
-            String all = (ch.getCritical() + "," + ch.getWarning()).toLowerCase();
-            emailUsed |= all.contains("email");
-            webhookUsed |= all.contains("webhook");
-        }
-        if (emailUsed) {
-            if (blank(c.getMail().getHost())) {
-                w.add(new Warning(Level.WARNING, "obs.mail.host", "Email alerts are on but no SMTP host is set."));
+            if (emailUsed) {
+                if (blank(c.getMail().getHost())) {
+                    w.add(new Warning(Level.WARNING, "obs.mail.host", "Email alerts are on but no SMTP host is set."));
+                }
+                if (blank(c.getAlerts().getCritical().getEmail())) {
+                    w.add(new Warning(Level.WARNING, "obs.alerts.critical.email", "No recipient for critical alerts."));
+                }
+                if (c.getMail().getPassword() != null && c.getMail().getUser() != null && !c.getMail().getUser().isBlank()) {
+                    checkSecret(w, "obs.mail.password", c.getMail().getPassword(), false);
+                }
             }
-            if (blank(c.getAlerts().getCritical().getEmail())) {
-                w.add(new Warning(Level.WARNING, "obs.alerts.critical.email", "No recipient for critical alerts."));
+            if (webhookUsed) {
+                String url = c.getAlerts().getWebhook().getUrl();
+                if (blank(url)) {
+                    w.add(new Warning(Level.WARNING, "obs.alerts.webhook.url", "Webhook alerts are on but no webhook URL is set."));
+                } else if (SecretResolver.isReference(url) && !secrets.canResolve(url)) {
+                    w.add(new Warning(Level.WARNING, "obs.alerts.webhook.url", "Cannot resolve " + url + "."));
+                }
             }
-            if (c.getMail().getPassword() != null && c.getMail().getUser() != null && !c.getMail().getUser().isBlank()) {
-                checkSecret(w, "obs.mail.password", c.getMail().getPassword(), false);
-            }
-        }
-        if (webhookUsed) {
-            String url = c.getAlerts().getWebhook().getUrl();
-            if (blank(url)) {
-                w.add(new Warning(Level.WARNING, "obs.alerts.webhook.url", "Webhook alerts are on but no webhook URL is set."));
-            } else if (SecretResolver.isReference(url) && !secrets.canResolve(url)) {
-                w.add(new Warning(Level.WARNING, "obs.alerts.webhook.url", "Cannot resolve " + url + "."));
-            }
+        } else {
+            validateNotify(c, w);
         }
 
         LocalDate today = LocalDate.now();
@@ -612,6 +617,86 @@ public class ConfigValidator {
         }
     }
 
+    /** The kinds of destination of obs.notify (notify/NotifyPlan.TYPES). */
+    private static final Set<String> NOTIFY_TYPES = Set.of("email", "teams", "teams-legacy", "slack", "webhook");
+
+    /**
+     * obs.notify: each destination has a unique name without commas, a known type, and its addresses or its webhook;
+     * the routes name destinations that exist. Email destinations need the mail server. No destination at all is fine
+     * (alerts on the dashboard only), so it is not reported.
+     */
+    private void validateNotify(ObsConfig c, List<Warning> w) {
+        Set<String> names = new HashSet<>();
+        boolean emailUsed = false;
+        List<ObsConfig.Destination> ds = c.getNotify().getDestinations();
+        for (int i = 0; i < ds.size(); i++) {
+            ObsConfig.Destination d = ds.get(i);
+            String p = "obs.notify.destinations[" + i + "]";
+            if (d == null || blank(d.getName())) {
+                w.add(new Warning(Level.ERROR, p + ".name", "Give this destination a name; the routes use it."));
+                continue;
+            }
+            if (d.getName().contains(",")) {
+                w.add(new Warning(Level.ERROR, p + ".name", "'" + d.getName() + "': a name cannot hold a comma (commas separate names in the routes)."));
+            }
+            if (!names.add(d.getName().trim().toLowerCase(Locale.ROOT))) {
+                w.add(new Warning(Level.ERROR, p + ".name", "Two destinations are named '" + d.getName().trim() + "': give each its own name."));
+            }
+            String type = blank(d.getType()) ? (blank(d.getTo()) ? "webhook" : "email") : d.getType().trim().toLowerCase(Locale.ROOT);
+            if (!NOTIFY_TYPES.contains(type)) {
+                w.add(new Warning(Level.ERROR, p + ".type", "Unknown type '" + d.getType() + "'; use email, teams, slack, webhook or teams-legacy."));
+                continue;
+            }
+            if (type.equals("email")) {
+                emailUsed = true;
+                if (blank(d.getTo())) {
+                    w.add(new Warning(Level.WARNING, p + ".to", "'" + d.getName() + "' has no address, so nothing is sent to it."));
+                } else {
+                    for (String addr : d.getTo().split(",")) {
+                        if (!addr.isBlank() && !addr.trim().matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) {
+                            w.add(new Warning(Level.ERROR, p + ".to", "'" + addr.trim() + "' is not an email address."));
+                        }
+                    }
+                }
+            } else if (blank(d.getWebhookUrl())) {
+                w.add(new Warning(Level.WARNING, p + ".webhook-url", "'" + d.getName() + "' has no webhook address, so nothing is sent to it."));
+            } else {
+                checkSecret(w, p + ".webhook-url", d.getWebhookUrl(), false);
+                if (d.getWebhookUrl().trim().toLowerCase(Locale.ROOT).startsWith("http://")) {
+                    w.add(new Warning(Level.WARNING, p + ".webhook-url", "'" + d.getName() + "' uses http://: its messages travel unencrypted. Use https:// when the tool offers it."));
+                }
+            }
+        }
+        if (emailUsed) {
+            if (blank(c.getMail().getHost())) {
+                w.add(new Warning(Level.WARNING, "obs.mail.host", "Email destinations are set but no mail server (SMTP host)."));
+            }
+            if (c.getMail().getPassword() != null && c.getMail().getUser() != null && !c.getMail().getUser().isBlank()) {
+                checkSecret(w, "obs.mail.password", c.getMail().getPassword(), false);
+            }
+        }
+        Set<String> types = new HashSet<>();
+        List<ObsConfig.Route> rs = c.getNotify().getRoutes();
+        for (int i = 0; i < rs.size(); i++) {
+            ObsConfig.Route r = rs.get(i);
+            if (r == null) {
+                continue;
+            }
+            String p = "obs.notify.routes[" + i + "]";
+            String type = blank(r.getEnvironmentType()) ? "*" : r.getEnvironmentType().trim().toLowerCase(Locale.ROOT);
+            if (!types.add(type)) {
+                w.add(new Warning(Level.WARNING, p + ".environment-type", "Two routes for environment type '" + type + "': only the first is used."));
+            }
+            for (String[] list : new String[][] {{"critical", r.getCritical()}, {"warning", r.getWarning()}}) {
+                for (String n : (list[1] == null ? "" : list[1]).split(",")) {
+                    if (!n.isBlank() && !"none".equalsIgnoreCase(n.trim()) && !names.contains(n.trim().toLowerCase(Locale.ROOT))) {
+                        w.add(new Warning(Level.ERROR, p + "." + list[0], "No destination is named '" + n.trim() + "': add it, or remove it from this route."));
+                    }
+                }
+            }
+        }
+    }
+
     private void checkSecret(List<Warning> w, String key, String value, boolean required) {
         if (value == null || value.isBlank()) {
             if (required) {
@@ -681,6 +766,12 @@ public class ConfigValidator {
         }
         m.put("obs.mail.password", c.getMail().getPassword());
         m.put("obs.alerts.webhook.url", c.getAlerts().getWebhook().getUrl());
+        for (int i = 0; i < c.getNotify().getDestinations().size(); i++) {
+            ObsConfig.Destination d = c.getNotify().getDestinations().get(i);
+            if (d != null) {
+                m.put("obs.notify.destinations[" + i + "].webhook-url", d.getWebhookUrl());
+            }
+        }
         m.put("obs.ai.llm.api-key", c.getAi().getLlm().getApiKey());
         c.getAi().getLlm().getHeaders().forEach((k, v) -> m.put("obs.ai.llm.headers." + k, v));
         for (int i = 0; i < c.getAi().getMcp().getTokens().size(); i++) {

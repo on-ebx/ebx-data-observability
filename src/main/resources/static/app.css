@@ -445,6 +445,13 @@ a.btn { text-decoration: none; }
 .ecard { border: 1px solid var(--line); border-left: 4px solid var(--main); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
 .ehead { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .ehead b { display: inline-flex; gap: 6px; align-items: center; }
+.ehead .tstate { display: inline-flex; }
+/* setup: the Test of each EBX is the main action of its card; until it has been used it glows, and Next waits for it */
+.ehead button.test { min-height: 34px; padding: 7px 16px; }
+.ehead button.test.due { animation: testdue 1.6s ease-in-out infinite; }
+@keyframes testdue { 0%, 100% { box-shadow: 0 0 0 0 rgba(127,23,255,.45); } 50% { box-shadow: 0 0 0 5px rgba(127,23,255,0); } }
+@media (prefers-reduced-motion: reduce) { .ehead button.test.due { animation: none; box-shadow: 0 0 0 2px var(--main-soft); } }
+.row.nav .gohint { flex: 1; text-align: right; align-self: center; font-size: 13px; }
 .ecard details summary { cursor: pointer; color: var(--main); font-weight: 600; font-size: 13px; }
 .tres { margin-top: 8px; }
 .trow { display: grid; grid-template-columns: 18px 180px 1fr; gap: 8px; align-items: center; font-size: 13px; padding: 2px 0; }
@@ -819,6 +826,10 @@ body.is-resizing, body.is-resizing * { cursor: nwse-resize !important; user-sele
 .diag .logjob .lw { display: inline-flex; align-items: center; gap: 6px; }
 .diag .logjob .meter { width: 120px; }
 .top .edition:empty { display: none; }
+/* the version next to the product name; administrators open About this service with it */
+.aboutv { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.aboutv code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; word-break: normal; }
+.aboutv button { padding: 2px 6px; }
 .top .signout { margin-left: 6px; color: inherit; opacity: .8; display: inline-flex; align-items: center; justify-content: center;
   width: 32px; height: 32px; border-radius: 6px; }
 .top .signout:hover, .top .signout:focus-visible { opacity: 1; background: var(--main-soft); color: var(--main); }
@@ -863,8 +874,8 @@ body.is-resizing, body.is-resizing * { cursor: nwse-resize !important; user-sele
 .found-list .fcard .addrpick select { width: auto; max-width: 100%; font-weight: 600; }
 .found-list .more { font-size: 12px; }
 .filled-note { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 6px 12px; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; background: var(--info-bg); color: var(--info); font-size: 13px; }
-.field.found > input, .field.found > select, .segmented.found { border-color: var(--main) !important; background: var(--main-soft); box-shadow: 0 0 0 2px var(--main-soft); transition: background .6s, box-shadow .6s; }
-.field.needs > input { border-color: var(--warn) !important; background: var(--warn-bg); }
+.field.found > input, .field.found > .pwbox > input, .field.found > select, .segmented.found { border-color: var(--main) !important; background: var(--main-soft); box-shadow: 0 0 0 2px var(--main-soft); transition: background .6s, box-shadow .6s; }
+.field.needs > input, .field.needs > .pwbox > input { border-color: var(--warn) !important; background: var(--warn-bg); }
 .fbadge { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 8px; font-size: 10px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; vertical-align: 1px; background: var(--main); color: #fff; }
 .fbadge.needs { background: var(--warn); }
 .filled-note > .i { flex: none; margin-top: 2px; }
@@ -1026,3 +1037,37 @@ svg.vchart.small { height: 120px; }
 .startup, .since { white-space: nowrap; }
 .startup { color: var(--c-time); }
 .since-dash, .since { color: var(--muted); font-weight: 400; }
+
+/* show or hide a password (fields.js): the eye sits inside the right end of the box, out of the Tab order */
+.pwbox { position: relative; display: block; }
+.pwbox > input { padding-right: 38px; }
+.pwbox > .pweye { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); width: 30px; height: 28px; min-height: 0; padding: 0;
+  border: 0; border-radius: 4px; background: transparent; color: var(--muted); }
+.pwbox > .pweye:hover { background: var(--main-soft); color: var(--main); }
+.pwbox > .pweye[aria-pressed="true"] { color: var(--main); }
+
+/* Configuration > Alerts and Notifications (js/notify.js): destination cards, who gets what, the add-destination wizard */
+.ncards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin: 10px 0 12px; }
+.ncard { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.nhead { display: flex; align-items: center; gap: 8px; }
+.nhead .nfill { flex: 1; }
+.ndetail { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.ndetail.bad { color: var(--crit); }
+.nacts { display: flex; gap: 6px; justify-content: flex-end; margin-top: 4px; }
+.nroutes td { vertical-align: top; }
+.nchk { display: inline-flex; align-items: center; gap: 4px; margin: 0 12px 4px 0; white-space: nowrap; }
+.nnone { font-size: 12px; }
+.nroutes tr.nfollow .nchk { opacity: .7; }
+.nsame { font-size: 11px; margin-top: 2px; }
+.nmail { margin-top: 6px; }
+.nmail summary { cursor: pointer; color: var(--main); font-weight: 600; font-size: 13px; }
+dialog.nwiz { width: min(560px, calc(100vw - 32px)); }
+.nkinds { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.nkind { display: grid !important; grid-template-columns: auto 1fr; grid-template-rows: auto auto; gap: 2px 8px; text-align: left; justify-items: start; padding: 12px !important; height: auto; }
+.nkind svg { grid-row: span 2; align-self: center; }
+.nkind .muted { font-weight: 400; font-size: 12px; }
+.nsteps { margin: 4px 0 10px 18px; padding: 0; font-size: 13px; }
+.nsteps li { margin-bottom: 4px; }
+.nwres { min-height: 22px; margin-top: 4px; }
+.nwbar { justify-content: flex-end; margin-top: 12px; }
+@media (max-width: 600px) { .nkinds { grid-template-columns: 1fr; } }

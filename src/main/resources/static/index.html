@@ -180,7 +180,7 @@
       <div class="cfgnav" id="cfgNav">
         <button data-cfg="envs" class="on"><svg class="i sm"><use href="#i-server"/></svg>Environments</button>
         <button data-cfg="data"><svg class="i sm"><use href="#i-shield"/></svg>Data health</button>
-        <button data-cfg="alerting"><svg class="i sm"><use href="#i-mail"/></svg>Alerts and email</button>
+        <button data-cfg="alerting"><svg class="i sm"><use href="#i-bell"/></svg>Alerts and Notifications</button>
         <button data-cfg="monitoring"><svg class="i sm"><use href="#i-pulse"/></svg>Monitoring</button>
         <button data-cfg="failover"><svg class="i sm"><use href="#i-swap"/></svg>Failover</button>
         <button data-cfg="ai"><svg class="i sm"><use href="#i-spark"/></svg>AI</button>
@@ -345,29 +345,38 @@
         </div>
       </div>
 
-      <!-- alerts and email -->
+      <!-- alerts and notifications: destinations, who gets what, delivery and the mail server (js/notify.js) -->
       <div data-cfgpane="alerting" class="hidden">
         <div class="panel">
-          <h2><svg class="i"><use href="#i-mail"/></svg>Who gets alerts</h2>
-          <p class="hint" style="margin-top:-8px">Critical alerts (for example EBX or its database down) go out at once; warnings are grouped into a digest. Leave an address empty to use the defaults below.</p>
-          <div class="scrollx"><table><thead><tr><th>Environment type</th><th>Environments</th><th>Critical alerts</th><th>Critical to</th><th>Warnings</th><th>Warnings to</th></tr></thead><tbody id="cfgRouting"></tbody></table></div>
-          <div class="row admin-only" style="margin-top:10px"><div></div><div class="auto"><button class="secondary" id="testNotify"><svg class="i sm"><use href="#i-send"/></svg>Send test message</button></div><div class="auto"><button id="saveRouting"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
+          <h2><svg class="i"><use href="#i-send"/></svg>Where alerts go</h2>
+          <p class="hint" style="margin-top:-8px"><span>Email and webhooks are both optional.</span> <span>With no destination, alerts are shown on the dashboard only.</span></p>
+          <p class="hint nlegacy hidden" id="nLegacy"><span>Read from the older settings.</span> <span>Save once to keep them in the new form.</span></p>
+          <div id="nDests" class="ncards"></div>
+          <div class="row admin-only"><div class="auto"><button type="button" id="nAdd"><svg class="i sm"><use href="#i-plus"/></svg>Add destination</button></div></div>
         </div>
         <div class="panel">
-          <h3><svg class="i sm"><use href="#i-mail"/></svg>Mail server and defaults</h3>
+          <h2><svg class="i"><use href="#i-bell"/></svg>Who gets what</h2>
+          <p class="hint" style="margin-top:-8px"><span>Tick the destinations of each environment type.</span> <span>Critical alerts go out at once; warnings sent by email are grouped into a digest.</span></p>
+          <div class="scrollx"><table class="nroutes"><thead><tr><th>Environment type</th><th>Environments</th><th>Critical alerts</th><th>Warnings</th></tr></thead><tbody id="nRoutes"></tbody></table></div>
+        </div>
+        <div class="panel">
+          <h3><svg class="i sm"><use href="#i-clock"/></svg>Delivery</h3>
           <div class="row">
-            <div class="field"><label>SMTP host</label><input id="mHost"></div>
-            <div class="field" style="flex:0 1 110px"><label>Port</label><input id="mPort"></div>
-            <div class="field"><label>From</label><input id="mFrom"></div>
-            <div class="field"><label>SMTP user</label><input id="mUser"></div>
-            <div class="field"><label>SMTP password</label><input id="mPwd" type="password" autocomplete="new-password"></div>
+            <div class="field" style="flex:0 1 200px"><label>Warning digest every</label><input id="mDigest" placeholder="15m"></div>
+            <div class="field" style="flex:0 1 200px"><label>Repeat an open alert every</label><input id="nRenotify" placeholder="30m"></div>
+            <div class="field"><label class="plain"><input type="checkbox" id="nResolved"> Send a message when an alert clears</label></div>
           </div>
-          <div class="row">
-            <div class="field"><label>Default critical recipients</label><input id="mCrit"></div>
-            <div class="field"><label>Default warning recipients</label><input id="mWarn"></div>
-            <div class="field" style="flex:0 1 160px"><label>Warning digest every</label><input id="mDigest" placeholder="15m"></div>
-            <div class="auto field admin-only"><button id="saveMail"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div>
-          </div>
+          <details id="nMailBox" class="nmail">
+            <summary>Mail server <span class="muted">(for email destinations)</span></summary>
+            <div class="row" style="margin-top:8px">
+              <div class="field"><label>SMTP host</label><input id="mHost"></div>
+              <div class="field" style="flex:0 1 160px"><label>Port</label><input id="mPort"></div>
+              <div class="field"><label>From</label><input id="mFrom"></div>
+              <div class="field"><label>SMTP user</label><input id="mUser"></div>
+              <div class="field"><label>SMTP password</label><input id="mPwd" type="password" autocomplete="new-password"></div>
+            </div>
+          </details>
+          <div class="row nav admin-only"><div class="gohint"><span id="nDirty" class="muted hidden">Changes not saved yet.</span></div><div class="auto"><button type="button" id="nSave"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
         </div>
       </div>
 
@@ -476,6 +485,11 @@
 
       <!-- raw file -->
       <div data-cfgpane="server" class="hidden">
+        <div class="panel" id="aboutPanel">
+          <div class="row" style="align-items:flex-start"><div><h2 style="margin:0"><svg class="i"><use href="#i-info"/></svg>About this service</h2><div class="hint" id="aboutHead"></div></div>
+            <div class="auto"><button type="button" class="secondary small" id="aboutCopy"><svg class="i sm"><use href="#i-copy"/></svg>Copy support details</button></div></div>
+          <div class="facts" id="aboutFacts" style="margin-top:12px"></div>
+        </div>
         <div class="panel">
           <h2><svg class="i"><use href="#i-globe"/></svg>Web addresses of the dashboard</h2>
           <p class="hint" style="margin-top:-8px">Ports are read when the service starts: after saving, run <code>scripts\restart.cmd</code>. The key store holds the HTTPS certificate (PKCS12 <code>.p12</code>/<code>.pfx</code>, or JKS).</p>
@@ -675,6 +689,7 @@
     <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 0 20M12 2a15.3 15.3 0 0 0 0 20"/></symbol>
     <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></symbol>
     <symbol id="i-ext" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
     <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>

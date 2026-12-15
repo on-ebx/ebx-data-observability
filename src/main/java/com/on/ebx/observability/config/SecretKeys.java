@@ -5,7 +5,7 @@ import java.util.List;
 /** Which settings of the properties file hold a secret (stored plain, ENC(...) or as a reference). */
 public final class SecretKeys {
 
-    private static final List<String> SUFFIXES = List.of("password", "api-key", "token", "routing-key", "-key", "-secret");
+    private static final List<String> SUFFIXES = List.of("password", "api-key", "token", "routing-key", "-key", "-secret", "webhook-url");
 
     private SecretKeys() {
     }

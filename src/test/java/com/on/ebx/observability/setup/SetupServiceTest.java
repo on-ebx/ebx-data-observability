@@ -30,7 +30,7 @@ class SetupServiceTest {
     private SetupService service(ConfigService cfg) {
         SecretResolver secrets = new SecretResolver(new ObjectMapper());
         secrets.attach(cfg);
-        return new SetupService(cfg, secrets, new LocalJvmLocator());
+        return new SetupService(cfg, new LocalJvmLocator());
     }
 
     @Test

@@ -599,6 +599,8 @@ public class LogArchiveService {
     // ---------------------------------------------------------------- helpers
 
     private static final class CancelledException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
         CancelledException() { super(null, null, false, false); }
     }
 

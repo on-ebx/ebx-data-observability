@@ -14,7 +14,7 @@ function secEdit(tr, mode) {
   ed.className = 'secedit';
   ed.innerHTML = '<td colspan="4"><div class="row" style="align-items:flex-end">' +
     '<div class="field" style="flex:2 1 320px;margin:0"><label>New value for ' + esc(key) + '</label>' +
-      '<input type="password" autocomplete="new-password" placeholder="the password itself, or env:NAME / file:C:/path.txt / vault:path#field"></div>' +
+      '<input type="password" autocomplete="new-password" data-reveal="off" placeholder="the password itself, or env:NAME / file:C:/path.txt / vault:path#field"></div>' +
     '<div class="auto"><label class="plain"><input type="checkbox" data-show> Show</label></div>' +
     '<div class="auto"><button class="small" type="button" data-save>' + ic('lock', 'sm') + (mode === 'encrypted' ? 'Save encrypted' : 'Save') + '</button></div>' +
     (tr.dataset.removable ? '<div class="auto"><button class="danger small" type="button" data-remove title="For a feature that is not used">' + ic('trash', 'sm') + 'Remove</button></div>' : '') +

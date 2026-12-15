@@ -33,7 +33,10 @@ public class EnvironmentForms {
             in.setId("test-" + InstanceIds.slug(in.getLabel()));
         }
         keepSavedPasswords(in, config.get().findInstance(in.getId()));
-        protect(in);
+        // a Test also works before the first setup has made the master key: nothing of it is saved
+        in.setPassword(secrets.protectForCheck(in.getPassword()));
+        in.getJmx().setPassword(secrets.protectForCheck(in.getJmx().getPassword()));
+        in.getDatabase().setPassword(secrets.protectForCheck(in.getDatabase().getPassword()));
         return in;
     }
 

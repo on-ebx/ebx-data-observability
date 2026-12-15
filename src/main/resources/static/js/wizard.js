@@ -197,7 +197,7 @@ function offer(id, value, filled, kept) {
   if (empty) {
     e.value = v; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change'));
     f.classList.add('found'); badge(f, 'found'); filled.push(FIELD_NAMES[id] || id);
-  } else if (e.type !== 'password' && cur.replace(/\\/g, '/').toLowerCase() !== v.replace(/\\/g, '/').toLowerCase()) {
+  } else if (e.type !== 'password' && !e.hasAttribute('data-password') && cur.replace(/\\/g, '/').toLowerCase() !== v.replace(/\\/g, '/').toLowerCase()) {
     var g = document.createElement('div'); g.className = 'suggest';
     g.innerHTML = 'Found here: <code translate="no">' + esc(id === 'wServerType' ? (SERVER_NAMES[v] || v) : v) + '</code> <button class="link small" type="button">Use it</button>';
     g.querySelector('button').onclick = function () { e.value = v; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); unmark(f); f.classList.add('found'); badge(f, 'found'); };

@@ -71,6 +71,8 @@ public class SsoRoles implements AuthenticationSuccessHandler, AuthenticationFai
 
     /** The signed-in person with this service's roles; the identity provider's own principal is kept. */
     public static final class SsoAuthentication extends AbstractAuthenticationToken {
+        private static final long serialVersionUID = 1L;
+        /** the identity provider's principal (OidcUser, Saml2AuthenticatedPrincipal), as Spring types it */
         private final Object principal;
         private final String name;
 

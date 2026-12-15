@@ -10,6 +10,7 @@ import { loadServer } from './server.js';
 import { loadSecrets } from './secrets.js';
 import { openWizard } from './wizard.js';
 import { alertingButton, alertsOffText, wireAlerting } from './alerting.js';
+import { loadNotify } from './notify.js';
 
 // data health runs every 1 min, 5 min, 30 min, 1 hr, 6 hr or 24 hr; a value set otherwise in the file is shown as it is,
 // marked, so saving the other settings does not change it
@@ -65,17 +66,8 @@ export function loadConfig() {
       };
     });
     renderChecks(c);
-    // alerts
-    var a = c.alerts;
-    $('cfgRouting').innerHTML = (a.routing || []).map(function (r, n) {
-      var sel = function (k, v) { return '<select data-r="' + n + '" data-k="' + k + '">' + ['email', 'email,webhook', 'webhook', 'none'].map(function (o) { return '<option' + (o === (v || 'email') ? ' selected' : '') + '>' + o + '</option>'; }).join('') + '</select>'; };
-      return '<tr data-env="' + esc(r.environment) + '"><td>' + chip(r.environment, 'envtag') + '</td><td>' + esc((r.instances || []).join(', ') || '-') + '</td>' +
-        '<td>' + sel('critical', r.critical) + '</td><td><input data-r="' + n + '" data-k="critical-email" value="' + esc(r.criticalEmail || '') + '" placeholder="' + esc(a.criticalEmail || 'default') + '"></td>' +
-        '<td>' + sel('warning', r.warning) + '</td><td><input data-r="' + n + '" data-k="warning-email" value="' + esc(r.warningEmail || '') + '" placeholder="' + esc(a.warningEmail || 'default') + '"></td></tr>';
-    }).join('');
-    $('mHost').value = a.smtpHost || ''; $('mPort').value = a.smtpPort || ''; $('mFrom').value = a.smtpFrom || ''; $('mUser').value = a.smtpUser || '';
-    $('mPwd').value = ''; $('mPwd').placeholder = a.smtpPassword && a.smtpPassword !== '(not set)' ? 'keep ' + a.smtpPassword : 'not set';
-    $('mCrit').value = a.criticalEmail || ''; $('mWarn').value = a.warningEmail || ''; $('mDigest').value = a.digest || '';
+    // alerts and notifications: their own request (js/notify.js)
+    loadNotify();
     // monitoring
     $('edSel').value = c.edition === 'full' ? 'full' : 'lite';
     $('edHint').textContent = c.edition === 'full' ? 'Platform, application server and business data.' : 'Platform and application server: EBX, database ping, logs, JMX, failover.';

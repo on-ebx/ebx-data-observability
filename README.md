@@ -54,16 +54,54 @@ Every secret is a reference: `env:`, `vault:` or `file:`. The Configuration scre
 - Click a card to drill down: EBX, application server and Java versions, max heap, machine RAM, live charts (5 min by default; 1 h, 2 h, 5 h, 12 h, 1 day, 7 days, 1 month), and how long each check took. Click a chart to enlarge it. A-/A+ zoom the page.
 - A card added a moment ago (by the first-run setup or **Add environment**) is highlighted on the Overview, the first one with a note saying that a click shows its details and a second click hides them. The highlight goes when the card is clicked or with **Got it**; it is remembered in the browser only.
 
-### Alert email per environment
+### Alerts and Notifications: email, Teams, Slack and webhooks
+
+**Configuration → Alerts and Notifications** says where alerts go. Email and webhooks are both optional: with no destination, alerts are shown on the dashboard only.
+
+- **Where alerts go:** a card per destination with its kind, its address and its last result (**Works**, **Failed** with the reason, or **Not tested**). **Add destination** opens a short wizard: pick **Email**, **Microsoft Teams**, **Slack** or **Other webhook**, follow the steps it shows, paste the address, **Send a test**, then **Save** (offered once the test worked). **Test**, **Edit** and **Remove** are on each card.
+- **Who gets what:** a row per environment type in use and a row for **All other environments**, with the destinations to tick for critical alerts and for warnings. A type left as it is follows **All other environments**; a cell with nothing ticked means the dashboard only. The first destination added gets everything to start with.
+- **Delivery:** the warning digest (warnings sent by email are grouped), how often an alert still open is sent again, whether a message goes out when an alert clears, and the mail server (needed by email destinations only).
+
+What each kind gets:
+
+| Kind | Address | Message |
+|---|---|---|
+| Email | one or more addresses | the subject and the full text; warnings grouped in the digest |
+| Microsoft Teams | a Teams **Workflows** address (*Post to a channel when a webhook request is received*): `…logic.azure.com/…` or `…powerplatform.com/…` | an Adaptive Card: the summary in red, amber or green, the text, and the environment, rule and alert id |
+| Slack | an incoming webhook, `https://hooks.slack.com/services/…` | a message with a coloured bar, the text and a line with the environment, rule and alert id |
+| Other webhook | any address that takes a JSON post (Google Chat, Mattermost, your own script) | `{"text": …, "subject", "severity", "kind", "environment", "rule", "alertId"}` |
+| Teams (older connector) | `…webhook.office.com/…` | a MessageCard; these connectors are being retired by Microsoft, so prefer Workflows |
+
+The kind is told from the address as it is pasted. Webhook addresses are kept like passwords (encrypted, or an `env:`, `file:` or `vault:` reference) and never shown again; viewers see the destinations and routes, without addresses. Every send has a time limit and runs on two sender threads with a bounded queue, so a slow or unreachable tool never holds the checks back; a webhook that answers 429 or 5xx is tried once more (after its `Retry-After`, at most 10 seconds). Each delivery and failure is in **Events** (source `notify`).
 
 ```
-obs.environments.sales.alerts.critical=email
-obs.environments.sales.alerts.warning=email
-obs.environments.sales.alerts.critical-email=platform-admin@company.com
-obs.environments.sales.alerts.warning-email=platform-ops@company.com
+obs.notify.destinations[0].name=Ops email
+obs.notify.destinations[0].type=email
+obs.notify.destinations[0].to=ebx-oncall@company.com
+obs.notify.destinations[1].name=Prod Slack
+obs.notify.destinations[1].type=slack
+obs.notify.destinations[1].webhook-url=ENC(...)
+obs.notify.routes[0].environment-type=prod
+obs.notify.routes[0].critical=Ops email, Prod Slack
+obs.notify.routes[0].warning=Prod Slack
+obs.notify.routes[1].environment-type=*
+obs.notify.routes[1].critical=Ops email
 ```
 
-Critical alerts go out at once; warnings in the digest (`obs.alerts.warning.digest`). Set `obs.mail.host`, `obs.mail.port` (587 with STARTTLS by default; 465 uses SSL from the start; 25 for a company relay), `obs.mail.user` and `obs.mail.password`. Editable in **Configuration → Alerts and email**, with **Send test message**. The first-run setup has the same in its **Alerts** step, with ready settings for Microsoft 365, Google Workspace or a company relay, and **Send a test email** before anything is saved.
+| Setting | Meaning |
+|---|---|
+| `obs.notify.destinations[n].name` | Unique name, used by the routes (no commas) |
+| `obs.notify.destinations[n].type` | `email`, `teams` (Workflows), `slack`, `webhook` or `teams-legacy`; empty = told from the address |
+| `obs.notify.destinations[n].to` | Email: the addresses, comma separated |
+| `obs.notify.destinations[n].webhook-url` | The webhook address; a secret (`ENC(...)`, `env:`, `file:`, `vault:`) |
+| `obs.notify.routes[n].environment-type` | An environment type, or `*` for every other type |
+| `obs.notify.routes[n].critical`, `.warning` | Destination names, comma separated; empty = dashboard only. With destinations and no route at all, each destination gets everything |
+| `obs.alerts.warning.digest` | Warnings sent by email are grouped, at most this often (15m) |
+| `obs.alerts.renotify` | An alert still open is sent again after this long (30m) |
+| `obs.alerts.send-resolved` | Also send a message when an alert clears (true) |
+| `obs.mail.host`, `.port`, `.from`, `.user`, `.password` | The mail server: 587 with STARTTLS by default, 465 uses SSL from the start, 25 for a company relay |
+
+**Older settings.** While no destination is set, `obs.environments.<type>.alerts.*`, `obs.alerts.critical.email`, `obs.alerts.warning.email` and `obs.alerts.webhook.*` are read the same way: one email destination per address list (**Email**, **Email 2**, …), **Webhook** for the webhook, and a route per environment type, so nothing changes until someone saves the screen; it then writes them in the form above and removes the older lines. The first-run setup has its own **Alerts** step, with ready settings for Microsoft 365, Google Workspace or a company relay, and **Send a test email** before anything is saved.
 
 ### Turning alerts off for one environment
 
@@ -278,6 +316,7 @@ There are two ways to connect, as in VisualVM:
   - With `jmx.host` and `jmx.port` set as well, that JMX port is tried first and local attach is the fallback.
   - When `jmx.local-match` is blank, the service uses the first Java process with an `ebx.home` or `ebx.properties` system property, or with an `ebx*` application in its server's `webapps` (Tomcat), `deployments` (JBoss) or `apps` / `dropins` (Liberty) folder, or a Tomcat context file `conf/Catalina/<host>/ebx*.xml` (EBX deployed from a folder outside `webapps`). Tomcat started from Eclipse may not have one; use `jmx.local-match=Bootstrap` or the `catalina.base` folder instead.
   - On Linux the Java processes are found both in `/tmp/hsperfdata_<user>` and in the process table, so an EBX whose service has a private `/tmp` (systemd `PrivateTmp=yes`, as some Tomcat packages set), runs with `-XX:-UsePerfData`, or runs through `jsvc` is found too, and reached through `/proc/<pid>/root/tmp`, by the JDK and by the Byte Buddy fallback alike. A folder given through a link (`/opt/ebx` pointing to `/apps/ebx-6.2`) matches the folder the process shows. When no process matches, the message names the Java processes that could not be read and why, and on Linux what `/proc` shows of each: another OS user, the same user with another primary group, or `-XX:+DisableAttachMechanism`.
+  - JMX to a Java process of this machine (local attach, or a JMX port on this machine) goes through 127.0.0.1, even when the process names the machine's network address (for example 192.168.1.5). Firewalls and endpoint security products on company laptops often refuse a connection to that address (`Permission denied: connect`). An agent listening on that one address only is still reached there.
   - Reasons a local EBX is still not reached: another OS user or primary group than the application server (the systemd unit in `service/` runs as `ebxobs`: change `User=` / `Group=` to the account EBX runs as, or use a JMX port); EBX started with `-XX:+DisableAttachMechanism`; its attach file in `/tmp` removed by a clean-up of `/tmp` (restart EBX, or use a JMX port); EBX in a container; on a JRE, a `/tmp` mounted `noexec`, where JNA cannot load its library (start the service with `-Djna.tmpdir=<a folder that allows running programs>`, or run it with a JDK).
   - **Configuration → Add environment → Find local JVMs** lists the candidates, with the server type, folder and HTTP and HTTPS ports; **Use** also fills in the server type and log folder.
   - Liberty with the `localConnector-1.0` feature writes its JMX address to `logs/state/com.ibm.ws.jmx.local.address`. Put the Liberty server folder in `jmx.local-match` (or set `server.log-dir`) and the service reads that file. This also works when Liberty runs on IBM Semeru (OpenJ9), which a HotSpot Java cannot attach to.
@@ -489,6 +528,8 @@ People sign in on the service's own sign-in page, with the built-in **admin** or
 - **Wrong passwords** count towards the sign-in limit of the address they come from, as for scripts.
 - **Scripts and tools** (`curl`, Prometheus, monitoring tools) calling `/api/...` or `/actuator/...` keep signing in with HTTP basic, or the metrics token. A refused call gets `401` with `WWW-Authenticate: Basic`, and no session is made for it.
 - **Signed in through the browser's own password box** (before this version, or by opening an API address in the browser): there is no **Sign out**, because the browser sends that password again with every request until it is closed. Close the browser to sign out.
+- **A password the browser still remembers** for an account that no longer works (after a reset or a new settings file) does not bring the browser's password box back: it is not checked on the pages and files that need no sign-in, on the setup page's own calls while the setup is needed, or once someone is signed in on the sign-in page. Elsewhere it leads to the sign-in page.
+- **Show or hide a password:** the eye at the right end of every password box shows what was typed, and hides it again. Tab goes from one box to the next; the eye and the **?** help buttons are used with the mouse.
 
 ### Single sign-on: OIDC and SAML 2.0
 
@@ -546,6 +587,10 @@ Good to know:
 - **SAML needs HTTPS:** the identity provider posts its answer back, so the session cookie is `SameSite=None; Secure`. Turn on HTTPS in **Server and storage**, or put the service behind an HTTPS proxy; plain HTTP works only on `localhost`. OIDC works over HTTP too.
 - **Behind a proxy:** list the proxy's IP address in `obs.server.trusted-proxies` (and restart): the addresses sent to the identity provider then follow its `X-Forwarded-*` headers. Those headers are never taken from anyone else.
 - **Building without SAML:** the SAML library (OpenSAML) comes from the Shibboleth Maven repository. If your network cannot reach it, build with `mvn clean install -DskipSaml`. OIDC and everything else still work.
+
+### About this service: version, installation and settings file
+
+Administrators open Configuration → **Server and storage** for **About this service**: the version, edition and how long the service has run; where it is installed (the folder of its jar); the settings file it reads (with **Edit**, which opens Properties file); the data and log folder; the working folder when it differs; Java and the operating system; the account and process it runs as, and its ports. Each path has a copy button, and long paths are shortened in the middle (the full path on hover). **Copy support details** copies all of it as plain text for a support request: no passwords and no addresses of the EBX servers. `GET /api/v1/about` gives viewers the version only; the folders and the machine are for administrators.
 
 ### Web server: ports and HTTPS
 
@@ -648,7 +693,7 @@ The defaults suit dozens of environments checked every 5 s with many people watc
 No settings file yet? Double-click **Start EBX Observability.cmd**. The browser opens a four-step setup instead of the dashboard:
 
 1. **Welcome**: choose the admin password (and, if you like, a read-only one) and what to watch: EBX health, or EBX health and business data.
-2. **Your EBX**: the EBX servers running on this machine are found and filled in (address, log folders, ebx.properties, memory monitoring, whether the database can be checked). Type the EBX user and password, click **Test**, or add a server by hand.
+2. **Your EBX**: the EBX servers running on this machine are found and filled in (address, log folders, ebx.properties, memory monitoring, whether the database can be checked). Type the EBX user and password, then click **Test** on each server, or add a server by hand. **Next** waits until every server has been tested; each card says **Not tested**, **Works** or **Did not answer**, and changing its address, user, password, folders or memory settings asks for a new test. A server that did not answer can still be kept: it shows as down until it answers.
 3. **Alerts** (optional): who gets email, and the mail server.
 4. **Finish**: optionally store the passwords encrypted (a key file is created for you), then **Save and start monitoring** and **Start Observing**.
 
@@ -718,11 +763,14 @@ Other settings file: `set OBS_CONFIG=C:\path\my.properties` before starting. To 
 | `/api/v1/...` | viewer (GET) / admin (changes) | Same data as JSON. Viewers get `/api/v1/config` without addresses, accounts, folders, secret references or recipients |
 | `POST /api/v1/ai/summary?instance=`, `POST /api/v1/ai/explain/{alertId}` | viewer | AI summary of the fleet or one environment, and explanation of an alert (POST: they spend the daily token budget) |
 | `GET /api/v1/series?metric=&instances=&minutes=` | viewer | One measure for up to 20 environments in one request (My views) |
+| `GET /api/v1/about` | viewer (version) / admin (also folders, settings file, Java, OS, ports) | About this service |
 | `GET /api/v1/instances/{id}/charts?metrics=&minutes=` | viewer | Up to 40 measures of one environment in one request and one history query (the charts of its details) |
 | `/api/v1/me/layout`, `/api/v1/me/views` | viewer (their own) | The signed-in user's Overview layout and views: `GET`, `PUT` (a JSON object under 64 KB), `DELETE` |
 | `/actuator/prometheus` | metrics token or viewer (`obs.metrics.prometheus.public=true` opens it) | Prometheus scrape; metrics start with `ebx_obs_` |
 | `/actuator/health` | open | Liveness of the module itself |
 | `/api/v1/admin/diagnostics/{id}/...` | admin | Thread dump, class histogram, garbage collection and flight recording of an environment's EBX JVM |
+| `GET /api/v1/notify` | viewer (destinations and routes, without addresses) / admin (also addresses, webhook kinds and the mail server) | Alerts and Notifications |
+| `PUT /api/v1/admin/notify`, `POST /api/v1/admin/notify/test` | admin | Saves destinations, routes, delivery and the mail server at once; sends a test message to one destination, saved or not |
 | `/api/v1/admin/alerts/{id}/dismiss`, `/reopen` | admin | `POST`: dismisses an open warning (409 for a critical alert or one no longer open), or opens it again |
 | `/api/v1/admin/service/status` | admin | Memory of this service (Java heap, history database, other Java memory), threads and uptime |
 | `/api/v1/admin/service/logs?days=1` | admin | The service's own log files as a zip (`days` 1, 7, 30, or 0 for all); `/logs/info?days=` gives their count and size |
@@ -812,7 +860,7 @@ Arrange the **Overview** your way; it is saved for your sign-in (so it follows y
 - **Move**: drag the ⠿ handle of a tile, chart or environment card.
 - **Resize**: drag a card's bottom-right corner. Width snaps to 1, 2 or 3 columns, height in 20 px steps; double-click the corner for the default size. A wide environment card shows its lines in two columns.
 - **Live trends** of an environment: each chart can be moved by its handle and resized by its corner the same way (a taller chart draws its line taller). The order and sizes are saved and apply to every environment.
-- **Layout**: *Standard*, *Compact* (more, smaller cards), *Environments first*, *Charts first*, or *Wall screen* (big text, full width). Tick **Tiles**, **Charts** and **Environments** to show or hide each section.
+- **Layout**: *Standard*, *Compact* (more, smaller cards), *Environments first*, *Charts first*, or *Wall screen* (big text, full width). Tick **Tiles**, **Charts** and **Environments** to show or hide each section. To keep the first screen simple, a new user (or **Reset**) sees the environments only: **Tiles** and **Charts** start unticked, and picking *Charts first* ticks **Charts**. A layout already saved is kept.
 - **Hide**: the eye button next to the handle of a tile, an Overview chart, a frame of an environment's detail (Memory pools, Garbage collectors, the application server's requests and pools, How long each check took...) or a live trend chart takes it off the screen. A **Hidden:** line takes its place, naming what is hidden: click a name to show it again, or **Show all**. A hidden chart is not drawn and asks the server for nothing; its data is still collected and its alerts still raised. **What needs attention** cannot be hidden. What is hidden in an environment's detail is hidden for every environment.
 - **No empty space**: the frames of an environment's detail are placed in their order where the columns they need are free highest up. A frame beside a taller one is stretched down to the next frame, and a few columns no other frame could use are given to the frame beside them, so no empty band is left between frames at any width.
 - **Reset layout** goes back to the standard layout: order, sizes and sections, and shows everything hidden.
@@ -952,6 +1000,13 @@ The version is the one in `pom.xml`, the name of the release zip (`ebx-data-obse
 - **Faster page load:** `/app.js` is made smaller and compressed once at start (about 70 KB sent instead of 86 KB, no compression work per request); an enlarged chart stops refreshing while the tab is hidden.
 - **Faster charts:** the charts of an environment's details come in one request and one history query (15 charts over a month in about 0.1 to 0.2 s instead of 0.7 s), and are asked again only when a new point is due (1 day every 4.8 minutes, 1 month every 2.4 hours) instead of at every refresh. Fonts and images are kept by the browser for a week.
 - **Audit trail (SOC 2):** sign-ins, sign-outs, refused passwords and every change and download, with the account, the call, its result and the client address, in Events under the source `audit`; kept for `obs.store.audit-retention` (365 days) and never deleted from the screens. A new **SOC 2** section says what the service covers and what stays with the team running it. Dependabot checks the libraries every week.
+- **Alerts and Notifications** (was Alerts and email): destinations you add with a short wizard (**Email**, **Microsoft Teams** through Workflows, **Slack**, or any JSON webhook), each tested before it is saved, and a table of who gets what per environment type. Email and webhooks are both optional. Teams gets an Adaptive Card and Slack a coloured message; a webhook that asks to wait or fails on its side is tried once more. See [Alerts and Notifications](#alerts-and-notifications-email-teams-slack-and-webhooks).
+- **Simpler first screen:** in the Standard layout, **Tiles** and **Charts** start unticked for a new user (and after **Reset**); a layout already saved is kept.
+- **About this service:** on Configuration → Server and storage, the version, the installation folder, the settings file, the data folder, Java, the system and the ports, each with a copy button, plus **Copy support details**.
+- **JMX on company laptops:** memory and threads of an EBX on the same machine are read through 127.0.0.1, so a firewall that refuses the machine's own network address (`Permission denied: connect` to 192.168.x.x) no longer stops them.
+- **Setup:** when an admin password is already set, the first step says the setup keeps it (and the user name) instead of hiding the admin fields.
+- **Setup, Your EBX step:** **Test** is the main button of each server and glows until it is used; each server says **Not tested**, **Works** or **Did not answer**, and **Next** waits until every server has been tested since its connection settings last changed. The **Log folders** line of the test now has a tick when the folders are found and a warning, with the folder looked for, when one is not (it looked like a line that opens, but never did).
+- **Passwords:** every password box has an eye at its right end to show what was typed and hide it again (on the sign-in page, the setup and the configuration screens). The eye and the **?** help buttons are left out of the Tab order, so Tab goes from one box to the next. A password shown is hidden again before the sign-in form is sent.
 - **Security headers:** a `Permissions-Policy` switches off browser features the pages never use; a changing call from an old browser that sends no Origin is checked against its Referer.
 - **AI summary** and **Explain**: an answer from the AI provider ends with a reminder that it comes from an external AI service and can contain mistakes.
 - The top of an environment's details: its name large, next to a tile in the colour of its state, and the license as a coloured circle with the days left, when it ends and its kind.
@@ -962,7 +1017,12 @@ The version is the one in `pom.xml`, the name of the release zip (`ebx-data-obse
 - **EBX 5:** its version was not shown (EBX 5 writes a build number such as `1103:0032` in its log lines); it is now read from the configuration block of `kernel.log` (`EBX(TM) product version`), and its start-up times are measured too.
 - **Deadlocked threads** showed 0 when the JMX user could only read, although the JVM had not been asked; it now shows **not checked**, with advice on giving the user `readwrite` access.
 - **Mail server on port 465:** it now uses SSL from the start, as such servers expect (before, only STARTTLS was tried).
+- **The browser's password box came back** on the setup or the sign-in page after a reset or a new settings file, when the browser still remembered an account that no longer works. A remembered password is now not checked on the pages and files that need no sign-in, on the setup page's own calls while the setup is needed, or when someone is already signed in; elsewhere a wrong one leads to the sign-in page instead of the password box. Scripts using HTTP basic on the API still get 401, and wrong passwords still count towards the 15-minute block.
 - **What needs attention** and the status tool tips (the advice and its suggested fix) were in English only, and in French a sentence could come out half translated ("The disk sur the EBX log folder..."); they are now in French and Spanish, and sentences are translated whole. `AdvisorTextsTest` and `tools/js-check` check both.
+
+**Upgrading**
+
+- Alert settings: an existing setup keeps sending exactly as before. The first **Save** on **Configuration → Alerts and Notifications** writes the destinations and routes as `obs.notify.*` and removes `obs.environments.<type>.alerts.*`, `obs.alerts.critical.email`, `obs.alerts.warning.email` and `obs.alerts.webhook.*`. Scripts that write those older lines keep working while no `obs.notify` destination is set.
 
 ### 1.1.0
 

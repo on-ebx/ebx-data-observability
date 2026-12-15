@@ -133,7 +133,14 @@ history stay: they are in `ebx-data-observability.properties` and `observability
 - **Improved:** the top of an environment's details (name, state colour, license circle); AI answers end with a
   reminder that they can contain mistakes; the limits in Configuration → Monitoring in three groups.
 - **Improved:** the first-run setup's Alerts step (same address for warnings, mail server presets and a test email).
+- **Improved:** an eye in every password box shows or hides what was typed; Tab goes from one box to the next.
+- **Improved:** the first-run setup asks for a **Test** of each EBX before **Next**.
+- **New:** Configuration → Alerts and Notifications: email, Microsoft Teams (Workflows), Slack or any JSON webhook,
+  each added with a short wizard and tested before it is saved, and who gets what per environment type; all optional.
+- **Upgrading:** existing alert settings keep working; the first save of that screen writes them as `obs.notify.*`.
 - **Fixed:** Deadlocked threads showed 0 when the JMX user could only read; it now shows "not checked".
+- **Fixed:** the browser's password box came back on the setup or sign-in page when the browser remembered an old
+  account (after a reset or a new settings file).
 - **Fixed:** port 465 mail servers (SSL); the version of an EBX 5 environment was not shown; Turn alerts off / on, its dialog and the Alerts off notes, and the advice in What needs attention, were
   in English only (in French a sentence could come out half translated); now also in French and Spanish.
 

@@ -1,6 +1,5 @@
 package com.on.ebx.observability.logging;
 
-import com.on.ebx.observability.alert.Alert;
 import com.on.ebx.observability.config.ObsConfig;
 import org.junit.jupiter.api.Test;
 

@@ -13,6 +13,7 @@ import { init as init_known } from './known.js';
 import { init as init_views } from './views.js';
 import { init as init_datahealth } from './datahealth.js';
 import { init as init_settings } from './settings.js';
+import { init as init_notify } from './notify.js';
 import { init as init_failover } from './failover.js';
 import { init as init_sso } from './sso.js';
 import { init as init_server } from './server.js';
@@ -21,6 +22,7 @@ import { init as init_wizard } from './wizard.js';
 import { init as init_rawfile } from './rawfile.js';
 import { init as init_tips } from './tips.js';
 import { init as init_aisetup } from './aisetup.js';
+import { loadAbout, init as init_about } from './about.js';
 import './minicharts.js';
 import { renderDetail } from './detail.js';
 import './diagnostics.js';
@@ -46,6 +48,7 @@ init_views();
 init_config();
 init_datahealth();
 init_settings();
+init_notify();
 init_failover();
 init_sso();
 init_server();
@@ -53,6 +56,7 @@ init_secrets();
 init_wizard();
 init_rawfile();
 init_aisetup();
+init_about();
 
 // ------------------------------------------------------------------ start
 loadLayoutFromServer().then(function () {
@@ -70,6 +74,7 @@ api('GET', 'api/v1/me').then(function (me) {
   }
   $('checkNow').classList.toggle('hidden', !me.admin);
   document.querySelectorAll('.admin-only').forEach(function (el) { el.classList.toggle('hidden', !me.admin); });
+  loadAbout();
 }).catch(function () { }).then(function () {
   loadFleet().then(function () {
     show(location.hash.replace('#', '') || 'overview');

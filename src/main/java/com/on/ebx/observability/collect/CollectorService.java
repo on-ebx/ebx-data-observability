@@ -552,13 +552,6 @@ public class CollectorService {
         failover.evaluate(cfg, in.getId(), latest());
     }
 
-    private static Duration max(Duration a, Duration b) {
-        if (a == null) {
-            return b;
-        }
-        return a.compareTo(b) >= 0 ? a : b;
-    }
-
     private static String stripSlash(String u) {
         return u == null ? "" : (u.endsWith("/") ? u.substring(0, u.length() - 1) : u);
     }

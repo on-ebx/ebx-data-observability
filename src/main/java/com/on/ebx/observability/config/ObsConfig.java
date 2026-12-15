@@ -34,6 +34,7 @@ public class ObsConfig {
     private List<Check> checks = new ArrayList<>();
     private Map<String, EnvironmentPolicy> environments = new LinkedHashMap<>();
     private Alerts alerts = new Alerts();
+    private Notify notify = new Notify();
     private Mail mail = new Mail();
     private List<IgnoreRule> ignore = new ArrayList<>();
     private IgnorePolicy ignorePolicy = new IgnorePolicy();
@@ -519,6 +520,58 @@ public class ObsConfig {
         public void setUrl(String url) { this.url = url; }
         public String getFormat() { return format; }
         public void setFormat(String format) { this.format = format; }
+    }
+
+    /**
+     * Where alerts are sent (obs.notify): named destinations (email, Teams, Slack or any webhook) and, per environment
+     * type, which destinations get critical alerts and which get warnings. Both optional: with no destination, alerts
+     * are shown on the dashboard only. When no destination is set, the older settings (obs.alerts.*.email,
+     * obs.environments.*.alerts, obs.alerts.webhook) are read the same way (notify/NotifyPlan).
+     */
+    public static class Notify {
+        private List<Destination> destinations = new ArrayList<>();
+        private List<Route> routes = new ArrayList<>();
+
+        public List<Destination> getDestinations() { return destinations; }
+        public void setDestinations(List<Destination> destinations) { this.destinations = destinations; }
+        public List<Route> getRoutes() { return routes; }
+        public void setRoutes(List<Route> routes) { this.routes = routes; }
+    }
+
+    /** One place alerts go to (obs.notify.destinations[n]). */
+    public static class Destination {
+        /** shown on the screens and used by the routes; unique */
+        private String name;
+        /** email | teams (Workflows, Adaptive Card) | teams-legacy (Office 365 connector, MessageCard) | slack | webhook (plain JSON) */
+        private String type;
+        /** email: the addresses, comma separated */
+        private String to;
+        /** the webhook address (a secret: ENC(...), env:, file: or vault: reference, or plain) */
+        private String webhookUrl;
+
+        public String getName() { return name; }
+        public void setName(String name) { this.name = name; }
+        public String getType() { return type; }
+        public void setType(String type) { this.type = type; }
+        public String getTo() { return to; }
+        public void setTo(String to) { this.to = to; }
+        public String getWebhookUrl() { return webhookUrl; }
+        public void setWebhookUrl(String webhookUrl) { this.webhookUrl = webhookUrl; }
+    }
+
+    /** Which destinations get the alerts of one environment type (obs.notify.routes[n]); type * = all other types. */
+    public static class Route {
+        private String environmentType;
+        /** destination names, comma separated; blank = dashboard only */
+        private String critical;
+        private String warning;
+
+        public String getEnvironmentType() { return environmentType; }
+        public void setEnvironmentType(String environmentType) { this.environmentType = environmentType; }
+        public String getCritical() { return critical; }
+        public void setCritical(String critical) { this.critical = critical; }
+        public String getWarning() { return warning; }
+        public void setWarning(String warning) { this.warning = warning; }
     }
 
     public static class Mail {
@@ -1469,6 +1522,8 @@ public class ObsConfig {
     public Map<String, EnvironmentPolicy> getEnvironments() { return environments; }
     public void setEnvironments(Map<String, EnvironmentPolicy> environments) { this.environments = environments; }
     public Alerts getAlerts() { return alerts; }
+    public Notify getNotify() { return notify; }
+    public void setNotify(Notify notify) { this.notify = notify; }
     public void setAlerts(Alerts alerts) { this.alerts = alerts; }
     public Mail getMail() { return mail; }
     public void setMail(Mail mail) { this.mail = mail; }

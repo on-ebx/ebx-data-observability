@@ -135,6 +135,8 @@ class JmxIT {
         }, "ebx-holder-1");
         // a web request (through the servlet API, as in Tomcat) that waits for the lock
         HttpServlet servlet = new HttpServlet() {
+            private static final long serialVersionUID = 1L;
+
             @Override
             protected void doGet(HttpServletRequest req, HttpServletResponse resp) {
                 synchronized (lock) {

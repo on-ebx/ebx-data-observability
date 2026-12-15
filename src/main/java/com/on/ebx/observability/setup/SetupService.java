@@ -42,12 +42,10 @@ public class SetupService {
     static final String TEMPLATE = "/setup/ebx-data-observability.template.properties";
 
     private final ConfigService config;
-    private final SecretResolver secrets;
     private final LocalJvmLocator locator;
 
-    public SetupService(ConfigService config, SecretResolver secrets, LocalJvmLocator locator) {
+    public SetupService(ConfigService config, LocalJvmLocator locator) {
         this.config = config;
-        this.secrets = secrets;
         this.locator = locator;
     }
 

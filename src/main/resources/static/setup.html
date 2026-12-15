@@ -33,6 +33,7 @@
       <h2>Welcome</h2>
       <p class="lead">In three short steps this service will watch your EBX servers: whether they answer, their memory, logs and errors, and email you when something goes wrong. Nothing is installed inside EBX.</p>
       <div class="grid3">
+        <div class="field hidden" id="adminKept"><label>Admin sign-in</label><div class="hint">Already set, so this setup keeps it: user <b id="adminKeptUser">admin</b>.<br>Change its password later in Configuration → Passwords.</div></div>
         <div class="field" id="adminBox0"><label>Admin user name</label><input id="sAdminUser" value="admin" autocomplete="username"><div class="hint">Simple is fine for testing, e.g. admin / admin.</div></div>
         <div class="field" id="adminBox"><label>Admin password</label><input id="sAdmin" type="password" autocomplete="new-password"><div class="hint">Use a longer one on shared or production machines.</div></div>
         <div class="field" id="adminBox2"><label>Type it again</label><input id="sAdmin2" type="password" autocomplete="new-password"></div>
@@ -53,7 +54,7 @@
       <div id="found" class="found"></div>
       <div id="envList"></div>
       <div class="row"><div class="auto"><button class="secondary" id="addEnv"><svg class="i sm"><use href="#i-plus"/></svg>Add one by hand</button></div><div class="auto"><button class="secondary" id="refind"><svg class="i sm"><use href="#i-search"/></svg>Look again</button></div></div>
-      <div class="row nav"><div class="auto"><button class="secondary" data-back="1">Back</button></div><div></div><div class="auto"><button id="go3">Next<svg class="i sm"><use href="#i-chev"/></svg></button></div></div>
+      <div class="row nav"><div class="auto"><button class="secondary" data-back="1">Back</button></div><div class="gohint"><span id="go3Hint" class="muted hidden">Test each EBX to go on.</span></div><div class="auto"><button id="go3" disabled>Next<svg class="i sm"><use href="#i-chev"/></svg></button></div></div>
     </section>
 
     <!-- 3. alerts -->

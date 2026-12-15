@@ -4,6 +4,7 @@ import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.config.ObsConfig;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -28,7 +29,7 @@ class AdvisorTest {
     void refusedSignInExplainsWhyAndHowToFix() {
         Snapshot s = new Snapshot();
         s.setHealth(new Snapshot.Health("UP", 200, 20, null));
-        s.setChecks(new java.util.ArrayList<>(java.util.List.of(new Snapshot.TableCheck("ds/d/root/T", "ds", "d", "/root/T", null, null, false, null, null,
+        s.setChecks(new ArrayList<>(List.of(new Snapshot.TableCheck("ds/d/root/T", "ds", "d", "/root/T", null, null, false, null, null,
                 "ERROR", "HTTP 401 (Unauthorized)"))));
         assertThat(Advisor.advise(cfg, cfg.getInstances().get(0), s)).anySatisfy(x -> {
             assertThat(x.component()).isEqualTo("signin");

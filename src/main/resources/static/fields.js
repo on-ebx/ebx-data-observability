@@ -9,6 +9,8 @@
  *    properties file that is not in the list is kept and shown as "(current)", so nothing is lost.
  *  - The language picker (#langSlot) switches all of these at once and is remembered in this browser.
  *    ?lang=fr in the address also works.
+ *  - Every password box gets an eye button at its right end to show what was typed, and hide it again.
+ *    The eye and the "?" buttons are left out of the Tab order, so Tab goes from one box to the next.
  *
  * Load this file before app.js / setup.js; they call OBSF.enhance(root) after drawing rows.
  */
@@ -33,6 +35,7 @@
     pkDev: DEVIATION, 'f:volumeDeviation': DEVIATION,
     mPort: PORTS, sPort: PORTS,
     mDigest: { kind: 'dur', def: '15m', values: ['5m', '15m', '30m', '1h', '4h', '1d'] },
+    nRenotify: { kind: 'dur', def: '30m', values: ['15m', '30m', '1h', '2h', '4h', '1d'] },
     iPlatform: { kind: 'dur', def: '5s', values: ['5s', '10s', '15s', '30s', '1m'] },
     iData: { kind: 'dur', def: '5m', values: ['30s', '1m', '2m', '5m'] },
     tSlow: { kind: 'dur', def: '10s', values: ['5s', '10s', '15s', '30s'] },
@@ -336,6 +339,8 @@
   function helpButton(key, name) {
     var b = document.createElement('button');
     b.type = 'button'; b.className = 'qhelp'; b.textContent = '?';
+    // out of the Tab order: Tab goes from one box to the next; the mouse opens the help
+    b.tabIndex = -1;
     b.dataset.helpKey = key; b.dataset.helpName = name || '';
     b.setAttribute('aria-label', t('help.button', name || '') || 'Help');
     b.addEventListener('mouseenter', function () { show(b); });
@@ -350,6 +355,65 @@
       show(b); pinned = true;
     });
     return b;
+  }
+
+  // ------------------------------------------------------------- show or hide a password
+  // An eye button inside the right end of each password box shows what was typed, and hides it again. It is left out of
+  // the Tab order (Tab goes from one box to the next) and keeps the cursor in the box. Its texts are written in English
+  // and translated with the rest of the page (ui.show_password, ui.hide_password). A box with data-reveal="off" (one
+  // that already has its own Show box) is left as it is; data-password stays on the box, so code can still tell it holds
+  // a password while it is shown.
+  var EYE = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  var EYE_OFF = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="M3 3l18 18"/><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1"/>' +
+    '<path d="M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+
+  function showPassword(inp, b, shown) {
+    inp.type = shown ? 'text' : 'password';
+    var text = shown ? 'Hide password' : 'Show password';
+    b.innerHTML = shown ? EYE_OFF : EYE;
+    b.title = text; b.setAttribute('aria-label', text);
+    b.setAttribute('aria-pressed', shown ? 'true' : 'false');
+  }
+  function addReveal(inp) {
+    if (inp._obsReveal || inp.type !== 'password' || inp.dataset.reveal === 'off' || !inp.parentNode) return;
+    inp._obsReveal = true;
+    inp.setAttribute('data-password', '');
+    var focused = document.activeElement === inp;
+    var box = document.createElement('span');
+    box.className = 'pwbox';
+    inp.parentNode.insertBefore(box, inp);
+    box.appendChild(inp);
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'pweye'; b.tabIndex = -1;
+    showPassword(inp, b, false);
+    // the cursor stays in the box while the eye is clicked
+    b.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    b.addEventListener('click', function (e) {
+      e.preventDefault();
+      showPassword(inp, b, inp.type === 'password');
+      inp.focus();
+    });
+    box.appendChild(b);
+    if (focused) inp.focus();
+  }
+  function addReveals(root) {
+    if (!root || !root.querySelectorAll) return;
+    if (root.matches && root.matches('input[type=password]')) addReveal(root);
+    root.querySelectorAll('input[type=password]').forEach(addReveal);
+  }
+  // a password is hidden again before its form is sent, so the browser does not keep it as plain text
+  document.addEventListener('submit', function (e) {
+    e.target.querySelectorAll('.pwbox .pweye[aria-pressed="true"]').forEach(function (b) {
+      showPassword(b.parentNode.querySelector('input'), b, false);
+    });
+  }, true);
+  // password boxes the screens draw later (dialogs, wizards, rows) get their eye too
+  if (window.MutationObserver) {
+    new MutationObserver(function (list) {
+      list.forEach(function (m) { m.addedNodes.forEach(function (n) { if (n.nodeType === 1) addReveals(n); }); });
+    }).observe(document.documentElement, { subtree: true, childList: true });
   }
 
   // ------------------------------------------------------------- enhance
@@ -390,6 +454,7 @@
   function enhance(root) {
     root = root || document;
     convert(root);
+    addReveals(root);
     loaded.then(function () { addHelp(root); applyTexts(root); });
   }
 

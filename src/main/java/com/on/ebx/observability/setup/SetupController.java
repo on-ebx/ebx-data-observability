@@ -84,6 +84,11 @@ public class SetupController {
         m.put("local", local(req));
         m.put("admin", admin());
         m.put("adminConfigured", setup.adminConfigured());
+        if (setup.adminConfigured()) {
+            // the setup then keeps that account and says so
+            String user = config.get().getSecurity().getAdmin().getUser();
+            m.put("adminUser", user == null || user.isBlank() ? "admin" : user.trim());
+        }
         m.put("configFile", config.file().toString());
         m.put("canDiscover", locator.available());
         m.put("environments", config.get().getInstances().size());

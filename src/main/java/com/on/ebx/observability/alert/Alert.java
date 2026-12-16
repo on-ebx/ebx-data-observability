@@ -28,6 +28,8 @@ public class Alert {
     private String suppressedBy;
     private String dismissedBy;
     private Instant dismissedAt;
+    private String ackBy;
+    private Instant ackAt;
 
     public String key() {
         return instance + "|" + ruleKey;
@@ -66,4 +68,9 @@ public class Alert {
     public void setDismissedBy(String dismissedBy) { this.dismissedBy = dismissedBy; }
     public Instant getDismissedAt() { return dismissedAt; }
     public void setDismissedAt(Instant dismissedAt) { this.dismissedAt = dismissedAt; }
+    /** Who acknowledged the alert: they are on it, so it is not repeated or escalated any more. */
+    public String getAckBy() { return ackBy; }
+    public void setAckBy(String ackBy) { this.ackBy = ackBy; }
+    public Instant getAckAt() { return ackAt; }
+    public void setAckAt(Instant ackAt) { this.ackAt = ackAt; }
 }

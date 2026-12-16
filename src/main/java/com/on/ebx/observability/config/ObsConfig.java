@@ -35,6 +35,8 @@ public class ObsConfig {
     private Map<String, EnvironmentPolicy> environments = new LinkedHashMap<>();
     private Alerts alerts = new Alerts();
     private Notify notify = new Notify();
+    /** The people who can get alerts (obs.people[n]): usable in the routes and in on-call rotas. */
+    private List<NotifyOptions.Person> people = new ArrayList<>();
     private Mail mail = new Mail();
     private List<IgnoreRule> ignore = new ArrayList<>();
     private IgnorePolicy ignorePolicy = new IgnorePolicy();
@@ -548,13 +550,96 @@ public class ObsConfig {
      * obs.environments.*.alerts, obs.alerts.webhook) are read the same way (notify/NotifyPlan).
      */
     public static class Notify {
+        /** Standard or advanced settings in use (see {@link #inUse()}). */
+        public static final String STANDARD = "standard";
+        public static final String ADVANCED = "advanced";
+
+        /**
+         * standard: destinations, routes, digest, repeat and the mail server; everything else at its default (the
+         * advanced choices stay in the file, unused). advanced: people, rotas, maintenance, delivery per kind and the
+         * finer options too.
+         */
+        private String mode = STANDARD;
         private List<Destination> destinations = new ArrayList<>();
         private List<Route> routes = new ArrayList<>();
+        /** wait before the first message of an alert, per kind of alert (obs.notify.wait.disk=5m): cleared before, nothing is sent */
+        private Map<String, Duration> wait = new LinkedHashMap<>();
+        /** how long new alerts are gathered so that one problem in many environments, or behind EBX down, makes one message */
+        private Duration groupWindow = Duration.ofSeconds(30);
+        /** repeats of an open critical alert are spaced out: renotify, twice that, 4x, 8x, then daily */
+        private boolean repeatBackoff = true;
+        /** most messages per destination or person in an hour; over it, one summary every 15 minutes (storm mode); 0 = no limit */
+        private int hourlyLimit = 20;
+        /** an alert that opens this many times in an hour is flapping: one message says so, then it is quiet; 0 = off */
+        private int flapping = 4;
+        /** add a short AI summary to critical messages (when Configuration > AI is set up; within its daily budget) */
+        private boolean aiSummary;
+        /** the weekly health summary, "MON 08:00" in the time zone of this service; blank = none */
+        private String weeklySummary = "MON 08:00";
+        /** the language of messages when the destination or person has none: en, fr or es */
+        private String language = "en";
+        private List<NotifyOptions.Rota> rotas = new ArrayList<>();
+        private List<NotifyOptions.Maintenance> maintenance = new ArrayList<>();
 
         public List<Destination> getDestinations() { return destinations; }
         public void setDestinations(List<Destination> destinations) { this.destinations = destinations; }
         public List<Route> getRoutes() { return routes; }
         public void setRoutes(List<Route> routes) { this.routes = routes; }
+        public Map<String, Duration> getWait() { return wait; }
+        public void setWait(Map<String, Duration> wait) { this.wait = wait; }
+        public Duration getGroupWindow() { return groupWindow; }
+        public void setGroupWindow(Duration groupWindow) { this.groupWindow = groupWindow; }
+        public boolean isRepeatBackoff() { return repeatBackoff; }
+        public void setRepeatBackoff(boolean repeatBackoff) { this.repeatBackoff = repeatBackoff; }
+        public int getHourlyLimit() { return hourlyLimit; }
+        public void setHourlyLimit(int hourlyLimit) { this.hourlyLimit = hourlyLimit; }
+        public int getFlapping() { return flapping; }
+        public void setFlapping(int flapping) { this.flapping = flapping; }
+        public boolean isAiSummary() { return aiSummary; }
+        public void setAiSummary(boolean aiSummary) { this.aiSummary = aiSummary; }
+        public String getWeeklySummary() { return weeklySummary; }
+        public void setWeeklySummary(String weeklySummary) { this.weeklySummary = weeklySummary; }
+        public String getLanguage() { return language; }
+        public void setLanguage(String language) { this.language = language; }
+        public List<NotifyOptions.Rota> getRotas() { return rotas; }
+        public void setRotas(List<NotifyOptions.Rota> rotas) { this.rotas = rotas; }
+        public List<NotifyOptions.Maintenance> getMaintenance() { return maintenance; }
+        public void setMaintenance(List<NotifyOptions.Maintenance> maintenance) { this.maintenance = maintenance; }
+        public String getMode() { return mode; }
+        public void setMode(String mode) { this.mode = mode; }
+
+        public boolean advanced() {
+            return ADVANCED.equalsIgnoreCase(mode == null ? "" : mode.trim());
+        }
+
+        /**
+         * The settings the sending uses: these in advanced mode; in standard mode the destinations and routes (who gets
+         * what) with every advanced choice at its default: no per-kind delivery, people, rotas, maintenance windows,
+         * waits or weekly summary, English messages.
+         */
+        public Notify inUse() {
+            if (advanced()) {
+                return this;
+            }
+            Notify n = new Notify();
+            for (Destination d : destinations) {
+                Destination c = new Destination();
+                c.setName(d.getName());
+                c.setType(d.getType());
+                c.setTo(d.getTo());
+                c.setWebhookUrl(d.getWebhookUrl());
+                n.destinations.add(c);
+            }
+            for (Route r : routes) {
+                Route c = new Route();
+                c.setEnvironmentType(r.getEnvironmentType());
+                c.setCritical(r.getCritical());
+                c.setWarning(r.getWarning());
+                n.routes.add(c);
+            }
+            n.weeklySummary = "off";
+            return n;
+        }
     }
 
     /** One place alerts go to (obs.notify.destinations[n]). */
@@ -567,6 +652,15 @@ public class ObsConfig {
         private String to;
         /** the webhook address (a secret: ENC(...), env:, file: or vault: reference, or plain) */
         private String webhookUrl;
+        /** the language of its messages: en, fr or es; blank = obs.notify.language */
+        private String language;
+        /** gets the weekly health summary */
+        private boolean weeklySummary;
+
+        public String getLanguage() { return language; }
+        public void setLanguage(String language) { this.language = language; }
+        public boolean isWeeklySummary() { return weeklySummary; }
+        public void setWeeklySummary(boolean weeklySummary) { this.weeklySummary = weeklySummary; }
 
         public String getName() { return name; }
         public void setName(String name) { this.name = name; }
@@ -584,6 +678,14 @@ public class ObsConfig {
         /** destination names, comma separated; blank = dashboard only */
         private String critical;
         private String warning;
+        /**
+         * per kind of alert (ebx, database, memory, threads, disk, license, logs, data, failover, other): now, digest
+         * (warnings wait for the digest) or dashboard (nothing sent); unset = critical now, warnings by email in the digest
+         */
+        private Map<String, String> delivery = new LinkedHashMap<>();
+
+        public Map<String, String> getDelivery() { return delivery; }
+        public void setDelivery(Map<String, String> delivery) { this.delivery = delivery; }
 
         public String getEnvironmentType() { return environmentType; }
         public void setEnvironmentType(String environmentType) { this.environmentType = environmentType; }
@@ -1124,6 +1226,14 @@ public class ObsConfig {
          * and a request relayed by one is never taken as coming from this machine.
          */
         private String trustedProxies;
+        /**
+         * The address people use to open this service (https://observability.company.com), for the links in alert
+         * messages; blank = messages have no links.
+         */
+        private String publicUrl;
+
+        public String getPublicUrl() { return publicUrl; }
+        public void setPublicUrl(String publicUrl) { this.publicUrl = publicUrl; }
 
         /** The trusted proxy addresses; the invalid ones are left out (ConfigValidator reports them). */
         public List<String> trustedProxyList() {
@@ -1550,6 +1660,10 @@ public class ObsConfig {
     public void setEnvironments(Map<String, EnvironmentPolicy> environments) { this.environments = environments; }
     public Alerts getAlerts() { return alerts; }
     public Notify getNotify() { return notify; }
+    public List<NotifyOptions.Person> getPeople() { return people; }
+    /** The people the sending uses: none in the standard notification settings. */
+    public List<NotifyOptions.Person> peopleInUse() { return notify.advanced() ? people : List.of(); }
+    public void setPeople(List<NotifyOptions.Person> people) { this.people = people; }
     public void setNotify(Notify notify) { this.notify = notify; }
     public void setAlerts(Alerts alerts) { this.alerts = alerts; }
     public Mail getMail() { return mail; }

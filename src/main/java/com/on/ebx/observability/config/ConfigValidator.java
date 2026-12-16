@@ -225,7 +225,7 @@ public class ConfigValidator {
         }
 
         // where alerts go: obs.notify when it has a destination, otherwise the older settings
-        if (c.getNotify() == null || c.getNotify().getDestinations().isEmpty()) {
+        if (c.getNotify() == null || c.getNotify().getDestinations().isEmpty() && c.getNotify().getRoutes().isEmpty()) {
             boolean emailUsed = false;
             boolean webhookUsed = false;
             for (ObsConfig.Instance in : c.getInstances()) {
@@ -681,6 +681,8 @@ public class ConfigValidator {
                 checkSecret(w, "obs.mail.password", c.getMail().getPassword(), false);
             }
         }
+        Set<String> routable = new HashSet<>(names);
+        routable.addAll(NotifyChecks.check(c, w));
         Set<String> types = new HashSet<>();
         List<ObsConfig.Route> rs = c.getNotify().getRoutes();
         for (int i = 0; i < rs.size(); i++) {
@@ -695,8 +697,8 @@ public class ConfigValidator {
             }
             for (String[] list : new String[][] {{"critical", r.getCritical()}, {"warning", r.getWarning()}}) {
                 for (String n : (list[1] == null ? "" : list[1]).split(",")) {
-                    if (!n.isBlank() && !"none".equalsIgnoreCase(n.trim()) && !names.contains(n.trim().toLowerCase(Locale.ROOT))) {
-                        w.add(new Warning(Level.ERROR, p + "." + list[0], "No destination is named '" + n.trim() + "': add it, or remove it from this route."));
+                    if (!n.isBlank() && !"none".equalsIgnoreCase(n.trim()) && !routable.contains(n.trim().toLowerCase(Locale.ROOT))) {
+                        w.add(new Warning(Level.ERROR, p + "." + list[0], "No destination, rota or person is named '" + n.trim() + "': add it, or remove it from this route."));
                     }
                 }
             }

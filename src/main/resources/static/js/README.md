@@ -16,10 +16,11 @@ The dashboard and configuration screens are written as native ES modules, one fi
 | `charts.js` | History charts: lazy loading, one request for the charts that need points (`/api/v1/instances/{id}/charts`), points kept until a new one is due (`freshFor`), time axis, batched painting, chart modal |
 | `detail.js` | Drill-down for one environment (memory pools, application server, stuck threads and long tasks, the memory forecast, database connections per data source) |
 | `diagnostics.js` | Thread dump, flight recording, histogram, GC, log zip; this service's memory and logs |
-| `alerts.js` · `events.js` · `known.js` | The Alerts, Events and Known issues views |
+| `alerts.js` · `events.js` · `known.js` | The Alerts (with Acknowledge), Events and Known issues views |
+| `mynotify.js` | My notifications (the bell in the top bar), and the page the links of alert messages open (`?alert=&action=ack\|mute`, `?env=`, `?action=mine`) |
 | `views.js` | My views: the user's own screens of charts comparing several environments |
 | `config.js` | Configuration panes, `saveValues`, `loadConfig` |
-| `datahealth.js` · `settings.js` (Monitoring) · `notify.js` (Alerts and Notifications, with the add-destination wizard) · `aisetup.js` (AI form) with `aipresets.js` (providers), `aimodels.js` (model picker), `aistatus.js` (status and budget) and `aiwizard.js` (step-by-step set-up) · `failover.js` · `sso.js` · `server.js` · `secrets.js` · `rawfile.js` | One Configuration tab each |
+| `datahealth.js` · `settings.js` (Monitoring) · `notify.js` (Alerts and Notifications: load, save, destinations, section summaries; its styles in `notify.css`) with `notifyroutes.js` (who gets what), `notifywizard.js` (the add-destination wizard), `notifyflow.js` (the sections that open one at a time with their summaries, coloured badges, the form dialog), `notifyplus.js` (people and on-call rotas), `notifytimes.js` (maintenance windows, delivery options) and `notifytools.js` (who would get this, preview, sample, delivery log, noise report) · `aisetup.js` (AI form) with `aipresets.js` (providers), `aimodels.js` (model picker), `aistatus.js` (status and budget) and `aiwizard.js` (step-by-step set-up) · `failover.js` · `sso.js` · `server.js` · `secrets.js` · `rawfile.js` | One Configuration tab each |
 | `wizard.js` | Environment wizard, including finding EBX on this machine |
 
 ## How the browser gets them

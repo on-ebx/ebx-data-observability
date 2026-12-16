@@ -28,8 +28,13 @@ final class Payloads {
      * @param environment the environment's name and type, or null
      * @param rule        the alert rule, or null
      * @param alertId     the alert id, or null
+     * @param actions     the links shown as buttons (open, acknowledge), or null
      */
-    record Message(String subject, String body, String severity, String kind, String environment, String rule, String alertId) {
+    record Message(String subject, String body, String severity, String kind, String environment, String rule, String alertId, Actions actions) {
+
+        Message(String subject, String body, String severity, String kind, String environment, String rule, String alertId) {
+            this(subject, body, severity, kind, environment, rule, alertId, null);
+        }
 
         boolean resolved() {
             return "RESOLVED".equals(kind);
@@ -39,6 +44,9 @@ final class Payloads {
             return "CRITICAL".equals(severity);
         }
     }
+
+    /** The buttons of a message, with their words in the message's language; a null address leaves its button out. */
+    record Actions(String openUrl, String openLabel, String ackUrl, String ackLabel) { }
 
     /** The JSON body for a webhook of this type (see {@link NotifyPlan#TYPES}). */
     static Map<String, Object> build(String type, Message m) {
@@ -67,22 +75,42 @@ final class Payloads {
         }
         Map<String, Object> card = map("$schema", "http://adaptivecards.io/schemas/adaptive-card.json", "type", "AdaptiveCard",
                 "version", "1.4", "msteams", map("width", "Full"), "body", body);
+        List<Object> actions = new ArrayList<>();
+        if (m.actions() != null && m.actions().openUrl() != null) {
+            actions.add(map("type", "Action.OpenUrl", "title", m.actions().openLabel(), "url", m.actions().openUrl()));
+        }
+        if (m.actions() != null && m.actions().ackUrl() != null) {
+            actions.add(map("type", "Action.OpenUrl", "title", m.actions().ackLabel(), "url", m.actions().ackUrl()));
+        }
+        if (!actions.isEmpty()) {
+            card.put("actions", actions);
+        }
         return map("type", "message", "attachments", List.of(map("contentType", "application/vnd.microsoft.card.adaptive", "content", card)));
     }
 
     /** The older Office 365 connectors of Teams: a MessageCard. */
     static Map<String, Object> teamsLegacy(Message m) {
-        return map("@type", "MessageCard", "@context", "http://schema.org/extensions", "summary", m.subject(), "themeColor", color(m),
+        Map<String, Object> card = map("@type", "MessageCard", "@context", "http://schema.org/extensions", "summary", m.subject(), "themeColor", color(m),
                 "title", m.subject(), "text", shorten(m.body()).replace("\n", "<br>"));
+        if (m.actions() != null && m.actions().openUrl() != null) {
+            card.put("potentialAction", List.of(map("@type", "OpenUri", "name", m.actions().openLabel(),
+                    "targets", List.of(map("os", "default", "uri", m.actions().openUrl())))));
+        }
+        return card;
     }
 
     /** Slack incoming webhooks: the summary as text (notifications), the message in a coloured attachment. */
     static Map<String, Object> slack(Message m) {
         List<Object> blocks = new ArrayList<>();
         blocks.add(map("type", "section", "text", map("type", "mrkdwn", "text", "*" + slackEscape(m.subject()) + "*\n" + slackEscape(shorten(m.body())))));
-        String context = context(m);
+        String context = slackEscape(context(m));
+        Actions a = m.actions();
+        if (a != null && a.openUrl() != null) {
+            context = (context.isEmpty() ? "" : context + " · ") + "<" + a.openUrl() + "|" + slackEscape(a.openLabel()) + ">"
+                    + (a.ackUrl() == null ? "" : " · <" + a.ackUrl() + "|" + slackEscape(a.ackLabel()) + ">");
+        }
         if (!context.isEmpty()) {
-            blocks.add(map("type", "context", "elements", List.of(map("type", "mrkdwn", "text", slackEscape(context)))));
+            blocks.add(map("type", "context", "elements", List.of(map("type", "mrkdwn", "text", context))));
         }
         return map("text", m.subject(), "attachments", List.of(map("color", "#" + color(m), "blocks", blocks)));
     }
@@ -93,6 +121,10 @@ final class Payloads {
         putIf(out, "environment", m.environment());
         putIf(out, "rule", m.rule());
         putIf(out, "alertId", m.alertId());
+        if (m.actions() != null) {
+            putIf(out, "url", m.actions().openUrl());
+            putIf(out, "ackUrl", m.actions().ackUrl());
+        }
         return out;
     }
 

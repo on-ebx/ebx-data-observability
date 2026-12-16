@@ -321,6 +321,8 @@ public class ApiController {
         boolean ssoOn = sso.active(saved);
         out.put("sso", ssoOn ? saved.effectiveType() : null);
         out.put("signOut", canSignOut(req));
+        // My notifications is part of the advanced notification settings
+        out.put("notifyMode", config.get().getNotify().advanced() ? ObsConfig.Notify.ADVANCED : ObsConfig.Notify.STANDARD);
         return out;
     }
 

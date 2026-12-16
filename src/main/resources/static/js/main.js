@@ -14,6 +14,13 @@ import { init as init_views } from './views.js';
 import { init as init_datahealth } from './datahealth.js';
 import { init as init_settings } from './settings.js';
 import { init as init_notify } from './notify.js';
+import { init as init_notifyflow } from './notifyflow.js';
+import './notifyroutes.js';
+import './notifywizard.js';
+import { init as init_notifyplus } from './notifyplus.js';
+import { init as init_notifytimes } from './notifytimes.js';
+import { init as init_notifytools } from './notifytools.js';
+import { followLink, init as init_mynotify, showBell } from './mynotify.js';
 import { init as init_failover } from './failover.js';
 import { init as init_sso } from './sso.js';
 import { init as init_server } from './server.js';
@@ -24,10 +31,9 @@ import { init as init_tips } from './tips.js';
 import { init as init_aisetup } from './aisetup.js';
 import { loadAbout, init as init_about } from './about.js';
 import './minicharts.js';
-import { renderDetail } from './detail.js';
 import './diagnostics.js';
 
-// shown in a frame of another application (EBX): ?embed=1 hides the top bar, &tabs=0 the tabs too, &env=<id> opens one environment
+// shown in a frame of another application (EBX): ?embed=1 hides the top bar, &tabs=0 the tabs too, &env=<id> opens one environment (mynotify.js)
 var page = new URLSearchParams(location.search);
 var embedded = page.get('embed') === '1';
 if (embedded) {
@@ -49,6 +55,11 @@ init_config();
 init_datahealth();
 init_settings();
 init_notify();
+init_notifyflow();
+init_notifyplus();
+init_notifytimes();
+init_notifytools();
+init_mynotify();
 init_failover();
 init_sso();
 init_server();
@@ -73,16 +84,13 @@ api('GET', 'api/v1/me').then(function (me) {
     $('user').after(out);
   }
   $('checkNow').classList.toggle('hidden', !me.admin);
+  showBell(me);
   document.querySelectorAll('.admin-only').forEach(function (el) { el.classList.toggle('hidden', !me.admin); });
   loadAbout();
 }).catch(function () { }).then(function () {
   loadFleet().then(function () {
     show(location.hash.replace('#', '') || 'overview');
-    var env = embedded && page.get('env');
-    if (env && state.fleet && (state.fleet.instances || []).some(function (x) { return x.id === env; })) {
-      state.selected = env;
-      renderEnvs(state.fleet.instances || []);
-      renderDetail(env, true);
-    }
+    // links in alert messages and frames: ?env=<id>, ?alert=<id>&action=ack|mute, ?action=mine
+    followLink(page);
   });
 });

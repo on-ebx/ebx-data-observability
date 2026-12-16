@@ -8,6 +8,7 @@
   <link rel="icon" href="favicon.ico" sizes="any">
   <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
   <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="notify.css">
 </head>
 <body>
   <div class="top">
@@ -345,39 +346,57 @@
         </div>
       </div>
 
-      <!-- alerts and notifications: destinations, who gets what, delivery and the mail server (js/notify.js) -->
-      <div data-cfgpane="alerting" class="hidden">
-        <div class="panel">
-          <h2><svg class="i"><use href="#i-send"/></svg>Where alerts go</h2>
-          <p class="hint" style="margin-top:-8px"><span>Email and webhooks are both optional.</span> <span>With no destination, alerts are shown on the dashboard only.</span></p>
+      <!-- alerts and notifications: Standard or Advanced, then sections that open one at a time, in setup order (notify.js, notifyflow.js, notifyplus.js, notifytimes.js, notifytools.js) -->
+      <div data-cfgpane="alerting" class="hidden nflowpane std">
+        <div class="nhdr"><div class="nseg nmodeseg" id="nMode" role="radiogroup" aria-label="Notification settings"><label><input type="radio" name="nMode" value="standard"><span>Standard</span></label><label><input type="radio" name="nMode" value="advanced"><span>Advanced</span></label></div>
+          <span class="hint nmodehint std-only">Where alerts go, who gets them and how often. Sensible defaults for the rest.</span><span class="hint nmodehint nadv">Adds people, on-call rotas, maintenance windows, finer control and checks.</span>
+          <span class="nfill"></span><button type="button" class="link" id="nExpand">Open all</button></div>
+        <p class="hint nmodenote hidden" id="nModeNote"><span>Advanced choices are kept, but not used while Standard is on.</span></p>
+        <div class="nacclist" id="nAcc">
+        <details class="nacc" data-sec="where" name="nacc" open><summary><span class="nnum"></span><span class="nbadge sm nb-blue"><svg class="i sm"><use href="#i-send"/></svg></span><b class="ntitle">Where alerts go</b><span class="nsum" id="nSum-where"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary>
+          <div class="naccbody">
+          <p class="hint nlead"><span>Email and webhooks are both optional.</span> <span>With no destination, alerts are shown on the dashboard only.</span></p>
           <p class="hint nlegacy hidden" id="nLegacy"><span>Read from the older settings.</span> <span>Save once to keep them in the new form.</span></p>
           <div id="nDests" class="ncards"></div>
-          <div class="row admin-only"><div class="auto"><button type="button" id="nAdd"><svg class="i sm"><use href="#i-plus"/></svg>Add destination</button></div></div>
-        </div>
-        <div class="panel">
-          <h2><svg class="i"><use href="#i-bell"/></svg>Who gets what</h2>
-          <p class="hint" style="margin-top:-8px"><span>Tick the destinations of each environment type.</span> <span>Critical alerts go out at once; warnings sent by email are grouped into a digest.</span></p>
-          <div class="scrollx"><table class="nroutes"><thead><tr><th>Environment type</th><th>Environments</th><th>Critical alerts</th><th>Warnings</th></tr></thead><tbody id="nRoutes"></tbody></table></div>
-        </div>
-        <div class="panel">
-          <h3><svg class="i sm"><use href="#i-clock"/></svg>Delivery</h3>
-          <div class="row">
-            <div class="field" style="flex:0 1 200px"><label>Warning digest every</label><input id="mDigest" placeholder="15m"></div>
-            <div class="field" style="flex:0 1 200px"><label>Repeat an open alert every</label><input id="nRenotify" placeholder="30m"></div>
-            <div class="field"><label class="plain"><input type="checkbox" id="nResolved"> Send a message when an alert clears</label></div>
-          </div>
-          <details id="nMailBox" class="nmail">
-            <summary>Mail server <span class="muted">(for email destinations)</span></summary>
-            <div class="row" style="margin-top:8px">
-              <div class="field"><label>SMTP host</label><input id="mHost"></div>
-              <div class="field" style="flex:0 1 160px"><label>Port</label><input id="mPort"></div>
-              <div class="field"><label>From</label><input id="mFrom"></div>
-              <div class="field"><label>SMTP user</label><input id="mUser"></div>
-              <div class="field"><label>SMTP password</label><input id="mPwd" type="password" autocomplete="new-password"></div>
-            </div>
+          <details id="nMailBox" class="nmail"><summary><span class="nbadge sm nb-blue"><svg class="i sm"><use href="#i-mail"/></svg></span>Mail server <span class="muted">(for email destinations)</span></summary>
+            <div class="nsvc" id="mPresetBox"><button type="button" class="nsvcb" data-mpreset="m365">Microsoft 365</button><button type="button" class="nsvcb" data-mpreset="gmail">Gmail</button><button type="button" class="nsvcb" data-mpreset="ses">Amazon SES</button><button type="button" class="nsvcb" data-mpreset="sendgrid">SendGrid</button><button type="button" class="nsvcb" data-mpreset="relay">Local relay</button></div>
+            <div class="row"><div class="field"><label>SMTP host</label><input id="mHost"></div><div class="field" style="flex:0 1 140px"><label>Port</label><input id="mPort"></div><div class="field"><label>From</label><input id="mFrom"></div><div class="field"><label>SMTP user</label><input id="mUser"></div><div class="field"><label>SMTP password</label><input id="mPwd" type="password" autocomplete="new-password"></div></div>
           </details>
-          <div class="row nav admin-only"><div class="gohint"><span id="nDirty" class="muted hidden">Changes not saved yet.</span></div><div class="auto"><button type="button" id="nSave"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
+          <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
+        <details class="nacc nadv" data-sec="people" name="nacc"><summary><span class="nnum"></span><span class="nbadge sm nb-violet"><svg class="i sm"><use href="#i-users"/></svg></span><b class="ntitle">People and on-call</b><span class="nsum" id="nSum-people"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary>
+          <div class="naccbody">
+          <div id="nPeopleBox"><p class="hint"><span>Add the people who get alerts, then group them into on-call rotas.</span> <span>Each person sets their own quiet hours in My notifications.</span></p>
+          <div class="npeople" id="nPeople"></div>
+          <div class="nrotas" id="nRotas"></div></div>
+          <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
+        <details class="nacc" data-sec="who" name="nacc"><summary><span class="nnum"></span><span class="nbadge sm nb-amber"><svg class="i sm"><use href="#i-bell"/></svg></span><b class="ntitle">Who gets what</b><span class="nsum" id="nSum-who"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary>
+          <div class="naccbody">
+          <div class="npresets admin-only" id="nPresets"><span class="hint">Start from:</span><button type="button" class="nsvcb" data-npreset="critical">Critical only</button><button type="button" class="nsvcb" data-npreset="production">Production first</button><button type="button" class="nsvcb" data-npreset="everything">Everything to everyone</button></div>
+          <div class="nroutes" id="nRoutes"></div>
+          <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
+        <details class="nacc" data-sec="when" name="nacc"><summary><span class="nnum"></span><span class="nbadge sm nb-cyan"><svg class="i sm"><use href="#i-clock"/></svg></span><b class="ntitle">When and how often</b><span class="nsum" id="nSum-when"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary>
+          <div class="naccbody">
+          <div class="row"><div class="field" style="flex:0 1 220px"><label>Warning digest every</label><input id="mDigest"></div><div class="field" style="flex:0 1 220px"><label>Repeat an open alert every</label><input id="nRenotify"></div><div class="field nadv" style="flex:0 1 220px"><label>Gather new alerts for</label><input id="noWindow"></div></div>
+          <div class="ntoggles"><label class="ntog"><input type="checkbox" id="nResolved"><span>Send a message when an alert clears</span></label><label class="ntog nadv"><input type="checkbox" id="noBackoff"><span>Space out repeats: 30 min, 1 h, 2 h, 4 h, then daily</span></label></div>
+          <div class="nadv"><h4><span class="nbadge sm nb-indigo"><svg class="i sm"><use href="#i-moon"/></svg></span>Maintenance windows</h4>
+          <p class="hint"><span>No message is sent for these environments while a window lasts.</span> <span>Alerts still open when it ends are sent then.</span></p>
+          <div class="nwins" id="nWindows"></div></div>
+          <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
+        <details class="nacc nadv" data-sec="more" name="nacc"><summary><span class="nnum"></span><span class="nbadge sm nb-slate"><svg class="i sm"><use href="#i-gauge"/></svg></span><b class="ntitle">Fewer, better messages</b><span class="nsum" id="nSum-more"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary>
+          <div class="naccbody">
+          <div class="row"><div class="field"><label>Address of this service</label><input id="noUrl" placeholder="https://observability.company.com"><div class="hint">For the links in messages.</div></div><div class="field" style="flex:0 1 170px"><label>Language of messages</label><select id="noLang"></select></div><div class="field" style="flex:0 1 240px"><label>Weekly summary</label><div class="npair"><select id="noWeeklyDay"></select><select id="noWeeklyTime"></select></div></div></div>
+          <div class="row"><div class="field" style="flex:0 1 200px"><label>Most messages per hour</label><select id="noLimit"></select></div><div class="field" style="flex:0 1 200px"><label>Flapping after</label><select id="noFlap"></select></div><div class="field" style="align-self:end"><label class="ntog"><input type="checkbox" id="noAi"><span>Add a short AI summary to critical messages</span></label></div></div>
+          <h4>Wait before sending</h4><p class="hint"><span>An alert that clears within this time is never sent.</span></p>
+          <div class="nwaits" id="nWaits"></div>
+          <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
+        <details class="nacc nadv admin-only" data-sec="check" name="nacc"><summary><span class="nnum"></span><span class="nbadge sm nb-teal"><svg class="i sm"><use href="#i-search"/></svg></span><b class="ntitle">Check before it happens</b><span class="nsum" id="nSum-check"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary>
+          <div class="naccbody">
+          <div class="row"><div class="field"><label>Environment</label><select id="ntEnv"></select></div><div class="field"><label>Alert</label><select id="ntRule"></select></div><div class="field" style="flex:0 1 140px"><label>Severity</label><select id="ntSev"><option value="CRITICAL">Critical</option><option value="WARNING">Warning</option></select></div><div class="field" style="flex:0 1 160px"><label>Shown as</label><select id="ntFormat"></select></div><div class="field" style="flex:0 1 140px"><label>Language</label><select id="ntLang"></select></div><div class="field" style="flex:0 1 180px"><label>Send a sample to</label><select id="ntTo"></select></div></div>
+          <div class="nacts left"><button type="button" class="secondary small" id="ntWho"><svg class="i sm"><use href="#i-users"/></svg>Who would get this?</button><button type="button" class="secondary small" id="ntPreview"><svg class="i sm"><use href="#i-eye"/></svg>Preview</button><button type="button" class="secondary small" id="ntSample"><svg class="i sm"><use href="#i-send"/></svg>Send a sample</button><span class="nfill"></span><button type="button" class="secondary small" id="nLogLoad"><svg class="i sm"><use href="#i-list"/></svg>Delivery log, 48 hours</button><button type="button" class="secondary small" id="nNoiseLoad"><svg class="i sm"><use href="#i-chart"/></svg>Noise report, 7 days</button></div>
+          <div id="ntOut" class="ntout"></div><div class="scrollx"><table class="ntable"><tbody id="nLog"></tbody></table></div><div id="nNoise"></div>
+          </div></details>
         </div>
+        <div class="nflowbar"><span class="nfill"><span id="nDirty" class="muted hidden">Changes not saved yet.</span></span><button type="button" class="admin-only" id="nSave"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div>
       </div>
 
       <!-- monitoring -->
@@ -684,6 +703,10 @@
   <!-- icon set (stroke icons drawn for this page) -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+    <symbol id="i-rota" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M12 7v5l3 2"/></symbol>
     <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
     <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
     <symbol id="i-mute" viewBox="0 0 24 24"><path d="M2 2l20 20"/><path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5"/><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>

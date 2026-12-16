@@ -14,11 +14,11 @@ class MailSettingsTest {
 
     @Test
     void port465IsSslFromTheStartTheOthersUseStarttls() {
-        Properties ssl = NotificationService.smtpProperties(465, true);
+        Properties ssl = Senders.smtpProperties(465, true);
         assertThat(ssl).containsEntry("mail.smtp.ssl.enable", "true").doesNotContainKey("mail.smtp.starttls.enable");
-        assertThat(NotificationService.smtpProperties(587, true)).containsEntry("mail.smtp.starttls.enable", "true").doesNotContainKey("mail.smtp.ssl.enable");
-        assertThat(NotificationService.smtpProperties(25, false)).containsEntry("mail.smtp.starttls.enable", "false");
-        assertThat(NotificationService.smtpProperties(587, true)).containsEntry("mail.smtp.connectiontimeout", "10000").containsEntry("mail.smtp.timeout", "10000");
+        assertThat(Senders.smtpProperties(587, true)).containsEntry("mail.smtp.starttls.enable", "true").doesNotContainKey("mail.smtp.ssl.enable");
+        assertThat(Senders.smtpProperties(25, false)).containsEntry("mail.smtp.starttls.enable", "false");
+        assertThat(Senders.smtpProperties(587, true)).containsEntry("mail.smtp.connectiontimeout", "10000").containsEntry("mail.smtp.timeout", "10000");
     }
 
     /** The error a real send gives, to a server that is not there. */
@@ -26,7 +26,7 @@ class MailSettingsTest {
         JavaMailSenderImpl s = new JavaMailSenderImpl();
         s.setHost(host);
         s.setPort(port);
-        s.getJavaMailProperties().putAll(NotificationService.smtpProperties(port, true));
+        s.getJavaMailProperties().putAll(Senders.smtpProperties(port, true));
         s.getJavaMailProperties().put("mail.smtp.connectiontimeout", "2000");
         s.setUsername("user@b.co");
         s.setPassword("pw");
@@ -48,14 +48,14 @@ class MailSettingsTest {
     void aFailedEmailSaysWhatToCheck() {
         ObsConfig.Mail m = new ObsConfig.Mail();
         m.setHost("smtp.nowhere.invalid");
-        assertThat(NotificationService.explain(sendTo("smtp.nowhere.invalid", 587), m)).contains("not known").contains("smtp.nowhere.invalid");
+        assertThat(Senders.explain(sendTo("smtp.nowhere.invalid", 587), m)).contains("not known").contains("smtp.nowhere.invalid");
         m.setHost("127.0.0.1");
         m.setPort(1);
-        assertThat(NotificationService.explain(sendTo("127.0.0.1", 1), m)).contains("does not answer on port 1");
-        assertThat(NotificationService.explain(new RuntimeException("x", new RuntimeException("535 5.7.3 Authentication unsuccessful")), m))
+        assertThat(Senders.explain(sendTo("127.0.0.1", 1), m)).contains("does not answer on port 1");
+        assertThat(Senders.explain(new RuntimeException("x", new RuntimeException("535 5.7.3 Authentication unsuccessful")), m))
                 .contains("refused the user or password");
-        assertThat(NotificationService.explain(new RuntimeException("550 5.7.60 SMTP; Client does not have permissions to send as this sender"), m))
+        assertThat(Senders.explain(new RuntimeException("550 5.7.60 SMTP; Client does not have permissions to send as this sender"), m))
                 .contains("refused the sender");
-        assertThat(NotificationService.explain(new RuntimeException("something odd"), m)).isEqualTo("The email was not sent: something odd");
+        assertThat(Senders.explain(new RuntimeException("something odd"), m)).isEqualTo("The email was not sent: something odd");
     }
 }

@@ -5,7 +5,9 @@ import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
 import com.on.ebx.observability.config.SecretsGuard;
 import com.on.ebx.observability.notify.NotificationService;
+import com.on.ebx.observability.notify.AlertKinds;
 import com.on.ebx.observability.notify.NotifyPlan;
+import com.on.ebx.observability.notify.Texts;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -34,8 +36,6 @@ import java.util.Set;
 @RequestMapping("/api/v1")
 public class NotifyController {
 
-    private static final String EMAIL_PATTERN = "[^@\\s]+@[^@\\s]+\\.[^@\\s]+";
-
     private final ConfigService config;
     private final NotificationService notifier;
     private final SecretResolver secrets;
@@ -50,10 +50,13 @@ public class NotifyController {
         this.view = view;
     }
 
-    /** A destination as the screen shows it; to, webhook and last message only for administrators. */
-    public record DestinationView(String name, String type, String to, String webhook, Last last) {
+    /**
+     * A destination as the screen shows it; to, webhook and last message only for administrators. failures: failed
+     * deliveries in a row (the screen warns from 3).
+     */
+    public record DestinationView(String name, String type, String to, String webhook, Last last, String language, boolean weeklySummary, int failures) {
         DestinationView forViewer() {
-            return new DestinationView(name, type, null, null, last == null ? null : new Last(last.ok(), null, last.at()));
+            return new DestinationView(name, type, null, null, last == null ? null : new Last(last.ok(), null, last.at()), language, weeklySummary, failures);
         }
     }
 
@@ -61,30 +64,43 @@ public class NotifyController {
     public record Last(boolean ok, String message, Instant at) { }
 
     /** Who gets what for one environment type (type * = every other type), and the environments of that type. */
-    public record RouteView(String environmentType, List<String> environments, List<String> critical, List<String> warning) { }
+    public record RouteView(String environmentType, List<String> environments, List<String> critical, List<String> warning, Map<String, String> delivery) { }
 
     /** The mail server (administrators). */
     public record MailView(String host, Integer port, String from, String user, String password) { }
 
-    /** The whole screen. legacy: read from the older settings, saved in the new form at the next save. */
+    /**
+     * The whole screen. legacy: read from the older settings, saved in the new form at the next save. People (with
+     * their addresses) only for administrators; viewers get their names in the rotas.
+     */
     public record NotifyView(List<DestinationView> destinations, List<RouteView> routes, String digest, String renotify, boolean sendResolved,
-                             MailView mail, boolean legacy, List<String> types) {
+                             MailView mail, boolean legacy, List<String> types, List<NotifyForms.PersonForm> people, List<NotifyForms.RotaForm> rotas,
+                             List<NotifyForms.WindowForm> maintenance, NotifyForms.OptionsForm options, List<String> kinds, List<String> languages,
+                             String mode) {
         NotifyView forViewer() {
-            return new NotifyView(destinations.stream().map(DestinationView::forViewer).toList(), routes, digest, renotify, sendResolved, null, legacy, types);
+            return new NotifyView(destinations.stream().map(DestinationView::forViewer).toList(), routes, digest, renotify, sendResolved, null, legacy, types,
+                    null, rotas, maintenance, options, kinds, languages, mode);
         }
     }
 
     /** A destination from the screen. webhookUrl blank = keep the saved one of the destination named was. */
-    public record DestinationForm(String name, String type, String to, String webhookUrl, String was) { }
+    public record DestinationForm(String name, String type, String to, String webhookUrl, String was, String language, Boolean weeklySummary) {
+
+        public DestinationForm(String name, String type, String to, String webhookUrl, String was) {
+            this(name, type, to, webhookUrl, was, null, null);
+        }
+    }
 
     /** A route from the screen. */
-    public record RouteForm(String environmentType, List<String> critical, List<String> warning) { }
+    public record RouteForm(String environmentType, List<String> critical, List<String> warning, Map<String, String> delivery) { }
 
     /** The mail server from the screen; a blank password keeps the saved one. */
     public record MailForm(String host, Integer port, String from, String user, String password) { }
 
     /** Everything the screen saves at once. */
-    public record NotifyForm(List<DestinationForm> destinations, List<RouteForm> routes, String digest, String renotify, Boolean sendResolved, MailForm mail) { }
+    public record NotifyForm(List<DestinationForm> destinations, List<RouteForm> routes, String digest, String renotify, Boolean sendResolved, MailForm mail,
+                             List<NotifyForms.PersonForm> people, List<NotifyForms.RotaForm> rotas, List<NotifyForms.WindowForm> maintenance,
+                             NotifyForms.OptionsForm options, String mode) { }
 
     @GetMapping("/notify")
     public NotifyView read(Authentication who) {
@@ -101,7 +117,28 @@ public class NotifyController {
         Map<String, String> v = new LinkedHashMap<>();
         List<DestinationForm> ds = form.destinations() == null ? List.of() : form.destinations();
         Set<String> names = destinationValues(v, ds, c, NotifyPlan.of(c));
-        int routes = routeValues(v, form.routes() == null ? List.of() : form.routes(), names, c);
+        Set<String> people = form.people() == null ? lower(c.getPeople().stream().map(p -> p.getName()).toList())
+                : NotifyForms.people(v, form.people(), c);
+        Set<String> rotas = form.rotas() == null ? lower(c.getNotify().getRotas().stream().map(r -> r.getName()).toList())
+                : NotifyForms.rotas(v, form.rotas(), people, c);
+        Set<String> routable = new HashSet<>(names);
+        for (Set<String> other : List.of(rotas, people)) {
+            for (String n : other) {
+                if (!routable.add(n)) {
+                    throw new IllegalArgumentException("'" + n + "' is the name of two things (destinations, rotas, people): give each its own name.");
+                }
+            }
+        }
+        if (form.maintenance() != null) {
+            NotifyForms.windows(v, form.maintenance(), c);
+        }
+        if (form.options() != null) {
+            NotifyForms.options(v, form.options());
+        }
+        if (form.mode() != null) {
+            v.put("obs.notify.mode", ObsConfig.Notify.ADVANCED.equalsIgnoreCase(form.mode().trim()) ? ObsConfig.Notify.ADVANCED : null);
+        }
+        int routes = routeValues(v, form.routes() == null ? List.of() : form.routes(), routable, c);
         if (!ds.isEmpty() && routes == 0) {
             throw new IllegalArgumentException("Say who gets what for at least All environments.");
         }
@@ -140,8 +177,13 @@ public class NotifyController {
             v.put(p + "type", type);
             v.put(p + "to", email ? emails(name, d.to()) : null);
             v.put(p + "webhook-url", email ? null : webhook(name, d, before));
+            if (d.language() != null && !d.language().isBlank() && !Texts.LANGUAGES.contains(d.language().trim().toLowerCase(Locale.ROOT))) {
+                throw new IllegalArgumentException("The language of " + name + " is en, fr or es.");
+            }
+            v.put(p + "language", d.language() == null || d.language().isBlank() ? null : d.language().trim().toLowerCase(Locale.ROOT));
+            v.put(p + "weekly-summary", Boolean.TRUE.equals(d.weeklySummary()) ? "true" : null);
         }
-        clearFrom(v, "obs.notify.destinations[", ds.size(), c.getNotify().getDestinations().size(), "name", "type", "to", "webhook-url");
+        NotifyForms.clear(v, "obs.notify.destinations[", ds.size(), c.getNotify().getDestinations().size(), "name", "type", "to", "webhook-url", "language", "weekly-summary");
         return names;
     }
 
@@ -161,18 +203,21 @@ public class NotifyController {
             v.put(p + "environment-type", type);
             v.put(p + "critical", routeNames(r.critical(), names));
             v.put(p + "warning", routeNames(r.warning(), names));
-        }
-        clearFrom(v, "obs.notify.routes[", n, c.getNotify().getRoutes().size(), "environment-type", "critical", "warning");
-        return n;
-    }
-
-    /** Removes the keys of the list entries from {@code from} to {@code to} (entries no longer there). */
-    private static void clearFrom(Map<String, String> v, String prefix, int from, int to, String... keys) {
-        for (int i = from; i < to; i++) {
-            for (String k : keys) {
-                v.put(prefix + i + "]." + k, null);
+            for (String kind : AlertKinds.ALL) {
+                String mode = r.delivery() == null ? null : r.delivery().get(kind);
+                if (mode != null && !mode.isBlank() && !NotifyPlan.MODES.contains(mode.trim().toLowerCase(Locale.ROOT))) {
+                    throw new IllegalArgumentException("'" + mode + "' is not a delivery: choose now, digest or dashboard.");
+                }
+                v.put(p + "delivery." + kind, mode == null || mode.isBlank() ? null : mode.trim().toLowerCase(Locale.ROOT));
             }
         }
+        for (int i = n; i < c.getNotify().getRoutes().size(); i++) {
+            for (String kind : AlertKinds.ALL) {
+                v.put("obs.notify.routes[" + i + "].delivery." + kind, null);
+            }
+        }
+        NotifyForms.clear(v, "obs.notify.routes[", n, c.getNotify().getRoutes().size(), "environment-type", "critical", "warning");
+        return n;
     }
 
     /** The older settings are now written in the new form: removed, so nothing is read twice. */
@@ -189,8 +234,8 @@ public class NotifyController {
 
     /** Digest, repeat, resolved messages and the mail server (a blank password keeps the saved one). */
     private void deliveryValues(Map<String, String> v, NotifyForm form) {
-        v.put("obs.alerts.warning.digest", durationOrNull(form.digest()));
-        v.put("obs.alerts.renotify", durationOrNull(form.renotify()));
+        v.put("obs.alerts.warning.digest", NotifyForms.duration(form.digest()));
+        v.put("obs.alerts.renotify", NotifyForms.duration(form.renotify()));
         v.put("obs.alerts.send-resolved", form.sendResolved() == null || form.sendResolved() ? null : "false");
         if (form.mail() == null) {
             return;
@@ -214,8 +259,8 @@ public class NotifyController {
         String type = d.type().trim().toLowerCase(Locale.ROOT);
         String name = d.name() == null || d.name().isBlank() ? "Test" : d.name().trim();
         NotifyPlan.Target t = NotifyPlan.EMAIL.equals(type)
-                ? new NotifyPlan.Target(name, type, emails(name, d.to()), null)
-                : new NotifyPlan.Target(name, type, null, webhook(name, d, NotifyPlan.of(config.get())));
+                ? new NotifyPlan.Target(name, type, emails(name, d.to()), null, d.language(), false)
+                : new NotifyPlan.Target(name, type, null, webhook(name, d, NotifyPlan.of(config.get())), d.language(), false);
         NotificationService.Delivery r = notifier.testDestination(t);
         return new Last(r.ok(), r.message(), r.at());
     }
@@ -228,7 +273,7 @@ public class NotifyController {
         for (NotifyPlan.Target t : plan.destinations()) {
             NotificationService.Delivery d = last.get(t.name().toLowerCase(Locale.ROOT));
             ds.add(new DestinationView(t.name(), t.type(), t.to(), t.email() ? null : SecretResolver.describe(t.webhookUrl()),
-                    d == null ? null : new Last(d.ok(), d.message(), d.at())));
+                    d == null ? null : new Last(d.ok(), d.message(), d.at()), t.language(), t.weekly(), notifier.failures(t.name())));
         }
         // a row per environment type in use or routed, then every other type
         Map<String, List<String>> byType = new LinkedHashMap<>();
@@ -243,15 +288,23 @@ public class NotifyController {
         for (String type : rows) {
             NotifyPlan.Rule r = plan.rule(type);
             boolean own = r != null && r.environmentType().equalsIgnoreCase(type);
-            routes.add(new RouteView(type, byType.getOrDefault(type, List.of()), own ? r.critical() : null, own ? r.warning() : null));
+            routes.add(new RouteView(type, byType.getOrDefault(type, List.of()), own ? r.critical() : null, own ? r.warning() : null, own ? r.delivery() : null));
         }
         NotifyPlan.Rule all = plan.rule(null);
         List<String> everyone = plan.routes().isEmpty() && !plan.legacy() ? plan.destinations().stream().map(NotifyPlan.Target::name).toList() : List.of();
-        routes.add(new RouteView(NotifyPlan.ALL, List.of(), all != null ? all.critical() : everyone, all != null ? all.warning() : everyone));
+        routes.add(new RouteView(NotifyPlan.ALL, List.of(), all != null ? all.critical() : everyone, all != null ? all.warning() : everyone,
+                all != null ? all.delivery() : Map.of()));
         ObsConfig.Mail m = c.getMail();
         return new NotifyView(ds, routes, Durations.text(c.getAlerts().getWarning().getDigest()), Durations.text(c.getAlerts().getRenotify()),
                 c.getAlerts().isSendResolved(), new MailView(m.getHost(), m.getPort(), m.getFrom(), m.getUser(), SecretResolver.describe(m.getPassword())),
-                plan.legacy(), NotifyPlan.TYPES);
+                plan.legacy(), NotifyPlan.TYPES, NotifyForms.people(c), NotifyForms.rotas(c, notifier.people()), NotifyForms.windows(c),
+                NotifyForms.options(c), AlertKinds.ALL, Texts.LANGUAGES, c.getNotify().advanced() ? ObsConfig.Notify.ADVANCED : ObsConfig.Notify.STANDARD);
+    }
+
+    private static Set<String> lower(List<String> names) {
+        Set<String> out = new HashSet<>();
+        names.stream().filter(n -> n != null && !n.isBlank()).forEach(n -> out.add(n.trim().toLowerCase(Locale.ROOT)));
+        return out;
     }
 
     private static String emails(String name, String to) {
@@ -260,7 +313,7 @@ public class NotifyController {
             if (a.isBlank()) {
                 continue;
             }
-            if (!a.trim().matches(EMAIL_PATTERN)) {
+            if (!a.trim().matches(NotifyForms.EMAIL_PATTERN)) {
                 throw new IllegalArgumentException("'" + a.trim() + "' is not an email address (" + name + ").");
             }
             ok.add(a.trim());
@@ -296,23 +349,12 @@ public class NotifyController {
         for (String s : list) {
             if (s != null && !s.isBlank()) {
                 if (!names.contains(s.trim().toLowerCase(Locale.ROOT))) {
-                    throw new IllegalArgumentException("No destination is named '" + s.trim() + "'.");
+                    throw new IllegalArgumentException("No destination, rota or person is named '" + s.trim() + "'.");
                 }
                 out.add(s.trim());
             }
         }
         return out.isEmpty() ? null : String.join(", ", out);
-    }
-
-    private static String durationOrNull(String s) {
-        if (s == null || s.isBlank()) {
-            return null;
-        }
-        String t = s.trim();
-        if (!t.matches("\\d+\\s*(ms|s|m|h|d)?")) {
-            throw new IllegalArgumentException("'" + t + "' is not a duration; examples: 15m, 1h, 0 (off).");
-        }
-        return t;
     }
 
     private static String blankToNull(String s) {

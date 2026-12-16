@@ -5,6 +5,7 @@ import com.on.ebx.observability.collect.Probes;
 import com.on.ebx.observability.collect.Snapshot;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.notify.NotificationService;
+import com.on.ebx.observability.notify.Repeats;
 import com.on.ebx.observability.store.ObsStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,7 +35,12 @@ public class AlertEngine {
     /** Rule key of the "EBX is down" alert. */
     public static final String EBX_DOWN = "ebx-down";
 
-    public enum Kind { OPENED, ESCALATED, REPEAT, RESOLVED }
+    /**
+     * What a message says about an alert: it opened, turned critical, is still open, cleared; and, from the
+     * notifications: someone acknowledged it, it keeps opening and clearing (flapping), or the person on call did not
+     * acknowledge it in time (escalation to the next person).
+     */
+    public enum Kind { OPENED, ESCALATED, REPEAT, RESOLVED, ACKNOWLEDGED, FLAPPING, ESCALATION }
 
     public record Candidate(String ruleKey, Alert.Severity severity, String title, String detail) { }
 
@@ -53,6 +59,29 @@ public class AlertEngine {
             }
         }
         LOG.info("{} open alerts restored", active.size());
+        notifier.restored(new ArrayList<>(active.values()));
+    }
+
+    /**
+     * Acknowledges an open alert: someone is on it, so it is no longer repeated or escalated to the next person on
+     * call. The people who got it are told who took it. Acknowledging twice keeps the first name.
+     */
+    public synchronized Alert acknowledge(ObsConfig cfg, String id, String by) {
+        Alert a = activeById(id);
+        if (a.getAckBy() != null) {
+            return a;
+        }
+        Instant now = Instant.now();
+        a.setAckBy(by);
+        a.setAckAt(now);
+        store.saveAlert(a);
+        store.event(a.getInstance(), "alert:" + a.getRuleKey(), "alert", "INFO", "Alert acknowledged by " + by + ": " + a.getTitle(), null, now);
+        LOG.info("ALERT ACKNOWLEDGED {} {} by {}", a.getInstance(), a.getRuleKey(), by);
+        ObsConfig.Instance in = cfg.findInstance(a.getInstance());
+        if (in != null) {
+            notifier.send(cfg, in, a, Kind.ACKNOWLEDGED);
+        }
+        return a;
     }
 
     /** The open alerts (dismissed warnings left out). */
@@ -290,8 +319,8 @@ public class AlertEngine {
             if (escalated) {
                 a.setLastNotified(now);
                 notifier.send(cfg, in, a, Kind.ESCALATED);
-            } else if (sev == Alert.Severity.CRITICAL && cfg.getAlerts().getRenotify() != null
-                    && a.getLastNotified() != null && a.getLastNotified().plus(cfg.getAlerts().getRenotify()).isBefore(now)) {
+            } else if (sev == Alert.Severity.CRITICAL && a.getAckBy() == null && a.getStatus() == Alert.Status.OPEN
+                    && Repeats.due(cfg.getAlerts().getRenotify(), cfg.getNotify().inUse().isRepeatBackoff(), a.getFirstSeen(), a.getLastNotified(), now)) {
                 a.setLastNotified(now);
                 notifier.send(cfg, in, a, Kind.REPEAT);
             }
@@ -461,6 +490,7 @@ public class AlertEngine {
                 a.setResolvedAt(now);
                 active.remove(a.key());
                 store.saveAlert(a);
+                notifier.closed(a);
             }
         }
     }
@@ -475,6 +505,7 @@ public class AlertEngine {
                 a.setDetail("Environment removed from the configuration");
                 active.remove(a.key());
                 store.saveAlert(a);
+                notifier.closed(a);
             }
         }
     }
@@ -486,6 +517,8 @@ public class AlertEngine {
         store.saveAlert(a);
         if (cfg.getAlerts().isSendResolved()) {
             notifier.send(cfg, in, a, Kind.RESOLVED);
+        } else {
+            notifier.closed(a);
         }
     }
 

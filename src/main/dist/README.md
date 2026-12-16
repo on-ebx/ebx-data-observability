@@ -150,7 +150,17 @@ history stay: they are in `ebx-data-observability.properties` and `observability
 - **Improved:** the first-run setup asks for a **Test** of each EBX before **Next**.
 - **New:** Configuration → Alerts and Notifications: email, Microsoft Teams (Workflows), Slack or any JSON webhook,
   each added with a short wizard and tested before it is saved, and who gets what per environment type; all optional.
+- **New:** Alerts and Notifications in Standard (where, who, how often; defaults for the rest) or Advanced (people, on-call,
+  maintenance and checks, `obs.notify.mode=advanced`), as sections that open one at a time.
+- **New:** notifications without the noise: one message per problem and per recipient, what to do and why it matters
+  in English, French or Spanish, links to acknowledge or mute (`obs.server.public-url`), threaded HTML emails; per kind
+  of alert at once, in the digest or dashboard only; who would get this, preview, sample, delivery log and noise
+  report; acknowledge, flapping, hourly limit, maintenance windows; people, on-call rotas with escalation, My
+  notifications (quiet hours, mutes, language) and a weekly health summary.
 - **Upgrading:** existing alert settings keep working; the first save of that screen writes them as `obs.notify.*`.
+- **Upgrading:** new alerts wait up to 30 seconds before being sent, to group them (`obs.notify.group-window=0` sends at
+  once); repeats are spaced out (`obs.notify.repeat-backoff=false` keeps the fixed repeat); email subjects read
+  `[CRITICAL] PROD Sales: ...` instead of `[CRITICAL] [PROD] ...`: check mail rules that match the old form.
 - **Fixed:** Deadlocked threads showed 0 when the JMX user could only read; it now shows "not checked".
 - **Fixed:** the browser's password box came back on the setup or sign-in page when the browser remembered an old
   account (after a reset or a new settings file).

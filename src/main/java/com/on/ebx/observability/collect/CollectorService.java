@@ -311,7 +311,9 @@ public class CollectorService {
         try {
             return check.get();
         } finally {
-            s.getTimings().put(name, (System.nanoTime() - t0) / 1_000_000);
+            long ns = System.nanoTime() - t0;
+            s.getTimings().put(name, ns / 1_000_000);
+            s.getTimingsMicros().put(name, ns / 1_000);
         }
     }
 

@@ -6,7 +6,7 @@ import { alertingButton, alertsOffText, wireAlerting, wouldRaiseText } from './a
 import { COL, changeBar, donut, hbars, stackbar } from './minicharts.js';
 import { renderEnvs } from './glance.js';
 import { diagBody, wireDiag } from './diagnostics.js';
-import { loadCharts, openModal } from './charts.js';
+import { loadCharts, loadDataCharts, openModal } from './charts.js';
 import { gcTip, tipAttr, tipFor, tipText } from './tips.js';
 
 // ------------------------------------------------------------------ drill-down for one environment
@@ -281,6 +281,35 @@ function wireHides(s) {
   var fold = box.querySelector('details.hiddenadv');
   if (fold) fold.ontoggle = function () { hiddenFoldOpen = fold.open; };
 }
+/** Business data health (Full edition): the table of checked data, and a live trend of the record count of each table. */
+function dataHealth(s) {
+  // the table's name for everyone; where it lives (dataspace, dataset, path) for administrators
+  var where = function (c) { return state.me.admin ? '<div class="hint" translate="no">' + esc(c.dataspace) + ' / ' + esc(c.dataset) + ' · ' + esc(c.table) + '</div>' : ''; };
+  var rowsHtml = (s.checks || []).map(function (c) {
+    return '<tr><td><b translate="no">' + esc(c.label || c.table) + '</b>' + where(c) + '</td>' +
+      '<td>' + statusChip(c.status === 'OK' ? 'OK' : c.status, s, 'data:' + c.subject) + (c.error ? '<div class="hint">' + esc(c.error) + '</div>' : '') + '</td>' +
+      '<td class="right">' + num(c.rows) + '</td><td>' + (c.ageSeconds === null ? '-' : dur(c.ageSeconds) + (c.ageApproximate ? ' (est.)' : '')) + (c.freshnessLimitSeconds ? ' <span class="muted">/ ' + dur(c.freshnessLimitSeconds) + '</span>' : '') + '</td>' +
+      '<td class="right">' + (c.baseline ? num(Math.round(c.baseline)) : '-') + '</td><td>' + changeBar(c.rows, c.baseline) + '</td></tr>';
+  }).join('');
+  // the record count of each table over time: drawn once, then painted by charts.js, so a refresh does not redraw the panel
+  var dataCharts = (s.checks || []).filter(function (c) { return c.subject; }).map(function (c, n) {
+    var name = c.label || c.table;
+    return '<div class="chart dchart" data-dsub="' + esc(c.subject) + '" data-title="' + esc(name) + '"><div class="t"><span translate="no">' + esc(name) + '</span>' +
+      '<span class="tv"><b id="dv-' + n + '">-</b></span></div><svg data-dsub="' + esc(c.subject) + '" data-dn="' + n + '"></svg></div>';
+  }).join('');
+  var dataRanges = dataCharts ? '<div class="charttools">' + RANGES.map(function (r) { return '<button data-range="' + r[0] + '" class="' + (state.range === r[0] ? 'on' : '') + '">' + r[1] + '</button>'; }).join('') + '</div>' : '';
+  var body = s.dataNote ? '<div class="muted">' + esc(s.dataNote) + '</div>' : rowsHtml ? '<div class="scrollx"><table><thead><tr><th>Data</th><th>Status</th><th class="right">Records</th><th>Last change / limit</th><th class="right">24 h average</th><th>Change</th></tr></thead><tbody>' + rowsHtml + '</tbody></table></div>' +
+    (dataCharts ? '<div class="hint dtrend"><span>Records over time.</span> <span>Click a chart to enlarge it.</span></div><div class="charts">' + dataCharts + '</div>' : '')
+    : '<div class="muted">No data chosen yet. <a href="#config" data-goto="data">Choose data</a>.</div>';
+  return { body: body, tools: dataRanges };
+}
+
+/** A check's time: 0.42 ms under 1 ms, 37 ms below 1 s, then 1.2 s. */
+function timingText(ms) {
+  if (ms >= 1000) return (ms / 1000).toFixed(1) + ' s';
+  return (ms < 1 ? ms.toFixed(2) : String(Math.round(ms))) + ' ms';
+}
+
 export function renderDetail(id, scroll) {
   var box = $('detail');
   var s = id && (state.fleet.instances || []).filter(function (x) { return x.id === id; })[0];
@@ -335,14 +364,8 @@ export function renderDetail(id, scroll) {
     '<div class="charttools" id="ranges">' + RANGES.map(function (r) { return '<button data-range="' + r[0] + '" class="' + (state.range === r[0] ? 'on' : '') + '">' + r[1] + '</button>'; }).join('') + '</div>');
 
   if (s.edition === 'full') {
-    var rowsHtml = (s.checks || []).map(function (c) {
-      return '<tr><td><b>' + esc(c.table.replace('/root/', '')) + '</b><div class="hint">' + esc(c.dataspace) + ' / ' + esc(c.dataset) + ' · ' + esc(c.table) + '</div></td>' +
-        '<td>' + statusChip(c.status === 'OK' ? 'OK' : c.status, s, 'data:' + c.subject) + (c.error ? '<div class="hint">' + esc(c.error) + '</div>' : '') + '</td>' +
-        '<td class="right">' + num(c.rows) + '</td><td>' + (c.ageSeconds === null ? '-' : dur(c.ageSeconds) + (c.ageApproximate ? ' (est.)' : '')) + (c.freshnessLimitSeconds ? ' <span class="muted">/ ' + dur(c.freshnessLimitSeconds) + '</span>' : '') + '</td>' +
-        '<td class="right">' + (c.baseline ? num(Math.round(c.baseline)) : '-') + '</td><td>' + changeBar(c.rows, c.baseline) + '</td></tr>';
-    }).join('');
-    sec('data', 12, 'shield', 'Business data health', s.dataNote ? '<div class="muted">' + esc(s.dataNote) + '</div>' : rowsHtml ? '<div class="scrollx"><table><thead><tr><th>Data</th><th>Status</th><th class="right">Records</th><th>Last change / limit</th><th class="right">24 h average</th><th>Change</th></tr></thead><tbody>' + rowsHtml + '</tbody></table></div>'
-      : '<div class="muted">No data chosen yet. <a href="#config" data-goto="data">Choose data</a>.</div>');
+    var dh = dataHealth(s);
+    sec('data', 12, 'shield', 'Business data health', dh.body, dh.tools);
     if (d) {
       sec('pools', 4, 'mem', 'Memory pools', memoryPools(d.pools || []));
       var gcs = d.collectors || [];
@@ -358,12 +381,14 @@ export function renderDetail(id, scroll) {
   if ((s.disks || []).length) sec('disks', 6, 'db', 'Disks', s.disks.map(diskBlock).join(''));
   if (s.connections && (s.connections.dataSources || []).length) sec('connections', 6, 'db', 'Database connections', connectionsBody(s.connections));
   if (s.reclaim) sec('dbspace', 6, 'layers', 'Database space', reclaimBody(s.reclaim));
-  var timings = s.timings || {};
+  // microseconds when the service sends them, so a check under 1 ms reads 0.42 ms instead of 0 ms
+  var micros = s.timingsMicros || {}, timings = {};
+  Object.keys(s.timings || {}).forEach(function (k) { timings[k] = micros[k] !== undefined ? micros[k] / 1000 : s.timings[k]; });
   var slowMs = (state.fleet && state.fleet.slowCheckMs) || 10000;
   var maxMs = Math.max.apply(null, Object.keys(timings).map(function (k) { return timings[k]; }).concat([1]));
   sec('timings', 4, 'timer', 'How long each check took', '<div class="timings">' + Object.keys(timings).map(function (k) {
     var ms = timings[k], slow = ms > slowMs;
-    return '<span class="k"' + tipAttr(k) + '>' + (slow ? ic('warn', 'sm') + ' ' : '') + esc(k) + '</span><span class="bar' + (slow ? ' slow' : '') + '"><i style="width:' + Math.max(2, 100 * ms / maxMs).toFixed(1) + '%"></i></span><span class="v' + (slow ? ' slow' : '') + '">' + (ms >= 1000 ? (ms / 1000).toFixed(1) + ' s' : ms + ' ms') + '</span>';
+    return '<span class="k"' + tipAttr(k) + '>' + (slow ? ic('warn', 'sm') + ' ' : '') + esc(k) + '</span><span class="bar' + (slow ? ' slow' : '') + '"><i style="width:' + Math.max(2, 100 * ms / maxMs).toFixed(1) + '%"></i></span><span class="v' + (slow ? ' slow' : '') + '">' + timingText(ms) + '</span>';
   }).join('') + '</div><div class="hint" style="margin-top:8px">Every call has a time limit, so EBX is never kept busy. Anything slower than ' + Math.round(slowMs / 1000) + ' s raises a warning.</div>');
 
   if (state.me.admin) sec('diag', 12, 'cpu', 'Diagnostics', diagBody(s));
@@ -393,10 +418,17 @@ export function renderDetail(id, scroll) {
   if (state.me.admin) wireDiag(s);
   wireHides(s);
   $('closeDetail').onclick = function () { state.selected = null; renderEnvs(state.fleet.instances); renderDetail(null); };
-  box.querySelectorAll('#ranges [data-range]').forEach(function (b) { b.onclick = function () { state.range = Number(b.dataset.range); renderDetail(s.id, false); }; });
-  box.querySelectorAll('.chart').forEach(function (c) { c.onclick = function (e) { if (!e.target.closest('.grip') && !e.target.closest('.rsz')) openModal(s.id, c.dataset.metric, c.dataset.title, c.dataset.unit); }; });
+  box.querySelectorAll('.charttools [data-range]').forEach(function (b) { b.onclick = function () { state.range = Number(b.dataset.range); renderDetail(s.id, false); }; });
+  box.querySelectorAll('.chart').forEach(function (c) {
+    c.onclick = function (e) {
+      if (e.target.closest('.grip') || e.target.closest('.rsz')) return;
+      if (c.dataset.dsub) openModal(s.id, 'table_rows', c.dataset.title, '', c.dataset.dsub, true);
+      else openModal(s.id, c.dataset.metric, c.dataset.title, c.dataset.unit);
+    };
+  });
   box.querySelectorAll('[data-goto]').forEach(function (a) { a.onclick = function () { state.cfgPane = a.dataset.goto; }; });
   loadCharts(s.id, fresh || scroll);
+  loadDataCharts(s.id);
   if (scroll) box.scrollIntoView({ behavior: 'smooth' });
 }
 // why a built-in summary was shown instead of the AI's (fallbackReason from the server)

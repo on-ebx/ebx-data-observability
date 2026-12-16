@@ -98,9 +98,28 @@ public class NotifyController {
             throw new IllegalArgumentException("Nothing to save.");
         }
         ObsConfig c = config.get();
-        NotifyPlan before = NotifyPlan.of(c);
         Map<String, String> v = new LinkedHashMap<>();
         List<DestinationForm> ds = form.destinations() == null ? List.of() : form.destinations();
+        Set<String> names = destinationValues(v, ds, c, NotifyPlan.of(c));
+        int routes = routeValues(v, form.routes() == null ? List.of() : form.routes(), names, c);
+        if (!ds.isEmpty() && routes == 0) {
+            throw new IllegalArgumentException("Say who gets what for at least All environments.");
+        }
+        olderSettingsRemoved(v, c);
+        deliveryValues(v, form);
+        try {
+            config.setValues(v);
+        } catch (IOException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Not saved: " + e.getMessage());
+        }
+        guard.protect();
+        return Map.of("notify", view(config.get()), "warnings", view.warnings());
+    }
+
+    /** The settings of the destinations (and the removal of the ones no longer there); returns their names, lower case. */
+    private Set<String> destinationValues(Map<String, String> v, List<DestinationForm> ds, ObsConfig c, NotifyPlan before) {
         Set<String> names = new HashSet<>();
         for (int i = 0; i < ds.size(); i++) {
             DestinationForm d = ds.get(i);
@@ -116,23 +135,18 @@ public class NotifyController {
                 throw new IllegalArgumentException("'" + name + "': choose Email, Teams, Slack or Other webhook.");
             }
             String p = "obs.notify.destinations[" + i + "].";
+            boolean email = NotifyPlan.EMAIL.equals(type);
             v.put(p + "name", name);
             v.put(p + "type", type);
-            if (NotifyPlan.EMAIL.equals(type)) {
-                v.put(p + "to", emails(name, d.to()));
-                v.put(p + "webhook-url", null);
-            } else {
-                v.put(p + "to", null);
-                v.put(p + "webhook-url", webhook(name, d, before));
-            }
+            v.put(p + "to", email ? emails(name, d.to()) : null);
+            v.put(p + "webhook-url", email ? null : webhook(name, d, before));
         }
-        for (int i = ds.size(); i < c.getNotify().getDestinations().size(); i++) {
-            String p = "obs.notify.destinations[" + i + "].";
-            for (String k : new String[] {"name", "type", "to", "webhook-url"}) {
-                v.put(p + k, null);
-            }
-        }
-        List<RouteForm> rs = form.routes() == null ? List.of() : form.routes();
+        clearFrom(v, "obs.notify.destinations[", ds.size(), c.getNotify().getDestinations().size(), "name", "type", "to", "webhook-url");
+        return names;
+    }
+
+    /** The settings of the routes, one per environment type (the first wins); returns how many were written. */
+    private static int routeValues(Map<String, String> v, List<RouteForm> rs, Set<String> names, ObsConfig c) {
         Set<String> types = new HashSet<>();
         int n = 0;
         for (RouteForm r : rs) {
@@ -148,13 +162,21 @@ public class NotifyController {
             v.put(p + "critical", routeNames(r.critical(), names));
             v.put(p + "warning", routeNames(r.warning(), names));
         }
-        for (int i = n; i < c.getNotify().getRoutes().size(); i++) {
-            String p = "obs.notify.routes[" + i + "].";
-            for (String k : new String[] {"environment-type", "critical", "warning"}) {
-                v.put(p + k, null);
+        clearFrom(v, "obs.notify.routes[", n, c.getNotify().getRoutes().size(), "environment-type", "critical", "warning");
+        return n;
+    }
+
+    /** Removes the keys of the list entries from {@code from} to {@code to} (entries no longer there). */
+    private static void clearFrom(Map<String, String> v, String prefix, int from, int to, String... keys) {
+        for (int i = from; i < to; i++) {
+            for (String k : keys) {
+                v.put(prefix + i + "]." + k, null);
             }
         }
-        // the older settings are now written in the new form: removed, so nothing is read twice
+    }
+
+    /** The older settings are now written in the new form: removed, so nothing is read twice. */
+    private static void olderSettingsRemoved(Map<String, String> v, ObsConfig c) {
         for (String k : new String[] {"obs.alerts.critical.email", "obs.alerts.warning.email", "obs.alerts.webhook.url", "obs.alerts.webhook.format"}) {
             v.put(k, null);
         }
@@ -163,31 +185,24 @@ public class NotifyController {
                 v.put("obs.environments." + t + ".alerts." + k, null);
             }
         }
+    }
+
+    /** Digest, repeat, resolved messages and the mail server (a blank password keeps the saved one). */
+    private void deliveryValues(Map<String, String> v, NotifyForm form) {
         v.put("obs.alerts.warning.digest", durationOrNull(form.digest()));
         v.put("obs.alerts.renotify", durationOrNull(form.renotify()));
         v.put("obs.alerts.send-resolved", form.sendResolved() == null || form.sendResolved() ? null : "false");
-        if (form.mail() != null) {
-            MailForm m = form.mail();
-            v.put("obs.mail.host", blankToNull(m.host()));
-            v.put("obs.mail.port", m.port() == null ? null : String.valueOf(m.port()));
-            v.put("obs.mail.from", blankToNull(m.from()));
-            v.put("obs.mail.user", blankToNull(m.user()));
-            if (m.password() != null && !m.password().isBlank()) {
-                v.put("obs.mail.password", secrets.protect(m.password()));
-            }
+        if (form.mail() == null) {
+            return;
         }
-        if (!ds.isEmpty() && v.keySet().stream().noneMatch(k -> k.startsWith("obs.notify.routes["))) {
-            throw new IllegalArgumentException("Say who gets what for at least All environments.");
+        MailForm m = form.mail();
+        v.put("obs.mail.host", blankToNull(m.host()));
+        v.put("obs.mail.port", m.port() == null ? null : String.valueOf(m.port()));
+        v.put("obs.mail.from", blankToNull(m.from()));
+        v.put("obs.mail.user", blankToNull(m.user()));
+        if (m.password() != null && !m.password().isBlank()) {
+            v.put("obs.mail.password", secrets.protect(m.password()));
         }
-        try {
-            config.setValues(v);
-        } catch (IOException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new IllegalArgumentException("Not saved: " + e.getMessage());
-        }
-        guard.protect();
-        return Map.of("notify", view(config.get()), "warnings", view.warnings());
     }
 
     /** Sends a test message to one destination as typed (saved or not); the answer says what to fix. */

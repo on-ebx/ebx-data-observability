@@ -175,6 +175,33 @@ public class ApiController {
         return out;
     }
 
+    /**
+     * The record count of every checked table of one environment over time, in one request and one history query (the
+     * charts of Business data health): {"<subject>": [[time, value], ...]}. Answered from a short cache, like the
+     * other charts, since every open browser asks for the same at every refresh.
+     */
+    @GetMapping("/instances/{id}/data-series")
+    public Map<String, List<double[]>> dataSeries(@PathVariable String id, @RequestParam(required = false) Integer minutes) {
+        int m = Math.min(Math.max(minutes != null ? minutes : 5, 1), 60 * 24 * 31);
+        String key = id + '|' + m;
+        long ttl = Math.max(1000, Math.min(15_000, m * 60_000L / 300));
+        long now = System.currentTimeMillis();
+        CachedSubjects c = dataSeriesCache.get(key);
+        if (c != null && now - c.at() < ttl) {
+            return c.points();
+        }
+        Map<String, List<double[]>> pts = store.subjectSeries(id, "table_rows", m);
+        if (dataSeriesCache.size() > 1000) {
+            dataSeriesCache.clear();
+        }
+        dataSeriesCache.put(key, new CachedSubjects(now, pts));
+        return pts;
+    }
+
+    private record CachedSubjects(long at, Map<String, List<double[]>> points) { }
+
+    private final Map<String, CachedSubjects> dataSeriesCache = new ConcurrentHashMap<>();
+
     static final int MAX_CHARTS = 40;
 
     private record CachedSeries(long at, List<double[]> points) { }

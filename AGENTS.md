@@ -36,6 +36,8 @@ environment wizard and the first-run setup).
 
 ## Rules for Java
 
+- Small pieces: no source file over 800 lines and no method or function over 80 lines. `CodeSizeTest` (Java) and
+  `tools/js-check` (screens) fail on a new one; the ones already larger are listed there: split them when you change them.
 - Constructor injection only. No static mutable state (state lives in beans, e.g. `security/SsoState`).
 - Imports, never fully qualified names in code. No `System.out` (the `SecretsCli` command line excepted).
 - Javadoc on every type and every non-obvious method, in plain English, saying what it is for and why.

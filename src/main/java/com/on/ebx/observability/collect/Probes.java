@@ -337,7 +337,7 @@ public class Probes {
         Long rows = cnt.ok() ? EbxJson.parseCount(cnt.body()) : null;
         if (!cnt.ok()) {
             String err = cnt.error() != null ? cnt.error() : "HTTP " + cnt.status() + describeError(cnt.body());
-            return new Snapshot.TableCheck(subject, c.getDataspace(), c.getDataset(), c.getTable(), null, null, false, limitSec, null, "ERROR", err);
+            return new Snapshot.TableCheck(subject, c.getDataspace(), c.getDataset(), c.getTable(), null, null, false, limitSec, null, "ERROR", err, c.displayName());
         }
 
         String key = in.getId() + "|" + subject;
@@ -417,7 +417,7 @@ public class Probes {
                 status = "STALE";
             }
         }
-        return new Snapshot.TableCheck(subject, c.getDataspace(), c.getDataset(), c.getTable(), rows, age, approx, limitSec, baseline, status, error);
+        return new Snapshot.TableCheck(subject, c.getDataspace(), c.getDataset(), c.getTable(), rows, age, approx, limitSec, baseline, status, error, c.displayName());
     }
 
     private static String describeError(String body) {

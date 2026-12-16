@@ -1,5 +1,7 @@
 package com.on.ebx.observability.collect;
 
+import com.on.ebx.observability.config.ObsConfig;
+
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -19,8 +21,25 @@ public class Snapshot {
 
     public record Logs(boolean enabled, int errors, int warnings, int ignored, Long heartbeatMs, String lastError) { }
 
+    /**
+     * One watched table. label: the table's name as people know it (its EBX label, kept when the table was picked), else
+     * the last part of its path; the path itself (table) is for administrators.
+     */
     public record TableCheck(String subject, String dataspace, String dataset, String table, Long rows, Long ageSeconds,
-                             boolean ageApproximate, Long freshnessLimitSeconds, Double baseline, String status, String error) { }
+                             boolean ageApproximate, Long freshnessLimitSeconds, Double baseline, String status, String error, String label) {
+
+        public TableCheck {
+            if (label == null || label.isBlank()) {
+                label = ObsConfig.Check.lastPart(table);
+            }
+        }
+
+        /** Without a label: the last part of the path is shown. */
+        public TableCheck(String subject, String dataspace, String dataset, String table, Long rows, Long ageSeconds,
+                          boolean ageApproximate, Long freshnessLimitSeconds, Double baseline, String status, String error) {
+            this(subject, dataspace, dataset, table, rows, ageSeconds, ageApproximate, freshnessLimitSeconds, baseline, status, error, null);
+        }
+    }
 
     /**
      * JVM of the application server that runs EBX, read over JMX. Sizes in MB, percentages 0-100. tomcatBusyThreads and
@@ -246,6 +265,8 @@ public class Snapshot {
     private Platform platform;
     private JvmDetail jvmDetail;
     private Map<String, Long> timings = new LinkedHashMap<>();
+    /** the same, in microseconds, so the screens can show a check under 1 ms (0.42 ms) instead of 0 ms */
+    private Map<String, Long> timingsMicros = new LinkedHashMap<>();
     private List<Advice> advice = new ArrayList<>();
     private Instant dataCollectedAt;
     private String ebxUrl;
@@ -264,6 +285,8 @@ public class Snapshot {
     public void setJvmDetail(JvmDetail jvmDetail) { this.jvmDetail = jvmDetail; }
     public Map<String, Long> getTimings() { return timings; }
     public void setTimings(Map<String, Long> timings) { this.timings = timings; }
+    public Map<String, Long> getTimingsMicros() { return timingsMicros; }
+    public void setTimingsMicros(Map<String, Long> timingsMicros) { this.timingsMicros = timingsMicros; }
     public List<Advice> getAdvice() { return advice; }
     public void setAdvice(List<Advice> advice) { this.advice = advice; }
     public Instant getDataCollectedAt() { return dataCollectedAt; }

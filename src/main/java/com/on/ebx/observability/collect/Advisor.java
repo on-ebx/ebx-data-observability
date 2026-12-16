@@ -120,7 +120,7 @@ public final class Advisor {
                     : "Nothing to fix here. Keep the data checks for this environment until it runs EBX 6, or remove them on the Data health tab."));
         }
         for (Snapshot.TableCheck t : s.getChecks()) {
-            String what = t.table() + " in " + t.dataspace();
+            String what = t.label() + " in " + t.dataspace();
             switch (t.status()) {
                 case "ERROR" -> a.add(new Snapshot.Advice("WARNING", "data:" + t.subject(), "Cannot read " + what + ": " + t.error(), dataFix(t.error())));
                 case "STALE" -> a.add(new Snapshot.Advice("WARNING", "data:" + t.subject(), what + " has not changed for " + human(t.ageSeconds()) + ".",
@@ -216,7 +216,9 @@ public final class Advisor {
     /**
      * The same, for an environment of this type (dev, test, uat, prod...). An H2 repository is for development: on a
      * dev environment nothing is said of it (connecting without a pool is fine there); elsewhere the advice is to move to
-     * a production database with a pool, instead of a pool in front of H2.
+     * a production database with a pool, instead of a pool in front of H2. A pool that waits without limit is only
+     * mentioned on production when H2 is involved (the repository on H2, or the pool in front of H2): elsewhere it is a
+     * development set-up and the advice would be noise.
      */
     static List<Snapshot.Advice> connectionAdvice(ObsConfig cfg, String environment, Snapshot.Connections cs) {
         List<Snapshot.Advice> a = new ArrayList<>();
@@ -227,8 +229,9 @@ public final class Advisor {
                 .filter(x -> x != null).findFirst().orElse(null);
         boolean h2 = "h2".equals(repoProduct);
         boolean dev = environment != null && (environment.trim().equalsIgnoreCase("dev") || environment.trim().equalsIgnoreCase("development"));
+        // not known (no environment given): treated as production, so nothing is hidden by mistake
+        boolean prod = environment == null || environment.trim().equalsIgnoreCase("prod") || environment.trim().equalsIgnoreCase("production");
         if (h2 && !dev) {
-            boolean prod = environment != null && (environment.trim().equalsIgnoreCase("prod") || environment.trim().equalsIgnoreCase("production"));
             a.add(new Snapshot.Advice(prod ? "WARNING" : "INFO", "database", "The EBX repository is an H2 database: H2 is meant for development and evaluation.",
                     "For a shared environment (test, UAT, production), move the repository to PostgreSQL, Oracle or SQL Server, reached through "
                             + "a connection pool of the application server (the data source jdbc/EBX_REPOSITORY). Plan the move of the content with ON EBX support."));
@@ -299,7 +302,8 @@ public final class Advisor {
                                 + EbxPropertiesReader.validationQuery("jdbc:" + (d.product() == null ? "postgresql" : d.product()) + ":") + " (Tomcat), "
                                 + "or validate-on-match (JBoss)."));
             }
-            if (p.maxWaitMs() != null && p.maxWaitMs() < 0) {
+            // below production with H2 (EBX on H2 directly from ebx.properties, or a pool in front of H2) it would be noise
+            if (p.maxWaitMs() != null && p.maxWaitMs() < 0 && (prod || !(h2 || "h2".equals(d.product())))) {
                 a.add(new Snapshot.Advice("INFO", "database", "Requests wait without limit when " + n + " is full.",
                         "Set maxWaitMillis (Tomcat), for example 30000, so a request fails with a clear error instead of hanging."));
             }

@@ -400,6 +400,10 @@ class ApplicationIT {
         assertThat(it.path("health").path("status").asString()).isEqualTo("UP");
         assertThat(it.path("checks").get(0).path("rows").asLong()).isEqualTo(1250L);
         assertThat(it.path("overall").asString()).isEqualTo("OK");
+        // each check's time also in microseconds (the screens show 0.42 ms rather than 0 ms), matching the milliseconds
+        JsonNode micros = it.path("timingsMicros");
+        assertThat(micros.size()).isEqualTo(it.path("timings").size()).isPositive();
+        it.path("timings").properties().forEach(e -> assertThat(micros.path(e.getKey()).asLong() / 1000).isEqualTo(e.getValue().asLong()));
         String prometheus = new As(h -> h.setBearerAuth(METRICS_TOKEN)).getForObject("/actuator/prometheus");
         assertThat(prometheus).contains("ebx_obs_up").contains("instance=\"it\"");
     }

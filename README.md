@@ -138,19 +138,31 @@ Each item under **What needs attention** in an environment's details has a **Hid
 
 `obs.ai.llm.provider=openai-compatible` with `endpoint`, `api-key`, optional `proxy`, `headers.<name>`, `timeout`, `reasoning-effort` and `allow-log-text=false` to keep log text out of prompts. **Configuration → AI → Test connection** checks the connection; an error answer says what it means (key refused, model not found, quota reached) with the provider's own message.
 
-### Free AI to try summaries
+### Setting up AI summaries
 
-No company AI yet? **Configuration → AI → Quick setup** fills in a free service. Pick one, paste the key, **Save**, then **Test connection**.
+**Configuration → AI** works in four steps:
 
-| Quick setup | Provider and endpoint | Suggested model | Key |
-|---|---|---|---|
-| Google Gemini (free tier) | `openai-compatible`, `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-3.8-flash`, reasoning effort `low` | [Google AI Studio](https://aistudio.google.com/apikey) |
-| Groq (free tier) | `openai-compatible`, `https://api.groq.com/openai/v1` | `llama-3.3-70b-versatile` | [GroqCloud console](https://console.groq.com/keys) |
-| Ollama (on your own server) | `ollama`, `http://<server>:11434` | `llama3.1` (`ollama pull llama3.1`) | none |
+1. **Quick setup:** pick Google Gemini or Groq (free tiers), OpenRouter (free and paid models), Anthropic, OpenAI, Ollama (on your own server), or a company gateway. The provider and endpoint are filled in, with a link to get a key.
+2. **API key:** paste it. It is saved encrypted, like the other passwords.
+3. **Load models:** the service asks the provider which models it offers right now, so the list is always current: no model name is built in. Only models that write text and read at least 8 000 tokens are listed: speech, image, embedding and moderation models, and models the provider has switched off, are left out. The three that fit summaries best (light and fast, reading 32 000 tokens or more, not a preview) are marked **Recommended** and come first; the others follow newest first. **Free** marks a model with no price, a free tier, or your own server. **Free only** and a search box narrow the list; when no model is chosen yet, the first recommended one is picked.
+4. **Test connection** uses the settings as typed, before they are saved; **Save** is offered once a test worked (changing the provider, model, endpoint, key or an advanced setting asks for a new test).
+
+**Set up step by step** opens the same steps as a wizard: provider, key and model (the list above), test, then **Save**, offered once the test worked. Proxy, timeout, reasoning effort, Azure api-version and gateway headers are under **Advanced**. At the top, a status line says whether AI summaries are on, the provider and model, the last answer, the share of today's token budget used, and the last error. Azure OpenAI does not list its deployments: type the deployment name.
+
+**Backup model** (`obs.ai.backup.*`, the same settings as `obs.ai.llm.*`): asked when the main model fails (rate limit, quota, overloaded, unreachable), for example a free cloud model first and Ollama behind it. Add it with **Add a backup model** (the same wizard, tested before it is saved). The summary says which model answered, and the status line shows the backup and whether the last answer came from it. Its proxy is the main model's unless it has its own. When both fail, the built-in summary is shown with both errors.
+
+| Quick setup | Provider and endpoint | Key |
+|---|---|---|
+| Google Gemini (free tier) | `openai-compatible`, `https://generativelanguage.googleapis.com/v1beta/openai`, reasoning effort `low` | [Google AI Studio](https://aistudio.google.com/apikey) |
+| Groq (free tier) | `openai-compatible`, `https://api.groq.com/openai/v1` | [GroqCloud console](https://console.groq.com/keys) |
+| OpenRouter (free and paid models; **Free only** ticked) | `openai-compatible`, `https://openrouter.ai/api/v1` | [OpenRouter](https://openrouter.ai/settings/keys) |
+| Anthropic | `anthropic` | [Anthropic Console](https://console.anthropic.com/settings/keys) |
+| OpenAI | `openai` | [OpenAI platform](https://platform.openai.com/api-keys) |
+| Ollama (on your own server) | `ollama`, `http://<server>:11434` (`ollama pull llama3.1`, then Load models) | none |
 
 - **Privacy:** free cloud tiers may use what is sent to improve their models. Quick setup turns **Allow log and alert text to be sent** off for them; only alert titles, statuses and figures go out. Ollama keeps everything on your network.
 - **Limits:** free tiers allow a few requests a minute and a day. When one is reached, or the service is busy, the summary falls back to the built-in text with a note saying why (for example *HTTP 503: the service is overloaded*), and **Test connection** says the same.
-- **Model names change:** if a model is refused, pick another from the provider's model list (linked next to Quick setup).
+- **Model names change:** if a model is refused or retired, click **Load models** again and pick a current one.
 - **Reasoning effort** (`obs.ai.llm.reasoning-effort`: `none`, `minimal`, `low`, `medium`, `high`): thinking models such as Gemini can otherwise spend all of `obs.ai.llm.max-tokens` (600) thinking and answer nothing. Leave it empty for models without thinking.
 
 ## Build
@@ -728,6 +740,7 @@ Double-click in the project folder:
 | File | What it does |
 |---|---|
 | **Start EBX Observability.cmd** | Builds the application if it was never built, starts it in the background, waits until the dashboard answers and opens it in the browser. If it already runs, it just opens the dashboard. |
+| **Start EBX Observability.command** (macOS) | The same from Finder: double-click it (the first time, right-click → **Open**). **Stop** and **Restart** have their own `.command` files; on Linux, use `scripts/start.sh`, `stop.sh`, `restart.sh` and `status.sh`. |
 | **Stop EBX Observability.cmd** | Asks the service to stop: it saves what it still holds and exits (forced after 30 s if needed). |
 | **Restart EBX Observability.cmd** | Stop, then start and open the dashboard. Use it after changing ports or other settings marked (restart). |
 
@@ -764,6 +777,8 @@ Other settings file: `set OBS_CONFIG=C:\path\my.properties` before starting. To 
 | `POST /api/v1/ai/summary?instance=`, `POST /api/v1/ai/explain/{alertId}` | viewer | AI summary of the fleet or one environment, and explanation of an alert (POST: they spend the daily token budget) |
 | `GET /api/v1/series?metric=&instances=&minutes=` | viewer | One measure for up to 20 environments in one request (My views) |
 | `GET /api/v1/about` | viewer (version) / admin (also folders, settings file, Java, OS, ports) | About this service |
+| `GET /api/v1/ai/status` | viewer | AI summaries on or off, provider and model, tokens used today against the budget, last answer and last error (no address or key) |
+| `POST /api/v1/admin/ai/models`, `POST /api/v1/admin/ai/test` | admin | The chat models of the provider as typed, newest first; a test of the settings as typed (or of the saved ones without a body) |
 | `GET /api/v1/instances/{id}/data-series?minutes=` | viewer | The record count of every checked table of one environment over time, in one request and one history query (Business data health) |
 | `GET /api/v1/instances/{id}/charts?metrics=&minutes=` | viewer | Up to 40 measures of one environment in one request and one history query (the charts of its details) |
 | `/api/v1/me/layout`, `/api/v1/me/views` | viewer (their own) | The signed-in user's Overview layout and views: `GET`, `PUT` (a JSON object under 64 KB), `DELETE` |
@@ -852,7 +867,7 @@ The MCP server is on by default (`obs.ai.mcp.enabled=true`; `false` turns it off
 }
 ```
 
-AI summaries (`obs.ai.llm.provider=anthropic|openai|azure-openai|openai-compatible|ollama`; see [Free AI to try summaries](#free-ai-to-try-summaries)) send only alert and event text, with emails and secrets masked. They are limited by `obs.ai.summary.daily-token-budget`. With `none`, a built-in summary is used. An answer from the AI provider ends with a reminder that it comes from an external AI service and can contain mistakes.
+AI summaries (`obs.ai.llm.provider=anthropic|openai|azure-openai|openai-compatible|ollama`; see [Setting up AI summaries](#setting-up-ai-summaries)) send only alert and event text, with emails and secrets masked. They are limited by `obs.ai.summary.daily-token-budget`. With `none`, a built-in summary is used. An answer from the AI provider ends with a reminder that it comes from an external AI service and can contain mistakes.
 
 ## Overview layout
 
@@ -1003,10 +1018,12 @@ The version is the one in `pom.xml`, the name of the release zip (`ebx-data-obse
 - **Audit trail (SOC 2):** sign-ins, sign-outs, refused passwords and every change and download, with the account, the call, its result and the client address, in Events under the source `audit`; kept for `obs.store.audit-retention` (365 days) and never deleted from the screens. A new **SOC 2** section says what the service covers and what stays with the team running it. Dependabot checks the libraries every week.
 - **Alerts and Notifications** (was Alerts and email): destinations you add with a short wizard (**Email**, **Microsoft Teams** through Workflows, **Slack**, or any JSON webhook), each tested before it is saved, and a table of who gets what per environment type. Email and webhooks are both optional. Teams gets an Adaptive Card and Slack a coloured message; a webhook that asks to wait or fails on its side is tried once more. See [Alerts and Notifications](#alerts-and-notifications-email-teams-slack-and-webhooks).
 - **Code size:** no source file over 800 lines and no method over 80 lines; `CodeSizeTest` and `tools/js-check` check it, with the few larger ones listed to be split later. The Alerts and Notifications save and its wizard are split into small methods.
+- **Starts on Windows, Linux and macOS:** the scripts find a Java 17 or later in the usual install folders when the one on the `PATH` is older (or is macOS's `/usr/bin/java` without a Java installed), and say what they found when none fits; Finder double-click files on macOS; the build now starts, checks and stops the release package on Linux, Windows and macOS (GitHub Actions).
+- **AI setup:** **Load models** reads the current models from the provider (newest first, **Recommended** and **Free** marked, **Free only** and search; kept 10 minutes); **Set up step by step** (provider, key and model, test, then save); quick setups for OpenRouter, Anthropic and OpenAI; **Test connection** tests the settings as typed and **Save** waits for a test that worked; a **backup model** (`obs.ai.backup.*`) answers when the main one fails; a status line with both models, the last answer and a meter of today's token budget. No model name is built in any more.
 - **How long each check took:** a check under 1 ms shows its time with two decimals (0.42 ms) instead of 0 ms; the snapshot also carries `timingsMicros`.
 - **Table names:** Business data health, its charts, What needs attention and the alerts name each table by its EBX label (kept when the table is picked, `obs.checks[n].label`), else by the last part of its path; the dataspace, dataset and path are shown to administrators only. Tables picked before keep the last part of their path until picked again.
 - **Business data health:** a live trend of the record count of each checked table, under its table, with the same ranges as the live trends (5 minutes to 1 month); the axis follows the counts, so a table of 120 000 records that grows by 40 shows its growth. Click a chart to enlarge it. One request and one history query for every table of the environment (`GET /api/v1/instances/{id}/data-series?minutes=`).
-- **What needs attention:** *Requests wait without limit when jdbc/EBX_REPOSITORY is full* is no longer shown below production when H2 is involved: EBX on H2 straight from `ebx.properties` (as Fast Track), or a pool in front of H2 (an H2 set-up is for development); other databases, and production, still get it.
+- **What needs attention:** *Requests wait without limit when jdbc/EBX_REPOSITORY is full* is no longer shown below production when H2 is involved: EBX on H2 straight from `ebx.properties` (as Fast Track), or a pool in front of H2 (an H2 set-up is for development); other databases, and production, still get it. The database is now told apart from `ebx.properties` (its address, else `ebx.persistence.factory`) even when the database check of the environment is off, so *EBX connects to its repository from ebx.properties…* is not suggested for H2 either.
 - **Simpler first screen:** in the Standard layout, **Tiles** and **Charts** start unticked for a new user (and after **Reset**); a layout already saved is kept.
 - **About this service:** on Configuration → Server and storage, the version, the installation folder, the settings file, the data folder, Java, the system and the ports, each with a copy button, plus **Copy support details**.
 - **JMX on company laptops:** memory and threads of an EBX on the same machine are read through 127.0.0.1, so a firewall that refuses the machine's own network address (`Permission denied: connect` to 192.168.x.x) no longer stops them.

@@ -213,11 +213,6 @@ public class ApiController {
         return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
     }
 
-    @PostMapping("/admin/ai/test")
-    public Map<String, Object> testAi() {
-        return summary.test();
-    }
-
     @GetMapping("/alerts")
     public List<Alert> alerts(@RequestParam(required = false, defaultValue = "open") String status,
                               @RequestParam(required = false) String instance,

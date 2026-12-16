@@ -9,7 +9,11 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.io.IOException;
+import java.net.ConnectException;
 import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -101,5 +105,18 @@ class LlmClientTest {
                 .isEqualTo("AI provider returned HTTP 404: not found (check the endpoint and the model name). model 'x' not found");
         assertThat(client.httpProblem(503, "")).startsWith("AI provider returned HTTP 503: the service is overloaded");
         assertThat(client.httpProblem(500, "")).startsWith("AI provider returned HTTP 500: the provider had a problem");
+    }
+
+    /** A connection that fails says why in words, never just an exception's class name. */
+    @Test
+    void anUnreachableServiceIsExplainedInWords() {
+        URI uri = URI.create("http://127.0.0.1:9/v1/models");
+        assertThat(LlmClient.unreachable(uri, new ConnectException()))
+                .isEqualTo("Cannot reach the AI service at 127.0.0.1: nothing answers on port 9. Check the address, that the service runs there, "
+                        + "and that no firewall or proxy blocks it.")
+                .doesNotContain("Exception");
+        assertThat(LlmClient.unreachable(uri, new IOException(new UnknownHostException("ai.example")))).contains("not known on the network");
+        assertThat(LlmClient.unreachable(uri, new IOException("java.io.EOFException"))).contains("the connection failed").doesNotContain("Exception");
+        assertThat(LlmClient.unreachable(uri, new IOException("Connection reset by peer"))).endsWith(": Connection reset by peer.");
     }
 }

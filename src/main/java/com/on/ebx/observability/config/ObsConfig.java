@@ -668,12 +668,20 @@ public class ObsConfig {
     public static class Ai {
         private Mcp mcp = new Mcp();
         private Llm llm = new Llm();
+        /**
+         * obs.ai.backup: a second model, used when the main one fails (rate limit, quota, overloaded, unreachable); for
+         * example a free cloud model first and Ollama behind it. Provider none (the default) = no backup. Its proxy,
+         * timeout and token limit are the main model's when not set.
+         */
+        private Llm backup = new Llm();
         private Summary summary = new Summary();
 
         public Mcp getMcp() { return mcp; }
         public void setMcp(Mcp mcp) { this.mcp = mcp; }
         public Llm getLlm() { return llm; }
         public void setLlm(Llm llm) { this.llm = llm; }
+        public Llm getBackup() { return backup; }
+        public void setBackup(Llm backup) { this.backup = backup; }
         public Summary getSummary() { return summary; }
         public void setSummary(Summary summary) { this.summary = summary; }
     }

@@ -319,6 +319,24 @@ class ApplicationIT {
         }
     }
 
+    /** Configuration > AI: the status line for everyone, without addresses; listing models and testing for administrators. */
+    @Test
+    void aiStatusIsForEveryoneAndModelListsForAdministrators() throws Exception {
+        JsonNode st = mapper.readTree(viewer().getForObject("/api/v1/ai/status"));
+        assertThat(st.has("tokensUsedToday")).isTrue();
+        assertThat(st.has("endpoint")).isFalse();
+        assertThat(st.has("apiKey")).isFalse();
+        Map<String, Object> form = Map.of("provider", "openai-compatible", "endpoint", "http://127.0.0.1:1/v1");
+        assertThat(viewer().postForEntity("/api/v1/admin/ai/models", form).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(viewer().postForEntity("/api/v1/admin/ai/test", form).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        // nothing answers there: the administrator gets what to fix, not a stack trace
+        Res down = admin().postForEntity("/api/v1/admin/ai/models", form);
+        assertThat(down.getStatusCode().is4xxClientError()).isTrue();
+        assertThat(down.getBody()).contains("127.0.0.1").doesNotContain("Exception");
+        Res none = admin().postForEntity("/api/v1/admin/ai/models", Map.of("provider", "none"));
+        assertThat(none.getBody()).contains("Choose a provider first.");
+    }
+
     @Test
     void healthIsOpenAndApiNeedsALogin() {
         assertThat(anonymous().getForEntity("/actuator/health").getStatusCode()).isEqualTo(HttpStatus.OK);

@@ -172,4 +172,17 @@ class ConnectionWatchTest {
                 new Snapshot.DataSourceUse("jdbc/EBX_REPOSITORY", true, pool, null, null, "postgresql", peaks, 2, 0)), 0, null, null);
         assertThat(Advisor.connectionAdvice(cfg, young)).isEmpty();
     }
+
+    /** With the database check off, the repository is still told apart from ebx.properties: its address, else its factory. */
+    @Test
+    void theRepositoryProductIsReadFromEbxPropertiesWhenTheDatabaseIsNotChecked() throws Exception {
+        ObsConfig.Instance in = instance("ebx.persistence.factory=h2.server\nebx.persistence.url=jdbc:h2:tcp://localhost:9092/repository\n");
+        in.getDatabase().setEnabled(false);
+        assertThat(ConnectionWatch.product(ConnectionWatch.repositoryUrl(in))).isEqualTo("h2");
+        // EBX through the pool, only the factory written
+        assertThat(ConnectionWatch.product(ConnectionWatch.repositoryUrl(instance("ebx.persistence.factory=h2.standalone\n")))).isEqualTo("h2");
+        assertThat(ConnectionWatch.product(ConnectionWatch.repositoryUrl(instance("ebx.persistence.factory=postgresql\n")))).isEqualTo("postgresql");
+        ObsConfig.Instance none = new ObsConfig.Instance();
+        assertThat(ConnectionWatch.repositoryUrl(none)).isNull();
+    }
 }

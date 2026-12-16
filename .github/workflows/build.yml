@@ -1,7 +1,8 @@
 # Build, tests and the release zip on every pull request and on main.
 # The same as on a developer machine: mvn verify (unit tests, integration tests, enforcer rules), then the check of
 # the page modules (tools/js-check). On Java 17 (the lowest supported: the code is compiled for it) and on Java 21
-# (recommended); the release zip is kept from the Java 21 build.
+# (recommended); the release zip is kept from the Java 21 build. Then that zip is started, checked and stopped on
+# Linux, Windows and macOS with the scripts people use, so every release starts on all three.
 name: build
 
 on:
@@ -66,3 +67,62 @@ jobs:
             target/surefire-reports/
             target/failsafe-reports/
           retention-days: 7
+
+  start-on-each-os:
+    name: starts on ${{ matrix.os }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ebx-data-observability
+
+      - name: Unpack the release zip
+        shell: bash
+        run: unzip -q ebx-data-observability-*.zip
+
+      - name: Start, check and stop (Linux and macOS)
+        if: runner.os != 'Windows'
+        working-directory: ebx-data-observability
+        shell: bash
+        run: |
+          test -x start.sh && test -x "Start EBX Observability.command"
+          # start waits until the dashboard answers (the first start opens the guided setup: no settings yet)
+          ./start.sh --no-browser --port 48190
+          curl -sS -o /dev/null -w 'health: %{http_code}\n' http://127.0.0.1:48190/actuator/health
+          # status: 0 running and healthy, 1 running with a part down, 3 not running
+          rc=0; ./status.sh --port 48190 || rc=$?; test "$rc" -ne 3
+          ./stop.sh --port 48190
+          rc=0; ./status.sh --port 48190 || rc=$?; test "$rc" -eq 3
+
+      - name: Start, check and stop (Windows)
+        if: runner.os == 'Windows'
+        working-directory: ebx-data-observability
+        shell: cmd
+        run: |
+          call start.bat --no-browser --port 48190 || exit /b 1
+          curl -sS -o NUL -w "health: %%{http_code}\n" http://127.0.0.1:48190/actuator/health
+          call status.bat --port 48190
+          if errorlevel 3 exit /b 1
+          call stop.bat --port 48190 || exit /b 1
+          call status.bat --port 48190
+          if not errorlevel 3 exit /b 1
+
+      - name: Keep the logs when it did not start
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: start-logs-${{ matrix.os }}
+          path: ebx-data-observability/observability-data/logs/
+          retention-days: 7
+

@@ -1071,3 +1071,24 @@ dialog.nwiz { width: min(560px, calc(100vw - 32px)); }
 .nwres { min-height: 22px; margin-top: 4px; }
 .nwbar { justify-content: flex-end; margin-top: 12px; }
 @media (max-width: 600px) { .nkinds { grid-template-columns: 1fr; } }
+
+/* Configuration > AI (js/aisetup.js): status line, model list, advanced settings */
+.aistatus { display: flex; flex-direction: column; gap: 4px; font-size: 13px; margin: 4px 0 12px; }
+.aistline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.aistart { margin-bottom: 12px; align-items: center; }
+.aibudget { display: inline-block; width: 90px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; vertical-align: middle; }
+.aibudget i { display: block; height: 100%; background: var(--main); }
+.aibudget i.hot { background: var(--warn); }
+.aimodelrow { display: flex; gap: 6px; align-items: center; }
+.aimodelrow input { flex: 1 1 auto; min-width: 0; }
+.aimodels { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 4px 0 12px; }
+.ailist { display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; }
+.ailist .aimodel { display: flex; justify-content: flex-start; gap: 8px; background: #fff; color: var(--text); border-color: transparent; text-align: left; font-weight: 500; padding: 5px 8px; }
+.ailist .aimodel:hover { border-color: var(--line); }
+.ailist .aimodel.on { border-color: var(--main); background: var(--main-soft); }
+.aiadv { margin-top: 4px; }
+.aiadv summary { cursor: pointer; color: var(--main); font-weight: 600; font-size: 13px; }
+dialog.aiwiz { width: min(600px, calc(100vw - 32px)); }
+dialog.aiwiz h3 .aisteps { margin-left: auto; font-size: 12px; font-weight: 600; }
+dialog.aiwiz .aihint { margin-bottom: 10px; }
+dialog.aiwiz .ailist { max-height: 220px; }

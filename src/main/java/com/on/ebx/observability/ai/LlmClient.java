@@ -7,10 +7,13 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import javax.net.ssl.SSLException;
 import java.io.IOException;
+import java.net.ConnectException;
 import java.net.InetSocketAddress;
 import java.net.ProxySelector;
 import java.net.URI;
+import java.net.UnknownHostException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -110,9 +113,7 @@ public class LlmClient {
             throw new IllegalStateException("The AI service at " + req.uri().getHost() + " did not answer within "
                     + req.timeout().map(Duration::toSeconds).orElse(60L) + " s.");
         } catch (IOException e) {
-            // a refused connection or unknown host often carries no message of its own
-            throw new IllegalStateException("Cannot reach the AI service at " + req.uri().getHost() + ": "
-                    + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()) + ".");
+            throw new IllegalStateException(unreachable(req.uri(), e));
         }
         if (rsp.statusCode() / 100 != 2) {
             throw new IllegalStateException(httpProblem(rsp.statusCode(), rsp.body()));
@@ -179,8 +180,31 @@ public class LlmClient {
         return "AI provider returned HTTP " + status + ": " + what + (detail.isEmpty() ? "." : ". " + detail);
     }
 
-    /** Uses the configured outbound proxy (host:port) when one is set. */
-    private HttpClient client(ObsConfig.Llm llm) {
+    /**
+     * Why the AI service could not be reached, in words a person can act on (a refused connection or an unknown host
+     * often carries no message of its own, only its class name, which says nothing to the reader).
+     */
+    static String unreachable(URI uri, IOException e) {
+        String why = null;
+        for (Throwable t = e; t != null && why == null; t = t.getCause()) {
+            if (t instanceof ConnectException) {
+                why = "nothing answers on port " + (uri.getPort() > 0 ? uri.getPort() : "https".equals(uri.getScheme()) ? 443 : 80)
+                        + ". Check the address, that the service runs there, and that no firewall or proxy blocks it";
+            } else if (t instanceof UnknownHostException) {
+                why = "this name is not known on the network. Check the address, or set the outbound proxy";
+            } else if (t instanceof SSLException) {
+                why = "the secure connection failed. Check the address (https or http), or the outbound proxy";
+            }
+        }
+        if (why == null) {
+            String m = e.getMessage();
+            why = m == null || m.isBlank() || m.matches("[\\w.$]*Exception") ? "the connection failed. Check the address and the outbound proxy" : m;
+        }
+        return "Cannot reach the AI service at " + uri.getHost() + ": " + why + ".";
+    }
+
+    /** Uses the configured outbound proxy (host:port) when one is set (also for the model list, {@link ModelCatalog}). */
+    HttpClient client(ObsConfig.Llm llm) {
         String proxy = llm.getProxy();
         if (proxy == null || proxy.isBlank() || !proxy.contains(":")) {
             return http;

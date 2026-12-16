@@ -460,25 +460,37 @@
         <div class="panel">
           <h2><svg class="i"><use href="#i-spark"/></svg>Enterprise AI</h2>
           <p class="hint" style="margin-top:-8px">Used for plain-language incident summaries. Point it at your company's approved AI provider or AI gateway; only alert and event text is sent, with emails and secrets masked.</p>
+          <div class="aistatus" id="aiStatus"></div>
+          <div class="row admin-only aistart"><div class="hint"><span>New to this? Set it up step by step: provider, key, model, test.</span></div><div class="auto"><button type="button" id="aiWizardOpen"><svg class="i sm"><use href="#i-spark"/></svg>Set up step by step</button></div></div>
           <div class="grid3 aisetup">
-            <div class="field"><label>Quick setup</label><select id="aiPreset"><option value="">Company gateway or other provider</option><option value="gemini">Google Gemini (free tier)</option><option value="groq">Groq (free tier)</option><option value="ollama">Ollama (on your own server)</option></select></div>
+            <div class="field"><label>Quick setup</label><select id="aiPreset"><option value="">Company gateway or other provider</option><option value="gemini">Google Gemini (free tier)</option><option value="groq">Groq (free tier)</option><option value="openrouter">OpenRouter (free and paid models)</option><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option><option value="ollama">Ollama (on your own server)</option></select></div>
             <div class="field hint" id="aiPresetHint"></div>
           </div>
           <div class="grid3">
             <div class="field"><label>Provider</label><select id="aiProv"><option value="none">None (built-in summaries)</option><option value="openai-compatible">OpenAI-compatible (company gateway, Gemini, Groq)</option><option value="azure-openai">Azure OpenAI</option><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option><option value="ollama">Ollama (on premises)</option></select></div>
-            <div class="field"><label>Model / deployment</label><input id="aiModel"></div>
             <div class="field"><label>Endpoint</label><input id="aiEndpoint" placeholder="https://ai-gateway.company.com/v1"></div>
             <div class="field"><label>API key</label><input id="aiKey" type="password" autocomplete="new-password"></div>
-            <div class="field"><label>Outbound proxy</label><input id="aiProxy" placeholder="proxy.company.com:8080"></div>
-            <div class="field"><label>Azure api-version</label><input id="aiVer" placeholder="2024-10-21"></div>
-            <div class="field"><label>Timeout</label><input id="aiTimeout" placeholder="60s"></div>
+            <div class="field"><label>Model / deployment</label><div class="aimodelrow"><input id="aiModel"><button type="button" class="secondary small admin-only" id="aiLoad"><svg class="i sm"><use href="#i-list"/></svg>Load models</button></div></div>
+          </div>
+          <div class="aimodels hidden" id="aiModels"></div>
+          <div class="grid3">
             <div class="field"><label>Daily token budget</label><input id="aiBudget" placeholder="200000"></div>
-            <div class="field"><label>Reasoning effort</label><select id="aiEffort"><option value="">Model default</option><option value="none">None</option><option value="minimal">Minimal</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></div>
             <div class="field"><label class="plain"><input type="checkbox" id="aiLogs"> Allow log and alert text to be sent</label></div>
           </div>
+          <details class="aiadv" id="aiAdv"><summary>Advanced <span class="muted">(proxy, timeout, reasoning effort, Azure, gateway headers)</span></summary>
+          <div class="grid3" style="margin-top:8px">
+            <div class="field"><label>Outbound proxy</label><input id="aiProxy" placeholder="proxy.company.com:8080"></div>
+            <div class="field"><label>Timeout</label><input id="aiTimeout" placeholder="60s"></div>
+            <div class="field"><label>Reasoning effort</label><select id="aiEffort"><option value="">Model default</option><option value="none">None</option><option value="minimal">Minimal</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></div>
+            <div class="field"><label>Azure api-version</label><input id="aiVer" placeholder="2024-10-21"></div>
+          </div>
           <div class="field"><label>Extra headers (one per line: Name=reference)</label><textarea id="aiHeaders" rows="3" placeholder="X-Tenant=env:AI_TENANT&#10;Ocp-Apim-Subscription-Key=vault:secret/ai/apim"></textarea><div class="hint">For gateways that authenticate with headers. Values may be plain text, ENC(...) or env:/vault:/file: references.</div></div>
-          <div class="row admin-only"><div class="hint" id="aiMsg"></div><div class="auto"><button class="secondary" id="aiTest"><svg class="i sm"><use href="#i-zap"/></svg>Test connection</button></div><div class="auto"><button id="saveAi"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
+          </details>
+          <div class="row admin-only" style="margin-top:10px"><div class="hint" id="aiMsg"></div><div class="auto"><button class="secondary" id="aiTest"><svg class="i sm"><use href="#i-zap"/></svg>Test connection</button></div><div class="auto"><button id="saveAi"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
         </div>
+        <div class="panel"><h3><svg class="i sm"><use href="#i-refresh"/></svg>Backup model</h3>
+          <p class="hint" style="margin-top:-4px"><span>Answers when the main model fails (rate limit, quota, overloaded, unreachable).</span> <span>The summary says which one answered.</span></p>
+          <div id="aiBackup"></div></div>
         <div class="panel"><h3><svg class="i sm"><use href="#i-plug"/></svg>AI assistants (MCP)</h3><div id="cfgMcp"></div>
           <div class="row admin-only" style="margin-top:12px"><div class="field"><label class="plain"><input type="checkbox" id="mcpOn"> MCP server on</label><div class="hint">AI assistants with a token read the dashboard through it. Off: it answers no one. Takes effect at once, no restart.</div></div><div class="auto"><button id="saveMcp"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div></div>
       </div>

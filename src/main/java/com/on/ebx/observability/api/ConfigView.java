@@ -98,13 +98,17 @@ public class ConfigView {
     public record AiView(boolean mcpEnabled, String mcpPath, List<String> mcpClients, boolean writeTools, String provider, String model,
                          String endpoint, String apiKey, String apiVersion, String proxy, String timeout, int maxTokens,
                          String reasoningEffort, Set<String> headers, boolean allowLogText, boolean summaryEnabled,
-                         long dailyTokenBudget) {
+                         long dailyTokenBudget, BackupView backup) {
 
         AiView forViewer() {
             return new AiView(mcpEnabled, mcpPath, List.of(), writeTools, provider, model, null, null, apiVersion, null, timeout,
-                    maxTokens, reasoningEffort, Set.of(), allowLogText, summaryEnabled, dailyTokenBudget);
+                    maxTokens, reasoningEffort, Set.of(), allowLogText, summaryEnabled, dailyTokenBudget,
+                    backup == null ? null : new BackupView(backup.provider(), backup.model(), null, null));
         }
     }
+
+    /** The backup AI model (obs.ai.backup); null when there is none. Endpoint and key for administrators only. */
+    public record BackupView(String provider, String model, String endpoint, String apiKey) { }
 
     public record Route(String environment, List<String> instances, String critical, String warning, String criticalEmail,
                         String warningEmail) {
@@ -225,7 +229,15 @@ public class ConfigView {
         return new AiView(mcp.isEnabled(), mcp.getPath(), mcp.getTokens().stream().map(ObsConfig.McpToken::getClient).toList(),
                 mcp.isWriteTools(), llm.getProvider(), llm.getModel(), llm.getEndpoint(), SecretResolver.describe(llm.getApiKey()),
                 llm.getApiVersion(), llm.getProxy(), Durations.text(llm.getTimeout()), llm.getMaxTokens(), llm.getReasoningEffort(),
-                llm.getHeaders().keySet(), llm.isAllowLogText(), c.getAi().getSummary().isEnabled(), c.getAi().getSummary().getDailyTokenBudget());
+                llm.getHeaders().keySet(), llm.isAllowLogText(), c.getAi().getSummary().isEnabled(), c.getAi().getSummary().getDailyTokenBudget(),
+                backupView(c.getAi().getBackup()));
+    }
+
+    private static BackupView backupView(ObsConfig.Llm b) {
+        if (b == null || b.getProvider() == null || "none".equalsIgnoreCase(b.getProvider())) {
+            return null;
+        }
+        return new BackupView(b.getProvider(), b.getModel(), b.getEndpoint(), SecretResolver.describe(b.getApiKey()));
     }
 
     private static AlertsView alertsView(ObsConfig c) {

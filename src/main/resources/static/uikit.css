@@ -1,6 +1,7 @@
-/* Configuration > Alerts and Notifications, its dialogs and My notifications (js/notify*.js, js/mynotify.js).
- * Sober on purpose: muted hues tell kinds apart, one slate-blue accent for what is chosen. The add-destination
- * wizard's frame (dialog.nwiz, .nkinds, .nsteps, .nwbar) is shared with the AI wizard and stays in app.css. */
+/* The sober screens (.nui: Alerts and Notifications, Data health), their dialogs and My notifications (js/uikit.js,
+ * js/notify*.js, js/datahealth.js, js/mynotify.js). Muted hues tell kinds apart, one slate-blue accent for what is
+ * chosen. The add-destination wizard's frame (dialog.nwiz, .nkinds, .nsteps, .nwbar) is shared with the AI wizard and
+ * stays in app.css. */
 
 /* ---- palette: icon hues (mixed with grey where drawn) and the accent of this screen */
 :root {
@@ -28,14 +29,14 @@
 .navatar.sm { width: 28px; height: 28px; font-size: 11px; }
 
 /* ---- buttons, links and choices in this screen and its dialogs */
-:is(.nflowpane, dialog.nwiz, dialog.nform, #myNotify, #myAction) button:not(.secondary):not(.danger):not(.link):not(.nsvcb):not(.naddtile):not(.nkind) {
+:is(.nui, dialog.nwiz, dialog.nform, #myNotify, #myAction) button:not(.secondary):not(.danger):not(.link):not(.nsvcb):not(.naddtile):not(.nkind) {
   background: var(--n-accent); border-color: var(--n-accent); color: #fff; }
-:is(.nflowpane, dialog.nwiz, dialog.nform, #myNotify, #myAction) button:not(.secondary):not(.danger):not(.link):not(.nsvcb):not(.naddtile):not(.nkind):hover:not(:disabled) {
+:is(.nui, dialog.nwiz, dialog.nform, #myNotify, #myAction) button:not(.secondary):not(.danger):not(.link):not(.nsvcb):not(.naddtile):not(.nkind):hover:not(:disabled) {
   background: var(--n-accent-hover); border-color: var(--n-accent-hover); }
-:is(.nflowpane, dialog.nwiz, dialog.nform, #myNotify, #myAction) button:not(.secondary):not(.danger):not(.link):not(.nsvcb):not(.naddtile):not(.nkind) svg.i { color: #fff; }
-:is(.nflowpane, dialog.nform) button.danger { border-color: #D9B3B3; color: var(--n-crit); }
-:is(.nflowpane, dialog.nform) button.danger svg.i { color: var(--n-crit); }
-:is(.nflowpane, dialog.nform) button.link, .nflowpane .nmail summary { color: var(--n-accent); }
+:is(.nui, dialog.nwiz, dialog.nform, #myNotify, #myAction) button:not(.secondary):not(.danger):not(.link):not(.nsvcb):not(.naddtile):not(.nkind) svg.i { color: #fff; }
+:is(.nui, dialog.nform) button.danger { border-color: #D9B3B3; color: var(--n-crit); }
+:is(.nui, dialog.nform) button.danger svg.i { color: var(--n-crit); }
+:is(.nui, dialog.nform) button.link, .nui .nmail summary { color: var(--n-accent); }
 .nsvc, .npresets { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
 .nsvcb { background: var(--panel); color: var(--text); border: 1.5px solid var(--line); border-radius: 999px; font-weight: 600; padding: 5px 14px; }
 .nsvcb:hover, .nsvcb.on { border-color: var(--n-accent-line); background: var(--n-accent-soft); }
@@ -143,6 +144,15 @@
 .nwaits { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px 12px; }
 .nform .nchips { margin: 4px 0 10px; }
 .nform h3 { text-transform: none; letter-spacing: 0; font-size: 16px; color: var(--text); }
+
+/* ---- Data health: the table picker and the basket of chosen tables */
+.nui .picker .ph { display: flex; align-items: center; gap: 4px; }
+.nui .pane { height: 300px; }
+.nui .node:hover { background: var(--n-accent-soft); }
+.nui .node.on { background: var(--n-accent-soft); color: var(--n-accent); }
+.nui .node svg.i { color: var(--muted); }
+.dhbasket { margin: 10px 0; }
+.dhbasket .ntag button.link { padding: 0 2px; font-size: 14px; line-height: 1; }
 
 /* ---- checks, log, noise report, My notifications */
 .ntable { width: 100%; }

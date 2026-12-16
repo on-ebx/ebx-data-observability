@@ -1,7 +1,8 @@
 /* Configuration > Alerts and Notifications, step 3: maintenance windows as cards edited in a small dialog, and the
  * optional delivery choices as dropdowns (language, weekly summary, hourly limit, flapping, waits per kind of alert). */
 import { $, esc, ic, state } from './core.js';
-import { KIND_LOOK, KIND_NAMES, LANG_NAMES, nBadge, chipPicker, chipValues, formDialog, options } from './notifyflow.js';
+import { KIND_LOOK, KIND_NAMES, LANG_NAMES } from './notifyflow.js';
+import { chipPicker, chipValues, formDialog, nBadge, options } from './uikit.js';
 import { plusChanged, plusState } from './notifyplus.js';
 
 var DAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];

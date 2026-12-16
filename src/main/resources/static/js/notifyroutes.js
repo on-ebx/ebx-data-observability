@@ -2,7 +2,8 @@
  * names to tap for critical alerts and for warnings, delivery by kind of alert (Advanced), ready-made setups and Copy
  * from. Works on the draft of notify.js, reached through the context it binds (bindRoutes). */
 import { $, esc, ic, state, toast } from './core.js';
-import { DEST_LOOK, KIND_LOOK, KIND_NAMES, formDialog, nBadge } from './notifyflow.js';
+import { DEST_LOOK, KIND_LOOK, KIND_NAMES } from './notifyflow.js';
+import { formDialog, nBadge } from './uikit.js';
 import { plusNames } from './notifyplus.js';
 
 /** { draft(), data(), advanced(), names(), dirty() } from notify.js */

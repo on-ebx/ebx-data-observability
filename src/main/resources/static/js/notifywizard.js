@@ -1,7 +1,8 @@
 /* Configuration > Alerts and Notifications, the add-destination wizard: pick the kind, paste the address, send a test,
  * then save. Works on the draft of notify.js, reached through the context it binds (bindWizard). */
 import { $, api, esc, ic, toast } from './core.js';
-import { DEST_LOOK, LANG_NAMES, nBadge } from './notifyflow.js';
+import { DEST_LOOK, LANG_NAMES } from './notifyflow.js';
+import { nBadge } from './uikit.js';
 import { renameInRoutes } from './notifyroutes.js';
 
 /** { draft(), data(), advanced(), save() } from notify.js */

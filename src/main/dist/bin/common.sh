@@ -6,26 +6,52 @@
 #           developer scripts (scripts/) use the project folder, with the jar built in target/.
 BASE="${OBS_BASE:-$APP_HOME}"
 
-# ---- Java 17+: ./jre, then JAVA_HOME, then the PATH
+# ---- Java 17+: ./jre, then JAVA_HOME, then the PATH, then the usual install folders (a PATH java older than 17, or
+# macOS's /usr/bin/java stub without a Java installed, does not stop the search)
+java_major() {
+  JAVA_VERSION="$("$1" -version 2>&1 | sed -n 's/.*version "\([^"]*\)".*/\1/p' | head -1)"
+  m="$(echo "$JAVA_VERSION" | cut -d. -f1)"
+  case "$m" in ''|*[!0-9]*) m=0 ;; esac
+  echo "$m"
+}
+java_candidates() {
+  for j in "$APP_HOME/jre/bin/java" "$APP_HOME/jre/Contents/Home/bin/java" "${JAVA_HOME:+$JAVA_HOME/bin/java}" "$(command -v java 2>/dev/null)"; do
+    [ -n "$j" ] && echo "$j"
+  done
+  # macOS: the Java of java_home, then the installed JDKs; Linux: the JDKs of the package manager and of SDKMAN
+  if [ -x /usr/libexec/java_home ]; then
+    h="$(/usr/libexec/java_home -v 17+ 2>/dev/null)" && [ -n "$h" ] && echo "$h/bin/java"
+  fi
+  for j in /Library/Java/JavaVirtualMachines/*/Contents/Home/bin/java /opt/homebrew/opt/openjdk*/bin/java /usr/local/opt/openjdk*/bin/java \
+           /usr/lib/jvm/*/bin/java /usr/java/*/bin/java /opt/java/*/bin/java "$HOME"/.sdkman/candidates/java/*/bin/java; do
+    [ -x "$j" ] && echo "$j"
+  done
+}
 find_java() {
   JAVA=""
-  for j in "$APP_HOME/jre/bin/java" "$APP_HOME/jre/Contents/Home/bin/java" "${JAVA_HOME:+$JAVA_HOME/bin/java}"; do
-    [ -n "$j" ] && [ -x "$j" ] && { JAVA="$j"; break; }
+  first=""
+  cands="$(java_candidates)"
+  # one candidate per line: a folder name with spaces stays whole
+  old_ifs="$IFS"; IFS='
+'
+  for j in $cands; do
+    [ -x "$j" ] || continue
+    [ -z "$first" ] && first="$j"
+    if [ "$(java_major "$j")" -ge 17 ]; then JAVA="$j"; break; fi
   done
-  [ -z "$JAVA" ] && JAVA="$(command -v java 2>/dev/null || true)"
+  IFS="$old_ifs"
   if [ -z "$JAVA" ]; then
-    echo "Java was not found. Install Java 17 or later (Java 21 recommended, for example Eclipse Temurin 21),"
+    if [ -z "$first" ]; then
+      echo "Java was not found. Install Java 17 or later (Java 21 recommended, for example Eclipse Temurin 21),"
+    elif [ "$(java_major "$first")" -eq 0 ]; then
+      echo "$first did not run (on macOS, /usr/bin/java only asks to install Java). Install Java 17 or later (Java 21 recommended),"
+    else
+      echo "Java $(java_major "$first") found at $first, but Java 17 or later is needed. Install Java 17 or later (21 recommended),"
+    fi
     echo "set JAVA_HOME, or copy a Java runtime into $APP_HOME/jre."
     return 1
   fi
   JAVA_VERSION="$("$JAVA" -version 2>&1 | sed -n 's/.*version "\([^"]*\)".*/\1/p' | head -1)"
-  major="$(echo "$JAVA_VERSION" | cut -d. -f1)"
-  case "$major" in ''|*[!0-9]*) major=0 ;; esac
-  if [ "$major" -lt 17 ]; then
-    echo "Java $JAVA_VERSION found at $JAVA, but Java 17 or later is needed."
-    echo "Install Java 17 or later (21 recommended), set JAVA_HOME, or copy a Java runtime into $APP_HOME/jre."
-    return 1
-  fi
   # Java options: OBS_JAVA_OPTS, else java-options= of start-options.properties, else the default.
   # Out of memory: exit (the service manager restarts it) rather than run on half-broken.
   OPT_JAVA="$(opt java-options)"

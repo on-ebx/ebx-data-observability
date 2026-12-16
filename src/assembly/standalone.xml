@@ -8,13 +8,15 @@
     </formats>
     <baseDirectory>ebx-data-observability</baseDirectory>
     <fileSets>
-        <!-- shell scripts: executable on Linux and macOS -->
+        <!-- shell scripts and macOS double-click files: executable on Linux and macOS -->
         <fileSet>
             <directory>src/main/dist</directory>
             <outputDirectory>.</outputDirectory>
             <includes>
                 <include>*.sh</include>
                 <include>bin/*.sh</include>
+                <!-- double-click in Finder (macOS) -->
+                <include>*.command</include>
             </includes>
             <fileMode>0755</fileMode>
             <lineEnding>unix</lineEnding>

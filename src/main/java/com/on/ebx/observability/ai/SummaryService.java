@@ -12,6 +12,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -44,6 +45,10 @@ public class SummaryService {
     private final LlmClient llm;
     private final AtomicLong tokensToday = new AtomicLong();
     private volatile LocalDate budgetDay = LocalDate.now();
+    /** the last answer of the AI provider, and the last error, for the status line of Configuration > AI */
+    private volatile Instant lastAnswerAt;
+    private volatile String lastError;
+    private volatile String lastAnsweredBy;
 
     public SummaryService(ConfigService config, CollectorService collector, AlertEngine alerts, ObsStore store, LlmClient llm) {
         this.config = config;
@@ -60,7 +65,11 @@ public class SummaryService {
 
     /** Sends a one-line prompt to the configured provider (Configuration > AI > Test). */
     public Map<String, Object> test() {
-        ObsConfig.Llm llmCfg = config.get().getAi().getLlm();
+        return test(config.get().getAi().getLlm());
+    }
+
+    /** The same with these settings, saved or not yet (the screen tests what is typed before it is saved). */
+    public Map<String, Object> test(ObsConfig.Llm llmCfg) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("provider", llmCfg.getProvider());
         out.put("model", llmCfg.getModel());
@@ -74,6 +83,8 @@ public class SummaryService {
             LlmClient.Reply r = llm.chat(llmCfg, "Answer with the single word OK.", "Connection test from EBX Observability.");
             out.put("ok", true);
             out.put("message", "Answered in " + (System.currentTimeMillis() - t0) + " ms: " + r.text());
+            out.put("ms", System.currentTimeMillis() - t0);
+            out.put("tokens", r.tokens());
         } catch (Exception e) {
             out.put("ok", false);
             out.put("message", e.getMessage());
@@ -120,19 +131,26 @@ public class SummaryService {
                 : !llm.configured(cfg.getAi().getLlm()) ? "not-configured"
                 : tokensToday.get() >= budget ? "budget" : null;
         if (why == null) {
+            String error;
             try {
-                LlmClient.Reply r = llm.chat(cfg.getAi().getLlm(), SYSTEM, facts);
-                tokensToday.addAndGet(r.tokens());
-                out.put("summary", r.text());
-                out.put("source", "ai:" + cfg.getAi().getLlm().getProvider());
-                out.put("tokensUsedToday", tokensToday.get());
-                out.put("tokenBudget", budget);
-                return out;
+                return answered(out, "main", cfg.getAi().getLlm(), llm.chat(cfg.getAi().getLlm(), SYSTEM, facts), budget);
             } catch (Exception e) {
-                LOG.warn("AI summary failed, using the built-in summary: {}", e.getMessage());
-                out.put("aiError", e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
-                why = "error";
+                error = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             }
+            // the main model failed (rate limit, quota, overloaded, unreachable): the backup model, when there is one
+            ObsConfig.Llm backup = backup(cfg);
+            if (backup != null) {
+                try {
+                    LOG.info("AI summary: the main model failed ({}); asking the backup model {}", error, backup.getModel());
+                    return answered(out, "backup", backup, llm.chat(backup, SYSTEM, facts), budget);
+                } catch (Exception e) {
+                    error = error + " / backup: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+                }
+            }
+            LOG.warn("AI summary failed, using the built-in summary: {}", error);
+            out.put("aiError", error);
+            lastError = error;
+            why = "error";
         }
         out.put("summary", fallback);
         out.put("source", "built-in");
@@ -255,6 +273,68 @@ public class SummaryService {
         int nl = s.indexOf('\n');
         String l = nl >= 0 ? s.substring(0, nl) : s;
         return l.length() > 240 ? l.substring(0, 240) + "..." : l;
+    }
+
+    /** An answer of the AI provider: counted against today's budget, and said which model gave it (main or backup). */
+    private Map<String, Object> answered(Map<String, Object> out, String which, ObsConfig.Llm used, LlmClient.Reply r, long budget) {
+        tokensToday.addAndGet(r.tokens());
+        lastAnswerAt = Instant.now();
+        lastAnsweredBy = which;
+        lastError = null;
+        out.put("summary", r.text());
+        out.put("source", "ai:" + used.getProvider());
+        out.put("model", used.getModel());
+        out.put("answeredBy", which);
+        out.put("tokensUsedToday", tokensToday.get());
+        out.put("tokenBudget", budget);
+        return out;
+    }
+
+    /** The backup model ready to use (its own settings, the main model's proxy when it has none), or null when there is none. */
+    ObsConfig.Llm backup(ObsConfig cfg) {
+        ObsConfig.Llm b = cfg.getAi().getBackup();
+        if (b == null || !llm.configured(b)) {
+            return null;
+        }
+        if ((b.getProxy() == null || b.getProxy().isBlank()) && cfg.getAi().getLlm().getProxy() != null) {
+            ObsConfig.Llm copy = new ObsConfig.Llm();
+            copy.setProvider(b.getProvider());
+            copy.setModel(b.getModel());
+            copy.setEndpoint(b.getEndpoint());
+            copy.setApiKey(b.getApiKey());
+            copy.setApiVersion(b.getApiVersion());
+            copy.setReasoningEffort(b.getReasoningEffort());
+            copy.setHeaders(b.getHeaders());
+            copy.setTimeout(b.getTimeout());
+            copy.setMaxTokens(b.getMaxTokens());
+            copy.setProxy(cfg.getAi().getLlm().getProxy());
+            return copy;
+        }
+        return b;
+    }
+
+    /**
+     * Where the AI summaries stand, for everyone (no address or key): on or off, the provider and model, the tokens used
+     * today against the daily budget, the last answer and the last error.
+     */
+    public Map<String, Object> usage() {
+        resetBudgetIfNewDay();
+        ObsConfig cfg = config.get();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("enabled", cfg.getAi().getSummary().isEnabled() && llm.configured(cfg.getAi().getLlm()));
+        out.put("provider", cfg.getAi().getLlm().getProvider());
+        out.put("model", cfg.getAi().getLlm().getModel());
+        out.put("tokensUsedToday", tokensToday.get());
+        out.put("tokenBudget", cfg.getAi().getSummary().getDailyTokenBudget());
+        out.put("lastAnswerAt", lastAnswerAt == null ? null : lastAnswerAt.toString());
+        out.put("lastAnsweredBy", lastAnsweredBy);
+        ObsConfig.Llm b = cfg.getAi().getBackup();
+        boolean hasBackup = b != null && b.getProvider() != null && !"none".equalsIgnoreCase(b.getProvider());
+        out.put("backupProvider", hasBackup ? b.getProvider() : null);
+        out.put("backupModel", hasBackup ? b.getModel() : null);
+        out.put("backupReady", hasBackup && llm.configured(b));
+        out.put("lastError", lastError);
+        return out;
     }
 
     private void resetBudgetIfNewDay() {

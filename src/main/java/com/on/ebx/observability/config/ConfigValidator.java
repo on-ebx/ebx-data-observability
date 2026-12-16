@@ -314,30 +314,8 @@ public class ConfigValidator {
                 checkToken(w, "obs.metrics.prometheus.token", prom.getToken(), "Prometheus cannot scrape with it");
             }
         }
-        ObsConfig.Llm llm = c.getAi().getLlm();
-        String provider = llm.getProvider() == null ? "none" : llm.getProvider().toLowerCase();
-        if (!Set.of("anthropic", "openai", "azure-openai", "openai-compatible", "ollama", "none").contains(provider)) {
-            w.add(new Warning(Level.ERROR, "obs.ai.llm.provider", "Unknown AI provider '" + llm.getProvider() + "'."));
-        } else if (!provider.equals("none")) {
-            if (blank(llm.getModel())) {
-                w.add(new Warning(Level.WARNING, "obs.ai.llm.model", "AI provider is set but no model is named."));
-            }
-            if (!provider.equals("ollama") && !secrets.canResolve(llm.getApiKey())) {
-                w.add(new Warning(Level.WARNING, "obs.ai.llm.api-key", "Cannot resolve the AI API key; summaries fall back to the built-in text."));
-            }
-            if ((provider.equals("azure-openai") || provider.equals("openai-compatible")) && blank(llm.getEndpoint())) {
-                w.add(new Warning(Level.WARNING, "obs.ai.llm.endpoint", "This AI provider needs an endpoint (the enterprise gateway or Azure resource URL)."));
-            }
-            if (!blank(llm.getReasoningEffort()) && !ObsConfig.Llm.EFFORTS.contains(llm.getReasoningEffort().trim().toLowerCase())) {
-                w.add(new Warning(Level.ERROR, "obs.ai.llm.reasoning-effort", "Unknown reasoning effort '" + llm.getReasoningEffort()
-                        + "': use none, minimal, low, medium or high, or leave it empty."));
-            }
-            for (Map.Entry<String, String> h : llm.getHeaders().entrySet()) {
-                if (SecretResolver.isReference(h.getValue()) && !secrets.canResolve(h.getValue())) {
-                    w.add(new Warning(Level.WARNING, "obs.ai.llm.headers." + h.getKey(), "Cannot resolve " + h.getValue() + "."));
-                }
-            }
-        }
+        validateLlm(w, "obs.ai.llm", c.getAi().getLlm());
+        validateLlm(w, "obs.ai.backup", c.getAi().getBackup());
         if (c.getMetrics().getOtlp().isEnabled() && blank(c.getMetrics().getOtlp().getEndpoint())) {
             w.add(new Warning(Level.WARNING, "obs.metrics.otlp.endpoint", "OTLP export is on but no endpoint is set."));
         }
@@ -617,6 +595,34 @@ public class ConfigValidator {
         }
     }
 
+    /** One AI model's settings (the main one, obs.ai.llm, or the backup, obs.ai.backup). */
+    private void validateLlm(List<Warning> w, String p, ObsConfig.Llm llm) {
+        String provider = llm.getProvider() == null ? "none" : llm.getProvider().toLowerCase();
+        if (!Set.of("anthropic", "openai", "azure-openai", "openai-compatible", "ollama", "none").contains(provider)) {
+            w.add(new Warning(Level.ERROR, p + ".provider", "Unknown AI provider '" + llm.getProvider() + "'."));
+        } else if (!provider.equals("none")) {
+            if (blank(llm.getModel())) {
+                w.add(new Warning(Level.WARNING, p + ".model", "AI provider is set but no model is named."));
+            }
+            if (!provider.equals("ollama") && !secrets.canResolve(llm.getApiKey())) {
+                w.add(new Warning(Level.WARNING, p + ".api-key", p.equals("obs.ai.llm")
+                        ? "Cannot resolve the AI API key; summaries fall back to the built-in text." : "Cannot resolve the API key of the backup model; it is not used."));
+            }
+            if ((provider.equals("azure-openai") || provider.equals("openai-compatible")) && blank(llm.getEndpoint())) {
+                w.add(new Warning(Level.WARNING, p + ".endpoint", "This AI provider needs an endpoint (the enterprise gateway or Azure resource URL)."));
+            }
+            if (!blank(llm.getReasoningEffort()) && !ObsConfig.Llm.EFFORTS.contains(llm.getReasoningEffort().trim().toLowerCase())) {
+                w.add(new Warning(Level.ERROR, p + ".reasoning-effort", "Unknown reasoning effort '" + llm.getReasoningEffort()
+                        + "': use none, minimal, low, medium or high, or leave it empty."));
+            }
+            for (Map.Entry<String, String> h : llm.getHeaders().entrySet()) {
+                if (SecretResolver.isReference(h.getValue()) && !secrets.canResolve(h.getValue())) {
+                    w.add(new Warning(Level.WARNING, p + ".headers." + h.getKey(), "Cannot resolve " + h.getValue() + "."));
+                }
+            }
+        }
+    }
+
     /** The kinds of destination of obs.notify (notify/NotifyPlan.TYPES). */
     private static final Set<String> NOTIFY_TYPES = Set.of("email", "teams", "teams-legacy", "slack", "webhook");
 
@@ -774,6 +780,7 @@ public class ConfigValidator {
         }
         m.put("obs.ai.llm.api-key", c.getAi().getLlm().getApiKey());
         c.getAi().getLlm().getHeaders().forEach((k, v) -> m.put("obs.ai.llm.headers." + k, v));
+        m.put("obs.ai.backup.api-key", c.getAi().getBackup().getApiKey());
         for (int i = 0; i < c.getAi().getMcp().getTokens().size(); i++) {
             m.put("obs.ai.mcp.tokens[" + i + "].token", c.getAi().getMcp().getTokens().get(i).getToken());
         }

@@ -447,7 +447,7 @@ export function showAiAnswer(out, r) {
   var foot = document.createElement('div');
   if (r.source !== 'built-in') {
     foot.className = 'hint';
-    foot.textContent = '— ' + (r.source || '');
+    foot.textContent = '— ' + (r.source || '') + (r.model ? ' · ' + r.model : '') + (r.answeredBy === 'backup' ? ' (backup)' : '');
     foot.setAttribute('translate', 'no');
     var note = document.createElement('div');
     note.className = 'aidisclaimer';

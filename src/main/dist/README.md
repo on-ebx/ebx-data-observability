@@ -52,7 +52,14 @@ cd /opt/ebx-data-observability
 ./start.sh
 ```
 
-On macOS, if the system blocks the scripts after a download: `xattr -dr com.apple.quarantine /opt/ebx-data-observability`.
+On macOS you can also double-click **Start EBX Observability.command** (and **Stop**, **Restart**) in Finder. The first
+time, macOS may refuse a file downloaded from the internet: right-click it, then **Open**, once. If the system blocks
+the scripts: `xattr -dr com.apple.quarantine /opt/ebx-data-observability`.
+
+**Java:** 17 or later (21 recommended). The scripts look in `./jre`, `JAVA_HOME`, the `PATH`, then the usual places: on
+macOS the Java of `/usr/libexec/java_home` and `/Library/Java/JavaVirtualMachines`, Homebrew's `openjdk`; on Linux
+`/usr/lib/jvm`, `/usr/java`, `/opt/java` and SDKMAN. An older Java on the `PATH` (or macOS's `/usr/bin/java` without a
+Java installed) does not stop the search; when none fits, the script says what it found and what to install.
 
 **A server without a browser (Linux VM, cloud server)**
 
@@ -120,6 +127,12 @@ history stay: they are in `ebx-data-observability.properties` and `observability
 
 ### 1.2.0
 
+- **Improved:** starts on Windows, Linux and macOS alike: a Java 17 or later is found in the usual install folders when
+  the one on the PATH is older; Finder double-click files on macOS; every build starts, checks and stops the package on
+  all three.
+- **Improved:** AI setup: Load models reads the current models from the provider (Recommended and Free marked, Free
+  only); a step-by-step wizard; quick setups for OpenRouter, Anthropic and OpenAI; Save waits for a test; a backup
+  model when the main one fails; a status line with today's token budget.
 - **New:** the EBX license of each environment (days left, end date, warning and critical alerts) and the EBX
   start-up time (last, and average of the last 10), read from `kernel.log`; the MCP server switched on or off from
   Configuration → AI, without a restart.

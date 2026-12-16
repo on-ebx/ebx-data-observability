@@ -7,6 +7,7 @@ import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.store.ObsStore;
 import org.springframework.stereotype.Component;
 
+import java.io.IOException;
 import java.sql.Connection;
 import java.time.Duration;
 import java.time.Instant;
@@ -168,7 +169,7 @@ public class ConnectionWatch {
         if (mode != null) {
             Entry repo = new Entry("direct".equals(mode) ? DIRECT : "pool".equals(mode) ? JndiDataSourceReader.NAME : "Repository database", true);
             Probes.DbTarget t = probes.dbTarget(in);
-            repo.productUrl = t == null ? null : t.url();
+            repo.productUrl = t != null && t.url() != null ? t.url() : repositoryUrl(in);
             if (databaseUp && t != null && t.problem() == null) {
                 repo.url = t.url();
                 repo.user = t.user();
@@ -251,6 +252,28 @@ public class ConnectionWatch {
 
     private static int waiting(Snapshot.Threads t) {
         return t == null ? 0 : t.waitingForConnection();
+    }
+
+    /**
+     * Which database the repository is, from ebx.properties, when the database itself is not checked (its check is off,
+     * or not set up): ebx.persistence.url, or the factory (h2.standalone, h2.server...) when EBX uses the pool. Only to
+     * tell the product (an H2 repository is a development set-up); nothing is connected to. Null when not known.
+     */
+    static String repositoryUrl(ObsConfig.Instance in) {
+        if (in.getEbxProperties() == null || in.getEbxProperties().isBlank()) {
+            return null;
+        }
+        try {
+            EbxPropertiesReader.Repository r = EbxPropertiesReader.read(in.getEbxProperties());
+            if (r.url() != null && !r.url().isBlank()) {
+                return r.url();
+            }
+            String f = r.factory() == null ? "" : r.factory().trim().toLowerCase(Locale.ROOT);
+            return f.startsWith("h2") ? "jdbc:h2:" : f.startsWith("postgresql") ? "jdbc:postgresql:" : f.startsWith("oracle") ? "jdbc:oracle:"
+                    : f.startsWith("sqlserver") ? "jdbc:sqlserver:" : null;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
     }
 
     /** postgresql, oracle, sqlserver or h2, from a JDBC address (null when unknown). */

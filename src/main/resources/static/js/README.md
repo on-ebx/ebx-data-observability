@@ -12,7 +12,6 @@ The dashboard and configuration screens are written as native ES modules, one fi
 | `glance.js` | Overview "at a glance" charts and environment cards |
 | `minicharts.js` | Small inline SVG charts (donut, bars, legend) |
 | `about.js` | The version in the top bar, and About this service (Configuration → Server and storage): installation folder, settings file, folders, Copy support details |
-| `aisetup.js` | Configuration → AI → Quick setup: fills in Google Gemini, Groq or Ollama, with the key link and the privacy note |
 | `tips.js` | What each figure means: the hover, focus and tap explanations (`data-tip`), translated when shown |
 | `charts.js` | History charts: lazy loading, one request for the charts that need points (`/api/v1/instances/{id}/charts`), points kept until a new one is due (`freshFor`), time axis, batched painting, chart modal |
 | `detail.js` | Drill-down for one environment (memory pools, application server, stuck threads and long tasks, the memory forecast, database connections per data source) |
@@ -20,7 +19,7 @@ The dashboard and configuration screens are written as native ES modules, one fi
 | `alerts.js` · `events.js` · `known.js` | The Alerts, Events and Known issues views |
 | `views.js` | My views: the user's own screens of charts comparing several environments |
 | `config.js` | Configuration panes, `saveValues`, `loadConfig` |
-| `datahealth.js` · `settings.js` (Monitoring) · `notify.js` (Alerts and Notifications, with the add-destination wizard) · `failover.js` · `sso.js` · `server.js` · `secrets.js` · `rawfile.js` | One Configuration tab each |
+| `datahealth.js` · `settings.js` (Monitoring) · `notify.js` (Alerts and Notifications, with the add-destination wizard) · `aisetup.js` (AI form) with `aipresets.js` (providers), `aimodels.js` (model picker), `aistatus.js` (status and budget) and `aiwizard.js` (step-by-step set-up) · `failover.js` · `sso.js` · `server.js` · `secrets.js` · `rawfile.js` | One Configuration tab each |
 | `wizard.js` | Environment wizard, including finding EBX on this machine |
 
 ## How the browser gets them

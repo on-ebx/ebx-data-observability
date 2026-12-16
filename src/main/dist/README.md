@@ -150,6 +150,8 @@ history stay: they are in `ebx-data-observability.properties` and `observability
 - **Improved:** the first-run setup asks for a **Test** of each EBX before **Next**.
 - **New:** Configuration → Alerts and Notifications: email, Microsoft Teams (Workflows), Slack or any JSON webhook,
   each added with a short wizard and tested before it is saved, and who gets what per environment type; all optional.
+- **Improved:** Data health as two sections (choose data from EBX, watched data and limits), each table a card edited
+  in a small dialog.
 - **New:** Alerts and Notifications in Standard (where, who, how often; defaults for the rest) or Advanced (people, on-call,
   maintenance and checks, `obs.notify.mode=advanced`), as sections that open one at a time.
 - **New:** notifications without the noise: one message per problem and per recipient, what to do and why it matters

@@ -2,7 +2,8 @@
  * mail server, and the one-line summaries of the sections. Who gets what is in notifyroutes.js, the add-destination
  * wizard in notifywizard.js, people and rotas in notifyplus.js, windows and options in notifytimes.js. */
 import { $, api, esc, ic, state, toast } from './core.js';
-import { DEST_LOOK, LANG_NAMES, nBadge, refreshAcc, setDone, setSummary } from './notifyflow.js';
+import { DEST_LOOK, LANG_NAMES, refreshAcc, setDone, setSummary } from './notifyflow.js';
+import { nBadge } from './uikit.js';
 import { applyRoutePreset, bindRoutes, copyRoute, kindsDialog, renameInRoutes, renderRoutes, tickRoute } from './notifyroutes.js';
 import { KIND_LABEL, bindWizard, openDestWizard } from './notifywizard.js';
 import { plusDraft, plusForm, plusNames, renderPeople } from './notifyplus.js';

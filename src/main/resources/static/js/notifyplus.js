@@ -2,7 +2,8 @@
  * in a small dialog. Holds the draft of people, rotas, maintenance windows and options, saved with the rest of the
  * screen (notify.js reads plusForm; notifytimes.js draws the windows and options). */
 import { $, esc, ic, state } from './core.js';
-import { LANG_NAMES, avatar, nBadge, chipPicker, chipValues, formDialog, options } from './notifyflow.js';
+import { LANG_NAMES } from './notifyflow.js';
+import { avatar, chipPicker, chipValues, formDialog, nBadge, options } from './uikit.js';
 
 var plus = null;  // { people, rotas, windows, options, kinds, languages, hasPeople }
 

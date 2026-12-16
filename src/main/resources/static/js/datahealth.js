@@ -1,88 +1,105 @@
-/* Configuration > Data health: business-critical data checks and the dataspace/dataset/table picker. */
+/* Configuration > Data health, in two sections like Alerts and Notifications: choose tables from EBX (the
+ * dataspace / dataset / table picker), then the watched tables as cards whose environments and limits are edited in a
+ * small dialog. */
 import { $, api, envOpt, esc, ic, state, toast } from './core.js';
 import { envOptions, loadConfig, val } from './config.js';
+import { accDone, accInit, accOpen, accRefresh, accSummary, formDialog, nBadge } from './uikit.js';
 
-// data-health checks: inline edit
-// ---- business-critical data: edits are kept per row until saved, so nothing typed is lost when the list refreshes
-var CHECK_FIELDS = ['instances', 'freshness', 'volumeDeviation', 'minRows', 'maxRows'];
-var drafts = {}; // check key -> { field: typed value }
-function checkKey(k) { return [k.dataspace, k.dataset, k.table].join('|'); }
-function checkValue(k, f) {
-  var v = f === 'instances' ? (k.instances || '*') : k[f];
-  return v === null || v === undefined ? '' : String(v).trim();
+// ------------------------------------------------------------------ watched data: a card per table, edited in a dialog
+function tableName(k) { return k.label || (k.table || '').replace(/^.*\//, ''); }
+
+function envNames(c, list) {
+  if (!list || list.trim() === '*') return '<span class="ntag">' + ic('globe', 'sm') + '<span>All environments</span></span>';
+  return list.split(',').map(function (id) {
+    var i = (c.instances || []).filter(function (x) { return x.id === id.trim(); })[0];
+    return '<span class="ntag" translate="no">' + ic('server', 'sm') + esc(i ? i.label || i.id : id.trim()) + '</span>';
+  }).join('');
 }
-function shown(k, f) { var d = drafts[checkKey(k)]; return d && d[f] !== undefined ? d[f] : checkValue(k, f); }
-function dirtyChecks() {
-  var c = state.cfg || { checks: [] };
-  return (c.checks || []).filter(function (k) { return drafts[checkKey(k)]; });
+
+/** The limits of a check as small tags; each says what it is in its tooltip. */
+function limitTags(k) {
+  var t = [];
+  if (k.freshness) t.push('<span class="ntag" title="No change for longer than">' + ic('clock', 'sm') + '<span translate="no">' + esc(k.freshness) + '</span></span>');
+  if (k.volumeDeviation !== null && k.volumeDeviation !== undefined) {
+    t.push('<span class="ntag" title="Change vs 24 h average">' + ic('chart', 'sm') + '<span translate="no">± ' + Math.round(Number(k.volumeDeviation) * 100) + ' %</span></span>');
+  }
+  if (k.minRows !== null && k.minRows !== undefined) t.push('<span class="ntag" title="Min records">' + ic('chevd', 'sm') + '<span translate="no">≥ ' + esc(k.minRows) + '</span></span>');
+  if (k.maxRows !== null && k.maxRows !== undefined) t.push('<span class="ntag" title="Max records">' + ic('chev', 'sm') + '<span translate="no">≤ ' + esc(k.maxRows) + '</span></span>');
+  return t.length ? t.join('') : '<span class="muted">No limit yet: open it to set one.</span>';
 }
-function checkBody(k) {
-  var g = function (f) { return shown(k, f); };
-  return { dataspace: k.dataspace, dataset: k.dataset, table: k.table, instances: g('instances') || '*', freshness: g('freshness') || null,
+
+export function renderChecks(c) {
+  var admin = !!state.me.admin, checks = c.checks || [];
+  $('cfgChecks').innerHTML = checks.map(function (k) {
+    return '<div class="ncard' + (admin ? ' click' : '') + '"' + (admin ? ' role="button" tabindex="0" data-check="' + k.index + '"' : '') + '>' +
+      '<div class="nhead">' + nBadge('table', 'teal') + '<div class="nwho"><b translate="no">' + esc(tableName(k)) + '</b>' +
+      '<span class="muted" translate="no">' + esc(k.dataspace + ' / ' + k.dataset) + '</span></div></div>' +
+      '<div class="ntags">' + envNames(c, k.instances) + '</div><div class="ntags">' + limitTags(k) + '</div></div>';
+  }).join('') + (admin ? '<button type="button" class="naddtile" id="dhAdd">' + ic('plus') + '<span>Choose data from EBX</span></button>'
+    : checks.length ? '' : '<p class="muted">No data chosen yet.</p>');
+  summarizeData(c);
+}
+
+/** The summaries of the two sections, and which one opens first (choose data when nothing is watched yet). */
+function summarizeData(c) {
+  var n = (c.checks || []).length, picked = Object.keys((state.pick && state.pick.chosen) || {}).length;
+  accSummary('dhSum-watch', n ? '<span>' + (n === 1 ? '1 table watched' : n + ' tables watched') + '</span>' : '<span>Nothing watched yet</span>');
+  accSummary('dhSum-choose', picked ? '<span>' + picked + ' table(s) selected</span>' : '<span>Pick tables from a dataspace</span>');
+  accDone($('dhAcc'), 'watch', n > 0);
+  accDone($('dhAcc'), 'choose', n > 0);
+  accRefresh(dataSections());
+  var open = $('dhAcc').querySelector('.nacc[open]');
+  if (!open) accOpenQuiet(n || !state.me.admin ? 'watch' : 'choose');
+}
+
+function accOpenQuiet(key) {
+  var d = $('dhAcc').querySelector('.nacc[data-sec="' + key + '"]');
+  if (d) d.open = true;
+}
+
+/** The sections this person sees: choosing data is for administrators. */
+function dataSections() {
+  var admin = !!state.me.admin;
+  return Array.prototype.filter.call(document.querySelectorAll('#dhAcc > .nacc'), function (d) { return admin || !d.classList.contains('admin-only'); });
+}
+
+function checkDialog(k) {
+  var c = state.cfg;
+  var dlg = formDialog({
+    title: tableName(k), icon: 'table', color: 'teal', ok: 'Save',
+    body: '<p class="hint" translate="no">' + esc(k.dataspace + ' / ' + k.dataset + ' · ' + k.table) + '</p>' +
+      '<div class="field"><label>Check it on</label><select data-f="instances">' + envOptions(c.instances, k.instances || '*') + '</select></div>' +
+      '<div class="row"><div class="field"><label>No change for longer than</label><input data-f="freshness" value="' + esc(k.freshness || '') + '"></div>' +
+      '<div class="field"><label>Change vs 24 h average</label><input data-f="volumeDeviation" value="' + esc(k.volumeDeviation === null || k.volumeDeviation === undefined ? '' : k.volumeDeviation) + '"></div></div>' +
+      '<div class="row"><div class="field"><label>Min records</label><input type="number" min="0" data-f="minRows" value="' + esc(k.minRows === null || k.minRows === undefined ? '' : k.minRows) + '"></div>' +
+      '<div class="field"><label>Max records</label><input type="number" min="0" data-f="maxRows" value="' + esc(k.maxRows === null || k.maxRows === undefined ? '' : k.maxRows) + '"></div></div>',
+    onOk: function () { saveCheck(k, dlg); return false; },
+    onRemove: function () {
+      api('DELETE', 'api/v1/config/checks/' + k.index).then(function () { toast('Removed'); loadConfig(); }).catch(function (e) { toast(e.message, true); });
+    }
+  });
+}
+
+/** Saves one check from its dialog; the dialog closes when the server took it, and says what to fix when not. */
+function saveCheck(k, dlg) {
+  var g = function (f) { var el = dlg.querySelector('[data-f="' + f + '"]'); return el ? String(el.value).trim() : ''; };
+  var body = { dataspace: k.dataspace, dataset: k.dataset, table: k.table, instances: g('instances') || '*', freshness: g('freshness') || null,
     volumeDeviation: g('volumeDeviation') !== '' ? Number(g('volumeDeviation')) : null, minRows: g('minRows') !== '' ? Number(g('minRows')) : null,
     maxRows: g('maxRows') !== '' ? Number(g('maxRows')) : null, dateField: k.dateField, label: k.label || null };
+  api('POST', 'api/v1/config/checks?index=' + k.index, body).then(function () { toast('Saved'); dlg.close(); loadConfig(); })
+    .catch(function (e) { toast(e.message, true); });
 }
-function checkBar() {
-  var n = dirtyChecks().length;
-  $('chkBar').classList.toggle('hidden', !n);
-  $('chkBarText').textContent = n === 1 ? '1 row has unsaved changes' : n + ' rows have unsaved changes';
-  document.querySelectorAll('#cfgChecks tr[data-key]').forEach(function (tr) { tr.classList.toggle('dirty', !!drafts[tr.dataset.key]); });
+
+function openedCheck(e) {
+  if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;
+  var t = e.target.closest('[data-check], #dhAdd');
+  if (!t || !state.me.admin) return;
+  if (e.type === 'keydown') e.preventDefault();
+  if (t.id === 'dhAdd') { accOpen($('dhAcc'), $('dhAcc').querySelector('.nacc[data-sec="choose"]')); return; }
+  var k = (state.cfg.checks || []).filter(function (x) { return String(x.index) === t.dataset.check; })[0];
+  if (k) checkDialog(k);
 }
-function noteCheckEdit(ev) {
-  var el = ev.target, tr = el.closest && el.closest('tr[data-key]');
-  if (!tr || !el.dataset || CHECK_FIELDS.indexOf(el.dataset.f) < 0) return;
-  var k = (state.cfg.checks || []).filter(function (x) { return checkKey(x) === tr.dataset.key; })[0];
-  if (!k) return;
-  var d = drafts[tr.dataset.key] || {};
-  d[el.dataset.f] = el.value.trim();
-  CHECK_FIELDS.forEach(function (f) { if (d[f] !== undefined && d[f] === checkValue(k, f)) delete d[f]; });
-  if (Object.keys(d).length) drafts[tr.dataset.key] = d; else delete drafts[tr.dataset.key];
-  checkBar();
-}
-function saveChecks(list) {
-  // one after the other: each save rewrites the settings file
-  var done = 0, failed = null;
-  return list.reduce(function (p, k) {
-    return p.then(function () {
-      if (failed) return;
-      return api('POST', 'api/v1/config/checks?index=' + k.index, checkBody(k))
-        .then(function () { delete drafts[checkKey(k)]; done++; })
-        .catch(function (e) { failed = (k.table || '').replace('/root/', '') + ': ' + e.message; });
-    });
-  }, Promise.resolve()).then(function () {
-    if (failed) toast((done ? done + ' saved. ' : '') + failed + ' (your other changes are kept)', true);
-    else toast(done === 1 ? 'Saved' : done + ' rows saved');
-    loadConfig();
-  });
-}
-export function renderChecks(c) {
-  // forget drafts of rows that are gone (removed here or in the settings file)
-  var keys = {}; (c.checks || []).forEach(function (k) { keys[checkKey(k)] = 1; });
-  Object.keys(drafts).forEach(function (key) { if (!keys[key]) delete drafts[key]; });
-  $('cfgChecks').innerHTML = c.checks.length ? c.checks.map(function (k) {
-    var ro = !state.me.admin ? ' disabled' : '';
-    var v = function (f) { return esc(shown(k, f)); };
-    return '<tr data-idx="' + k.index + '" data-key="' + esc(checkKey(k)) + '"><td><b>' + esc(k.label || (k.table || '').replace(/^.*\//, '')) + '</b><div class="hint">' + esc(k.dataspace) + ' / ' + esc(k.dataset) + ' · ' + esc(k.table) + '</div></td>' +
-      '<td><select data-f="instances"' + ro + '>' + envOptions(c.instances, shown(k, 'instances')) + '</select></td><td><input data-f="freshness" value="' + v('freshness') + '" placeholder="off"' + ro + '></td>' +
-      '<td><input data-f="volumeDeviation" value="' + v('volumeDeviation') + '" placeholder="off"' + ro + '></td>' +
-      '<td><input data-f="minRows" value="' + v('minRows') + '"' + ro + '></td><td><input data-f="maxRows" value="' + v('maxRows') + '"' + ro + '></td>' +
-      '<td style="white-space:nowrap">' + (state.me.admin ? '<button class="small" data-savecheck="' + k.index + '" title="Save this row">' + ic('check', 'sm') + '</button> <button class="danger small" data-delcheck="' + k.index + '" title="Remove">' + ic('trash', 'sm') + '</button>' : '') + '</td></tr>';
-  }).join('') : '<tr><td colspan="7" class="empty">No data chosen yet. Use "Choose data from EBX" below.</td></tr>';
-  if (window.OBSF) OBSF.enhance($('cfgChecks'));
-  checkBar();
-  document.querySelectorAll('[data-savecheck]').forEach(function (b) {
-    b.onclick = function () {
-      var k = c.checks.filter(function (x) { return String(x.index) === b.dataset.savecheck; })[0];
-      saveChecks([k]);   // the other rows keep what was typed in them
-    };
-  });
-  document.querySelectorAll('[data-delcheck]').forEach(function (b) {
-    b.onclick = function () {
-      var k = c.checks.filter(function (x) { return String(x.index) === b.dataset.delcheck; })[0];
-      api('DELETE', 'api/v1/config/checks/' + b.dataset.delcheck).then(function () { if (k) delete drafts[checkKey(k)]; toast('Removed'); loadConfig(); }).catch(function (e) { toast(e.message, true); });
-    };
-  });
-}
+
 // data-health picker: dataspace tree -> datasets -> tables (multi-select)
 export function pickerInit() {
   var envs = state.cfg.instances.filter(function (i) { return i.enabled; });
@@ -147,18 +164,20 @@ function loadTables(space, set) {
 }
 function renderBasket() {
   var ks = Object.keys(state.pick.chosen);
-  $('pkBasket').innerHTML = ks.map(function (k) { var p = k.split('|'); return '<span class="chip">' + ic('table', 'sm') + esc(p[0] + ' / ' + p[2]) + '<button data-unpick="' + esc(k) + '" title="Remove">×</button></span>'; }).join('');
+  $('pkBasket').innerHTML = ks.map(function (k) {
+    var p = k.split('|'), name = typeof state.pick.chosen[k] === 'string' ? state.pick.chosen[k] : p[2].replace(/^.*\//, '');
+    return '<span class="ntag">' + ic('table', 'sm') + '<span translate="no">' + esc(name) + '</span><button type="button" class="link" data-unpick="' + esc(k) + '" title="Remove" aria-label="Remove">×</button></span>';
+  }).join('');
+  if (state.cfg) summarizeData(state.cfg);
   $('pkMsg').textContent = ks.length ? ks.length + ' table(s) selected' : 'Select tables on the right; you can pick from several dataspaces before saving.';
   document.querySelectorAll('[data-unpick]').forEach(function (b) { b.onclick = function () { delete state.pick.chosen[b.dataset.unpick]; renderBasket(); var cb = document.querySelector('#pkTables input[data-k="' + b.dataset.unpick.replace(/"/g, '\\"') + '"]'); if (cb) cb.checked = false; }; });
 }
 
 /** Wiring done once at start (event handlers, timers); main.js calls it. */
 export function init() {
-  $('cfgChecks').addEventListener('input', noteCheckEdit);
-  $('cfgChecks').addEventListener('change', noteCheckEdit);
-  $('chkSaveAll').onclick = function () { var l = dirtyChecks(); if (l.length) saveChecks(l); };
-  $('chkUndo').onclick = function () { drafts = {}; renderChecks(state.cfg); };
-  window.addEventListener('beforeunload', function (e) { if (dirtyChecks().length) { e.preventDefault(); e.returnValue = ''; } });
+  $('cfgChecks').addEventListener('click', openedCheck);
+  $('cfgChecks').addEventListener('keydown', openedCheck);
+  accInit($('dhAcc'), $('dhExpand'), dataSections);
   $('pkEnv').onchange = function () { state.pick = { env: $('pkEnv').value, space: null, set: null, chosen: state.pick.chosen }; $('pkSets').innerHTML = '<div class="empty">Pick a dataspace</div>'; $('pkTables').innerHTML = '<div class="empty">Pick a dataset</div>'; loadSpaces(null, $('pkSpaces'), 0); };
   $('pkAll').onclick = function () { document.querySelectorAll('#pkTables input[data-k]:not(:disabled)').forEach(function (cb) { cb.checked = true; state.pick.chosen[cb.dataset.k] = cb.dataset.label || true; }); renderBasket(); };
   $('pkClear').onclick = function () { state.pick.chosen = {}; renderBasket(); document.querySelectorAll('#pkTables input[data-k]:not(:disabled)').forEach(function (cb) { cb.checked = false; }); };
@@ -168,7 +187,11 @@ export function init() {
     var scope = $('pkScope').value === 'this' ? state.pick.env : '*';
     var items = ks.map(function (k) { var p = k.split('|'); return { dataspace: p[0], dataset: p[1], table: p[2], instances: scope, freshness: val('pkFresh') || null, volumeDeviation: val('pkDev') ? Number(val('pkDev')) : null,
       label: typeof state.pick.chosen[k] === 'string' ? state.pick.chosen[k] : null }; });
-    api('POST', 'api/v1/config/checks/bulk', { items: items, mode: 'append' }).then(function (r) { toast(r.added + ' data set(s) added; checked from the next data cycle'); state.pick.chosen = {}; renderBasket(); loadConfig(); })
+    api('POST', 'api/v1/config/checks/bulk', { items: items, mode: 'append' }).then(function (r) {
+      toast(r.added + ' data set(s) added; checked from the next data cycle');
+      state.pick.chosen = {}; renderBasket(); loadConfig();
+      accOpen($('dhAcc'), $('dhAcc').querySelector('.nacc[data-sec="watch"]'));
+    })
       .catch(function (e) { toast(e.message, true); });
   };
 }

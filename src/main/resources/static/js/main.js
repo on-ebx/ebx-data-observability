@@ -14,6 +14,7 @@ import { init as init_views } from './views.js';
 import { init as init_datahealth } from './datahealth.js';
 import { init as init_settings } from './settings.js';
 import { init as init_notify } from './notify.js';
+import './uikit.js';
 import { init as init_notifyflow } from './notifyflow.js';
 import './notifyroutes.js';
 import './notifywizard.js';

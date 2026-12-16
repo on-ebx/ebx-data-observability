@@ -8,7 +8,7 @@
   <link rel="icon" href="favicon.ico" sizes="any">
   <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
   <link rel="stylesheet" href="app.css">
-  <link rel="stylesheet" href="notify.css">
+  <link rel="stylesheet" href="uikit.css">
 </head>
 <body>
   <div class="top">
@@ -318,36 +318,30 @@
           <h2><svg class="i"><use href="#i-shield"/></svg>Data health</h2>
           <p>Business data health (record counts, freshness, unusual changes in your key EBX tables) is part of <b>EBX Data Observability</b>. Switch the edition under <a href="#config" data-goto="monitoring">Monitoring</a>.</p>
         </div>
-        <div class="full-only">
-          <div class="panel">
-            <div class="row" style="align-items:center">
-              <div><h2 style="margin:0"><svg class="i"><use href="#i-shield"/></svg>Business-critical data</h2><div class="hint">Checked every <b id="dataEvery">-</b>. Alerts when data stops changing (freshness) or its record count moves unexpectedly.</div></div>
-            </div>
-            <div class="scrollx"><table style="margin-top:10px"><thead><tr><th>Data</th><th data-help-key="h:instances">Environments</th><th data-help-key="h:freshness">No change for longer than</th><th data-help-key="h:volumeDeviation">Change vs 24 h average</th><th data-help-key="h:minRows">Min records</th><th data-help-key="h:maxRows">Max records</th><th></th></tr></thead><tbody id="cfgChecks"></tbody></table></div>
-            <div id="chkBar" class="savebar hidden" role="status"><svg class="i sm"><use href="#i-edit"/></svg><span id="chkBarText"></span><span style="flex:1"></span>
-              <button class="secondary small" id="chkUndo">Undo changes</button> <button class="small" id="chkSaveAll"><svg class="i sm"><use href="#i-check"/></svg>Save all changes</button></div>
-          </div>
-          <div class="panel admin-only">
-            <h3><svg class="i sm"><use href="#i-plus"/></svg>Choose data from EBX</h3>
-            <div class="row">
-              <div class="field"><label>Browse environment</label><select id="pkEnv"></select></div>
-              <div class="field"><label>Check it on</label><select id="pkScope"><option value="this">This environment only</option><option value="*">All environments</option></select></div>
-              <div class="field"><label>No change for longer than</label><input id="pkFresh" placeholder="24h (optional)"></div>
-              <div class="field"><label>Change vs 24 h average</label><input id="pkDev" value="0.2"></div>
-            </div>
-            <div class="picker">
-              <div class="pane"><div class="ph"><svg class="i sm"><use href="#i-db"/></svg>Dataspaces</div><div id="pkSpaces" translate="no"></div></div>
-              <div class="pane"><div class="ph"><svg class="i sm"><use href="#i-layers"/></svg>Datasets</div><div id="pkSets" translate="no"><div class="empty">Pick a dataspace</div></div></div>
-              <div class="pane"><div class="ph"><svg class="i sm"><use href="#i-table"/></svg>Tables <span style="flex:1"></span><button class="link" id="pkAll">select all</button></div><div id="pkTables" translate="no"><div class="empty">Pick a dataset</div></div></div>
-            </div>
-            <div class="basket" id="pkBasket"></div>
-            <div class="row"><div class="hint" id="pkMsg"></div><div class="auto"><button class="secondary" id="pkClear">Clear</button></div><div class="auto"><button id="pkSave"><svg class="i sm"><use href="#i-check"/></svg>Add selected data</button></div></div>
+        <!-- business-critical data in two sections: choose tables from EBX, then their limits (js/datahealth.js) -->
+        <div class="full-only nui">
+          <div class="nhdr"><span class="hint"><span>Checked every</span> <b id="dataEvery">-</b>.</span> <span class="hint">Alerts when data stops changing (freshness) or its record count moves unexpectedly.</span><span class="nfill"></span><button type="button" class="link" id="dhExpand">Open all</button></div>
+          <div class="nacclist" id="dhAcc">
+            <details class="nacc admin-only" data-sec="choose" name="dhacc" data-group="dhacc"><summary><span class="nnum"></span><span class="nbadge sm nb-blue"><svg class="i sm"><use href="#i-db"/></svg></span><b class="ntitle">Choose data from EBX</b><span class="nsum" id="dhSum-choose"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary>
+              <div class="naccbody">
+                <div class="row"><div class="field"><label>Browse environment</label><select id="pkEnv"></select></div><div class="field"><label>Check it on</label><select id="pkScope"><option value="this">This environment only</option><option value="*">All environments</option></select></div><div class="field"><label>No change for longer than</label><input id="pkFresh" placeholder="24h (optional)"></div><div class="field"><label>Change vs 24 h average</label><input id="pkDev" value="0.2"></div></div>
+                <div class="picker">
+                  <div class="pane"><div class="ph"><span class="nbadge sm nb-blue"><svg class="i sm"><use href="#i-db"/></svg></span>Dataspaces</div><div id="pkSpaces" translate="no"></div></div>
+                  <div class="pane"><div class="ph"><span class="nbadge sm nb-violet"><svg class="i sm"><use href="#i-layers"/></svg></span>Datasets</div><div id="pkSets" translate="no"><div class="empty">Pick a dataspace</div></div></div>
+                  <div class="pane"><div class="ph"><span class="nbadge sm nb-teal"><svg class="i sm"><use href="#i-table"/></svg></span>Tables <span style="flex:1"></span><button type="button" class="link" id="pkAll">select all</button></div><div id="pkTables" translate="no"><div class="empty">Pick a dataset</div></div></div>
+                </div>
+                <div class="nchips dhbasket" id="pkBasket"></div>
+                <div class="nacts left"><span class="hint" id="pkMsg"></span><span class="nfill"></span><button type="button" class="secondary" id="pkClear">Clear</button><button type="button" id="pkSave"><svg class="i sm"><use href="#i-check"/></svg>Add selected data</button></div>
+                <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div>
+              </div></details>
+            <details class="nacc" data-sec="watch" name="dhacc" data-group="dhacc"><summary><span class="nnum"></span><span class="nbadge sm nb-teal"><svg class="i sm"><use href="#i-shield"/></svg></span><b class="ntitle">Watched data and limits</b><span class="nsum" id="dhSum-watch"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary>
+              <div class="naccbody"><p class="hint"><span>Open a table to change its environments and limits.</span></p><div class="ncards" id="cfgChecks"></div></div></details>
           </div>
         </div>
       </div>
 
       <!-- alerts and notifications: Standard or Advanced, then sections that open one at a time, in setup order (notify.js, notifyflow.js, notifyplus.js, notifytimes.js, notifytools.js) -->
-      <div data-cfgpane="alerting" class="hidden nflowpane std">
+      <div data-cfgpane="alerting" class="hidden nui nflowpane std">
         <div class="nhdr"><div class="nseg nmodeseg" id="nMode" role="radiogroup" aria-label="Notification settings"><label><input type="radio" name="nMode" value="standard"><span>Standard</span></label><label><input type="radio" name="nMode" value="advanced"><span>Advanced</span></label></div>
           <span class="hint nmodehint std-only">Where alerts go, who gets them and how often. Sensible defaults for the rest.</span><span class="hint nmodehint nadv">Adds people, on-call rotas, maintenance windows, finer control and checks.</span>
           <span class="nfill"></span><button type="button" class="link" id="nExpand">Open all</button></div>

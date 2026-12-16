@@ -51,7 +51,7 @@ jobs:
 
       - name: Keep the release zip
         if: matrix.java == '21'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ebx-data-observability
           path: target/ebx-data-observability-*.zip
@@ -60,7 +60,7 @@ jobs:
 
       - name: Keep the test reports when a test fails
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-reports-java-${{ matrix.java }}
           path: |
@@ -120,7 +120,7 @@ jobs:
 
       - name: Keep the logs when it did not start
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: start-logs-${{ matrix.os }}
           path: ebx-data-observability/observability-data/logs/

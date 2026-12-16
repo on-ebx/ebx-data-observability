@@ -7,7 +7,7 @@ import static com.on.ebx.observability.api.Forms.trim;
 
 /** One data-health check (a watched table) as the Data health screen sends it. */
 public record CheckForm(String instances, String dataspace, String dataset, String table, String freshness,
-                        Double volumeDeviation, Long minRows, Long maxRows, String dateField) {
+                        Double volumeDeviation, Long minRows, Long maxRows, String dateField, String label) {
 
     public ObsConfig.Check toCheck() {
         ObsConfig.Check c = new ObsConfig.Check();
@@ -21,6 +21,7 @@ public record CheckForm(String instances, String dataspace, String dataset, Stri
         c.setMinRows(minRows);
         c.setMaxRows(maxRows);
         c.setDateField(trim(dateField));
+        c.setLabel(trim(label));
         return c;
     }
 }

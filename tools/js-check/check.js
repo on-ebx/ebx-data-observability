@@ -157,7 +157,33 @@ let smallChecked = false;
   } catch (e) { bad('app.js: the smaller script does not parse: ' + e.message); }
 })();
 
+// size: no screen file over 800 lines and no named function over 80 lines (the Java side: CodeSizeTest); the ones
+// already larger are listed, to be split when next changed
+const MAX_FILE_LINES = 800, MAX_FUNCTION_LINES = 80;
+const LARGE_FILES = new Set(['app.css']);
+const LONG_FUNCTIONS = new Set(['detail.js#renderDetail', 'layout.js#init', 'wizard.js#line']);
+(function checkSizes() {
+  const top = path.join(dir, '..');
+  for (const f of fs.readdirSync(top).filter(x => /\.(js|css|html)$/.test(x)).map(x => path.join(top, x))
+    .concat(files.map(x => path.join(dir, x)))) {
+    const n = fs.readFileSync(f, 'utf8').split('\n').length, name = path.basename(f);
+    if (n > MAX_FILE_LINES && !LARGE_FILES.has(name)) bad(name + ': ' + n + ' lines, over ' + MAX_FILE_LINES + ': split it by topic');
+  }
+  const walk = (node, f) => {
+    if (!node || typeof node.type !== 'string') return;
+    if (node.type === 'FunctionDeclaration' && node.id) {
+      const n = node.loc.end.line - node.loc.start.line + 1, key = f + '#' + node.id.name;
+      if (n > MAX_FUNCTION_LINES && !LONG_FUNCTIONS.has(key)) bad(key + ': ' + n + ' lines, over ' + MAX_FUNCTION_LINES + ': split it into smaller functions');
+    }
+    for (const k of Object.keys(node)) {
+      const v = node[k];
+      if (Array.isArray(v)) v.forEach(x => walk(x, f)); else if (v && typeof v.type === 'string' && k !== 'loc') walk(v, f);
+    }
+  };
+  for (const f of files) walk(parsed[f], f);
+})();
+
 checkTranslation().catch(e => bad('fields.js: ' + e.message)).then(() => {
-  console.log(problems ? problems + ' problem(s)' : files.length + ' modules: every name declared, imported or a browser global; imports exported; no imported name assigned; top-level names unique; tiles packed without overlap or empty space; the properties file coloured without changing its text; the texts of ' + TRANSLATED.join(', ') + ' translated; whole sentences translated whole' + (smallChecked ? '; the smaller /app.js the same program as the joined modules' : ''));
+  console.log(problems ? problems + ' problem(s)' : files.length + ' modules: every name declared, imported or a browser global; imports exported; no imported name assigned; top-level names unique; tiles packed without overlap or empty space; the properties file coloured without changing its text; the texts of ' + TRANSLATED.join(', ') + ' translated; whole sentences translated whole; no file over ' + MAX_FILE_LINES + ' lines and no function over ' + MAX_FUNCTION_LINES + ' (listed ones aside)' + (smallChecked ? '; the smaller /app.js the same program as the joined modules' : ''));
   process.exit(problems ? 1 : 0);
 });

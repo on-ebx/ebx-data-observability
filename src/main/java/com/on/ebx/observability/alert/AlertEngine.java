@@ -202,13 +202,13 @@ public class AlertEngine {
                 switch (t.status()) {
                     case "STALE" -> c.add(new Candidate("table-stale:" + t.subject(),
                             t.ageApproximate() ? Alert.Severity.WARNING : Alert.Severity.CRITICAL,
-                            t.table() + " in " + t.dataspace() + " on " + id + " has not changed for " + human(t.ageSeconds()),
+                            t.label() + " in " + t.dataspace() + " on " + id + " has not changed for " + human(t.ageSeconds()),
                             "Freshness limit " + human(t.freshnessLimitSeconds()) + (t.ageApproximate() ? " (age estimated from a sample of records)" : "")));
                     case "LOW", "HIGH", "DEVIATION" -> c.add(new Candidate("table-volume:" + t.subject(), Alert.Severity.WARNING,
-                            t.table() + " in " + t.dataspace() + " on " + id + " has an unusual row count",
+                            t.label() + " in " + t.dataspace() + " on " + id + " has an unusual row count",
                             t.rows() + " rows" + (t.baseline() != null ? String.format(" (24 h average %.0f)", t.baseline()) : "") + ", status " + t.status()));
                     case "ERROR" -> c.add(new Candidate("table-check:" + t.subject(), Alert.Severity.WARNING,
-                            "Cannot check " + t.table() + " in " + t.dataspace() + " on " + id, t.error()));
+                            "Cannot check " + t.label() + " in " + t.dataspace() + " on " + id, t.error()));
                     default -> { }
                 }
             }

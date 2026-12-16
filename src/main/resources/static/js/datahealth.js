@@ -20,7 +20,7 @@ function checkBody(k) {
   var g = function (f) { return shown(k, f); };
   return { dataspace: k.dataspace, dataset: k.dataset, table: k.table, instances: g('instances') || '*', freshness: g('freshness') || null,
     volumeDeviation: g('volumeDeviation') !== '' ? Number(g('volumeDeviation')) : null, minRows: g('minRows') !== '' ? Number(g('minRows')) : null,
-    maxRows: g('maxRows') !== '' ? Number(g('maxRows')) : null, dateField: k.dateField };
+    maxRows: g('maxRows') !== '' ? Number(g('maxRows')) : null, dateField: k.dateField, label: k.label || null };
 }
 function checkBar() {
   var n = dirtyChecks().length;
@@ -62,7 +62,7 @@ export function renderChecks(c) {
   $('cfgChecks').innerHTML = c.checks.length ? c.checks.map(function (k) {
     var ro = !state.me.admin ? ' disabled' : '';
     var v = function (f) { return esc(shown(k, f)); };
-    return '<tr data-idx="' + k.index + '" data-key="' + esc(checkKey(k)) + '"><td><b>' + esc((k.table || '').replace('/root/', '')) + '</b><div class="hint">' + esc(k.dataspace) + ' / ' + esc(k.dataset) + ' · ' + esc(k.table) + '</div></td>' +
+    return '<tr data-idx="' + k.index + '" data-key="' + esc(checkKey(k)) + '"><td><b>' + esc(k.label || (k.table || '').replace(/^.*\//, '')) + '</b><div class="hint">' + esc(k.dataspace) + ' / ' + esc(k.dataset) + ' · ' + esc(k.table) + '</div></td>' +
       '<td><select data-f="instances"' + ro + '>' + envOptions(c.instances, shown(k, 'instances')) + '</select></td><td><input data-f="freshness" value="' + v('freshness') + '" placeholder="off"' + ro + '></td>' +
       '<td><input data-f="volumeDeviation" value="' + v('volumeDeviation') + '" placeholder="off"' + ro + '></td>' +
       '<td><input data-f="minRows" value="' + v('minRows') + '"' + ro + '></td><td><input data-f="maxRows" value="' + v('maxRows') + '"' + ro + '></td>' +
@@ -137,10 +137,11 @@ function loadTables(space, set) {
     (state.cfg.checks || []).forEach(function (c) { existing[key(c.dataspace, c.dataset, c.table)] = true; });
     $('pkTables').innerHTML = list.length ? list.map(function (t) {
       var k = key(space, set, t.path), on = !!state.pick.chosen[k], already = existing[k];
-      return '<label class="node" style="cursor:pointer"><input type="checkbox" data-k="' + esc(k) + '"' + (on || already ? ' checked' : '') + (already ? ' disabled' : '') + '>' + ic('table', 'sm') + '<span>' + esc(t.label) + (already ? ' <span class="chip OK">watched</span>' : '') + '</span><small>' + esc(t.path) + '</small></label>';
+      return '<label class="node" style="cursor:pointer"><input type="checkbox" data-k="' + esc(k) + '" data-label="' + esc(t.label || '') + '"' + (on || already ? ' checked' : '') + (already ? ' disabled' : '') + '>' + ic('table', 'sm') + '<span>' + esc(t.label) + (already ? ' <span class="chip OK">watched</span>' : '') + '</span><small>' + esc(t.path) + '</small></label>';
     }).join('') : '<div class="empty">No table found</div>';
     document.querySelectorAll('#pkTables input[data-k]').forEach(function (cb) {
-      cb.onchange = function () { if (cb.checked) state.pick.chosen[cb.dataset.k] = true; else delete state.pick.chosen[cb.dataset.k]; renderBasket(); };
+      // the table's EBX label is kept with the check, so the screens and alerts show its name
+      cb.onchange = function () { if (cb.checked) state.pick.chosen[cb.dataset.k] = cb.dataset.label || true; else delete state.pick.chosen[cb.dataset.k]; renderBasket(); };
     });
   }).catch(function (e) { $('pkTables').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
 }
@@ -159,13 +160,14 @@ export function init() {
   $('chkUndo').onclick = function () { drafts = {}; renderChecks(state.cfg); };
   window.addEventListener('beforeunload', function (e) { if (dirtyChecks().length) { e.preventDefault(); e.returnValue = ''; } });
   $('pkEnv').onchange = function () { state.pick = { env: $('pkEnv').value, space: null, set: null, chosen: state.pick.chosen }; $('pkSets').innerHTML = '<div class="empty">Pick a dataspace</div>'; $('pkTables').innerHTML = '<div class="empty">Pick a dataset</div>'; loadSpaces(null, $('pkSpaces'), 0); };
-  $('pkAll').onclick = function () { document.querySelectorAll('#pkTables input[data-k]:not(:disabled)').forEach(function (cb) { cb.checked = true; state.pick.chosen[cb.dataset.k] = true; }); renderBasket(); };
+  $('pkAll').onclick = function () { document.querySelectorAll('#pkTables input[data-k]:not(:disabled)').forEach(function (cb) { cb.checked = true; state.pick.chosen[cb.dataset.k] = cb.dataset.label || true; }); renderBasket(); };
   $('pkClear').onclick = function () { state.pick.chosen = {}; renderBasket(); document.querySelectorAll('#pkTables input[data-k]:not(:disabled)').forEach(function (cb) { cb.checked = false; }); };
   $('pkSave').onclick = function () {
     var ks = Object.keys(state.pick.chosen);
     if (!ks.length) { toast('Select at least one table', true); return; }
     var scope = $('pkScope').value === 'this' ? state.pick.env : '*';
-    var items = ks.map(function (k) { var p = k.split('|'); return { dataspace: p[0], dataset: p[1], table: p[2], instances: scope, freshness: val('pkFresh') || null, volumeDeviation: val('pkDev') ? Number(val('pkDev')) : null }; });
+    var items = ks.map(function (k) { var p = k.split('|'); return { dataspace: p[0], dataset: p[1], table: p[2], instances: scope, freshness: val('pkFresh') || null, volumeDeviation: val('pkDev') ? Number(val('pkDev')) : null,
+      label: typeof state.pick.chosen[k] === 'string' ? state.pick.chosen[k] : null }; });
     api('POST', 'api/v1/config/checks/bulk', { items: items, mode: 'append' }).then(function (r) { toast(r.added + ' data set(s) added; checked from the next data cycle'); state.pick.chosen = {}; renderBasket(); loadConfig(); })
       .catch(function (e) { toast(e.message, true); });
   };

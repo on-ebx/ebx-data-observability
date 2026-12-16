@@ -130,6 +130,29 @@ class ConnectionWatchTest {
                 .containsExactly("EBX connects to its repository from ebx.properties (ebx.persistence.url), without a connection pool of the application server.");
     }
 
+    /** A pool in front of H2 that waits without limit: said on production only; other databases get it everywhere. */
+    @Test
+    void waitingWithoutLimitInFrontOfH2IsLeftOutBelowProduction() {
+        ObsConfig cfg = new ObsConfig();
+        Snapshot.Pool forever = new Snapshot.Pool(1, 2, 20, 0, 5, -1L, true, true);
+        String reason = "Requests wait without limit when jdbc/EBX_REPOSITORY is full.";
+        Snapshot.Connections h2 = new Snapshot.Connections("pool", List.of(
+                new Snapshot.DataSourceUse("jdbc/EBX_REPOSITORY", true, forever, null, null, "h2", List.of(), 0, 0)), 0, null, null);
+        for (String env : new String[] {"dev", "test", "uat"}) {
+            assertThat(Advisor.connectionAdvice(cfg, env, h2)).as(env).extracting(Snapshot.Advice::reason).doesNotContain(reason);
+        }
+        assertThat(Advisor.connectionAdvice(cfg, "prod", h2)).extracting(Snapshot.Advice::reason).contains(reason);
+        Snapshot.Connections pg = new Snapshot.Connections("pool", List.of(
+                new Snapshot.DataSourceUse("jdbc/EBX_REPOSITORY", true, forever, null, null, "postgresql", List.of(), 0, 0)), 0, null, null);
+        assertThat(Advisor.connectionAdvice(cfg, "dev", pg)).extracting(Snapshot.Advice::reason).contains(reason);
+        // EBX on H2 straight from ebx.properties, with a pool of the server whose database is not known: left out below production
+        Snapshot.Connections direct = new Snapshot.Connections("direct", List.of(
+                new Snapshot.DataSourceUse("ebx.properties", true, null, null, null, "h2", List.of(), 0, 0),
+                new Snapshot.DataSourceUse("jdbc/EBX_REPOSITORY", false, forever, null, null, null, List.of(), 0, 0)), 0, null, null);
+        assertThat(Advisor.connectionAdvice(cfg, "dev", direct)).extracting(Snapshot.Advice::reason).doesNotContain(reason);
+        assertThat(Advisor.connectionAdvice(cfg, "prod", direct)).extracting(Snapshot.Advice::reason).contains(reason);
+    }
+
     @Test
     void poolsTooSmallOrTooLargeAreSuggestedFromTheirUse() {
         ObsConfig cfg = new ObsConfig();

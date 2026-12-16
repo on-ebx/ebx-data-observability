@@ -448,6 +448,7 @@ public class ConfigService {
         add(l, p + "max-rows", c.getMaxRows() == null ? null : String.valueOf(c.getMaxRows()));
         add(l, p + "min-rows", c.getMinRows() == null ? null : String.valueOf(c.getMinRows()));
         add(l, p + "date-field", c.getDateField());
+        add(l, p + "label", c.getLabel());
         return l;
     }
 

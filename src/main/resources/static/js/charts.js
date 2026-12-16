@@ -25,7 +25,9 @@ function freshFor(minutes) {
   return Math.max(5000, minutes * 60000 / 300);
 }
 // ------------------------------------------------------------------ charts: time axis always ends at "now", so the line scrolls
-function drawChart(svg, pts, minutes, unit, big) {
+// fit: the vertical axis spans the values seen (a record count of 120 000 that grows by 40 shows its growth) instead of
+// starting at 0
+function drawChart(svg, pts, minutes, unit, big, fit) {
   var W = svg._w || svg.clientWidth || 300, H = svg._h || svg.clientHeight || 76;
   svg._w = svg._h = 0;
   var padL = big ? 52 : 4, padB = big ? 26 : 4, padT = 6, padR = big ? 14 : 4;
@@ -34,16 +36,20 @@ function drawChart(svg, pts, minutes, unit, big) {
   svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
   if (!pts || !pts.length) { svg.innerHTML = '<text x="' + W / 2 + '" y="' + H / 2 + '" text-anchor="middle" fill="#909090" font-size="11">no data in this window</text>'; return; }
   var ys = pts.map(function (p) { return p[1]; });
-  var yMax = Math.max.apply(null, ys) * 1.15 || 1;
+  var yMin = 0, yMax = Math.max.apply(null, ys) * 1.15 || 1;
+  if (fit) {
+    var lo = Math.min.apply(null, ys), hi = Math.max.apply(null, ys), pad = (hi - lo) * 0.15 || Math.max(1, Math.abs(hi) * 0.01);
+    yMin = Math.max(0, lo - pad); yMax = hi + pad;
+  }
   var X = function (t) { return padL + (t - x0) / (now - x0) * (W - padL - padR); };
-  var Y = function (v) { return H - padB - v / yMax * (H - padB - padT); };
+  var Y = function (v) { return H - padB - (v - yMin) / (yMax - yMin) * (H - padB - padT); };
   var line = pts.filter(function (p) { return p[0] >= x0; }).map(function (p, i) { return (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1); }).join(' ');
   var first = pts.filter(function (p) { return p[0] >= x0; })[0];
   var last = pts[pts.length - 1];
   var g = '';
   if (big) {
     for (var k = 0; k <= 4; k++) {
-      var v = yMax * k / 4, y = Y(v);
+      var v = yMin + (yMax - yMin) * k / 4, y = Y(v);
       g += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + y + '" y2="' + y + '" stroke="#EEEEF2"/><text x="' + (padL - 6) + '" y="' + (y + 4) + '" text-anchor="end" font-size="11" fill="#909090">' + (v >= 100 ? Math.round(v) : v.toFixed(1)) + '</text>';
     }
     for (var m = 0; m <= 6; m++) {
@@ -99,14 +105,40 @@ function loadSome(id, list) {
     });
   }).catch(function () { });
 }
-export function openModal(id, metric, title, unit) {
+/** The chart of one measure, enlarged; subject: one table of Business data health; fit: the axis spans the values seen. */
+// ------------------------------------------------------------------ Business data health: the record count of each table over time
+// One request for every table of the environment, asked again only when a new point is due (as the live trends).
+function paintDataCharts(id, all) {
+  requestAnimationFrame(function () {
+    var svgs = Array.prototype.slice.call(document.querySelectorAll('svg[data-dsub]'));
+    svgs.forEach(function (svg) { svg._w = svg.clientWidth; svg._h = svg.clientHeight; });   // reads, then writes
+    svgs.forEach(function (svg) {
+      var pts = (all && all[svg.dataset.dsub]) || [];
+      drawChart(svg, pts, state.range, '', false, true);
+      var v = $('dv-' + svg.dataset.dn);
+      if (v && pts.length) { var t = Math.round(pts[pts.length - 1][1]).toLocaleString(); if (v.textContent !== t) v.textContent = t; }
+    });
+  });
+}
+export function loadDataCharts(id) {
+  if (!document.querySelector('svg[data-dsub]')) return;
+  var range = state.range, key = id + '|data|' + range, hit = state.cache[key];
+  if (hit) paintDataCharts(id, hit.all);
+  if (hit && Date.now() - hit.at < freshFor(range) - 500) return;
+  api('GET', 'api/v1/instances/' + encodeURIComponent(id) + '/data-series?minutes=' + range).then(function (all) {
+    state.cache[key] = { at: Date.now(), all: all || {} };
+    if (!drag && state.selected === id && state.range === range) paintDataCharts(id, all);
+  }).catch(function () { });
+}
+export function openModal(id, metric, title, unit, subject, fit) {
   var m = $('modal');
   m.classList.remove('hidden');
   $('mTitle').textContent = title + ' · ' + id;
   var draw = function (again) {
     // the refresh asks nothing while the tab is hidden or the chart closed
     if (again === true && (document.hidden || m.classList.contains('hidden'))) return;
-    api('GET', 'api/v1/instances/' + encodeURIComponent(id) + '/series?minutes=' + state.range + '&metric=' + metric).then(function (pts) { drawChart($('mChart'), pts, state.range, unit, true); });
+    api('GET', 'api/v1/instances/' + encodeURIComponent(id) + '/series?minutes=' + state.range + '&metric=' + metric + (subject ? '&subject=' + encodeURIComponent(subject) : ''))
+      .then(function (pts) { drawChart($('mChart'), pts, state.range, unit, true, fit); });
   };
   $('mRanges').innerHTML = RANGES.map(function (r) { return '<button data-r="' + r[0] + '" class="' + (state.range === r[0] ? 'on' : '') + '">' + r[1] + '</button>'; }).join('');
   document.querySelectorAll('#mRanges [data-r]').forEach(function (b) {

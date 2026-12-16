@@ -184,8 +184,8 @@ function kindOfUrl(u) {
   return 'webhook';
 }
 
+// the wizard's state: w = { dlg, index, editing, type, base, tested, result }
 function openDestWizard(index) {
-  var editing = index !== null && index !== undefined ? notifyDraft.dests[index] : null;
   var dlg = $('nWizard');
   if (!dlg) {
     dlg = document.createElement('dialog');
@@ -193,98 +193,109 @@ function openDestWizard(index) {
     dlg.className = 'alertdlg nwiz';
     document.body.appendChild(dlg);
   }
-  var w = { type: editing ? editing.type : null, tested: false, result: null };
-
-  function pickStep() {
-    dlg.innerHTML = '<h3>' + ic('plus', 'sm') + 'Add destination</h3><p class="hint">Where should alerts go?</p><div class="nkinds">' +
-      ['email', 'teams', 'slack', 'webhook'].map(function (k) {
-        return '<button type="button" class="secondary nkind" data-k="' + k + '">' + ic(KIND_ICON[k], 'sm') + '<b>' + KIND_LABEL[k] + '</b><span class="muted">' + KIND_NOTE[k] + '</span></button>';
-      }).join('') + '</div><div class="row nwbar"><div class="auto"><button type="button" class="secondary" id="nwCancel">Cancel</button></div></div>';
-    dlg.querySelectorAll('[data-k]').forEach(function (b) { b.onclick = function () { w.type = b.dataset.k; detailStep(); }; });
-    $('nwCancel').onclick = function () { dlg.close(); };
-  }
-
-  function detailStep() {
-    var email = w.type === 'email', base = w.type === 'teams-legacy' ? 'teams' : w.type;
-    var used = notifyDraft.dests.map(function (d) { return d.name.toLowerCase(); });
-    var name = editing ? editing.name : (function () {
-      var n = { email: 'Email', teams: 'Teams', slack: 'Slack', webhook: 'Webhook' }[base], k = 2, out = n;
-      while (used.indexOf(out.toLowerCase()) >= 0) out = n + ' ' + (k++);
-      return out;
-    })();
-    var noMail = notifyData.mail && !notifyData.mail.host && !$('mHost').value.trim();
-    dlg.innerHTML = '<h3>' + ic(KIND_ICON[w.type] || 'send', 'sm') + '<span>' + KIND_LABEL[base] + '</span></h3>' +
-      '<div class="field"><label>Name</label><input id="nwName" maxlength="60" value="' + esc(name) + '" translate="no"><div class="hint">Shown on this screen and in the routes.</div></div>' +
-      (email
-        ? '<div class="field"><label>Addresses</label><input id="nwTo" value="' + esc(editing ? editing.to || '' : '') + '" placeholder="ops@company.com, oncall@company.com" autocomplete="off"><div class="hint">Separate addresses with commas.</div></div>' +
-          (noMail ? '<p class="hint">Set the mail server under Delivery and save it, then send the test.</p>' : '')
-        : '<ol class="nsteps">' + (KIND_HELP[base] || []).map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol>' +
-          '<div class="field"><label>Webhook address</label><input id="nwUrl" autocomplete="off" spellcheck="false" placeholder="' +
-          (editing && editing.webhook ? 'keep the saved address' : 'https://...') + '"><div class="hint" id="nwKind"></div></div>') +
-      '<div class="nwres" id="nwRes"></div>' +
-      '<div class="row nwbar">' +
-      (editing ? '' : '<div class="auto"><button type="button" class="secondary" id="nwBack">Back</button></div>') +
-      '<div class="auto"><button type="button" class="secondary" id="nwCancel">Cancel</button></div>' +
-      '<div class="auto"><button type="button" class="secondary" id="nwTest">' + ic('zap', 'sm') + 'Send a test</button></div>' +
-      '<div class="auto"><button type="button" id="nwSave" disabled>' + ic('check', 'sm') + 'Save</button></div></div>';
-    if ($('nwBack')) $('nwBack').onclick = function () { w.type = null; pickStep(); };
-    $('nwCancel').onclick = function () { dlg.close(); };
-    // saving needs a test that worked, unless only the name changed
-    var gate = function () {
-      var keep = editing && (!$('nwUrl') || !$('nwUrl').value.trim()) && (!$('nwTo') || $('nwTo').value.trim() === (editing.to || ''));
-      $('nwSave').disabled = !(w.tested || keep);
-    };
-    var changed = function () {
-      w.tested = false; w.result = null;
-      if ($('nwUrl')) {
-        var k = kindOfUrl($('nwUrl').value);
-        // a Teams address of the older connectors gets the older card; the other kinds keep what was picked
-        if (base === 'teams' && k) w.type = k === 'teams-legacy' ? 'teams-legacy' : 'teams';
-        $('nwKind').textContent = !k ? '' : k === 'teams-legacy' ? 'An older Teams connector address: it gets the older card.'
-          : k !== base && k !== 'webhook' ? 'This looks like a ' + KIND_LABEL[k] + ' address.' : '';
-      }
-      gate();
-    };
-    if ($('nwUrl')) $('nwUrl').oninput = changed;
-    if ($('nwTo')) $('nwTo').oninput = changed;
-    $('nwName').oninput = gate;
-    $('nwTest').onclick = function () {
-      var b = $('nwTest');
-      b.disabled = true;
-      $('nwRes').innerHTML = '<span class="muted">Sending a test...</span>';
-      api('POST', 'api/v1/admin/notify/test', wizardForm()).then(function (r) {
-        w.tested = r.ok; w.result = r;
-        $('nwRes').innerHTML = '<div class="trow ' + (r.ok ? 'ok' : 'bad') + '">' + ic(r.ok ? 'check' : 'warn') + '<span>' + esc(r.message) + '</span></div>';
-        b.disabled = false; gate();
-      }).catch(function (e) { $('nwRes').innerHTML = '<span class="pathbad">' + esc(e.message) + '</span>'; b.disabled = false; });
-    };
-    $('nwSave').onclick = function () {
-      var c = wizardForm();
-      var clash = notifyDraft.dests.some(function (d) { return d !== editing && d.name.toLowerCase() === c.name.toLowerCase(); });
-      if (!c.name || /,/.test(c.name) || clash) { toast(clash ? 'Another destination has this name.' : 'Give it a short name without commas.', true); return; }
-      var d = { name: c.name, type: c.type, to: c.to, webhookUrl: c.webhookUrl, was: editing ? editing.was : null,
-        webhook: c.webhookUrl ? null : editing && editing.webhook, last: w.result || (editing && editing.last) };
-      if (editing) {
-        if (editing.name !== d.name) renameInRoutes(editing.name, d.name);
-        notifyDraft.dests[index] = d;
-      } else {
-        notifyDraft.dests.push(d);
-        // the first destination gets every alert to start with; Who gets what can change that
-        if (notifyDraft.dests.length === 1) notifyDraft.routes['*'] = { critical: [d.name], warning: [d.name] };
-      }
-      notifySave().then(function (ok) { if (ok) dlg.close(); });
-    };
-    gate();
-    setTimeout(function () { ($('nwUrl') || $('nwTo') || $('nwName')).focus(); }, 0);
-  }
-
-  function wizardForm() {
-    return { name: $('nwName').value.trim(), type: w.type, to: $('nwTo') ? $('nwTo').value.trim() : null,
-      webhookUrl: $('nwUrl') ? $('nwUrl').value.trim() || null : null, was: editing ? editing.was : null };
-  }
-
-  if (w.type) detailStep(); else pickStep();
+  var editing = index !== null && index !== undefined ? notifyDraft.dests[index] : null;
+  var w = { dlg: dlg, index: index, editing: editing, type: editing ? editing.type : null, tested: false, result: null };
+  if (w.type) wizardDetail(w); else wizardPick(w);
   dlg.showModal();
+}
+
+/** Step 1: the kind of destination. */
+function wizardPick(w) {
+  w.dlg.innerHTML = '<h3>' + ic('plus', 'sm') + 'Add destination</h3><p class="hint">Where should alerts go?</p><div class="nkinds">' +
+    ['email', 'teams', 'slack', 'webhook'].map(function (k) {
+      return '<button type="button" class="secondary nkind" data-k="' + k + '">' + ic(KIND_ICON[k], 'sm') + '<b>' + KIND_LABEL[k] + '</b><span class="muted">' + KIND_NOTE[k] + '</span></button>';
+    }).join('') + '</div><div class="row nwbar"><div class="auto"><button type="button" class="secondary" id="nwCancel">Cancel</button></div></div>';
+  w.dlg.querySelectorAll('[data-k]').forEach(function (b) { b.onclick = function () { w.type = b.dataset.k; wizardDetail(w); }; });
+  $('nwCancel').onclick = function () { w.dlg.close(); };
+}
+
+/** A free name for a new destination of this kind: Slack, Slack 2, ... */
+function freeName(base) {
+  var used = notifyDraft.dests.map(function (d) { return d.name.toLowerCase(); });
+  var n = { email: 'Email', teams: 'Teams', slack: 'Slack', webhook: 'Webhook' }[base], k = 2, out = n;
+  while (used.indexOf(out.toLowerCase()) >= 0) out = n + ' ' + (k++);
+  return out;
+}
+
+/** Step 2: name, address, test and save. */
+function wizardDetail(w) {
+  var e = w.editing;
+  w.base = w.type === 'teams-legacy' ? 'teams' : w.type;
+  var noMail = notifyData.mail && !notifyData.mail.host && !$('mHost').value.trim();
+  var address = w.type === 'email'
+    ? '<div class="field"><label>Addresses</label><input id="nwTo" value="' + esc(e ? e.to || '' : '') + '" placeholder="ops@company.com, oncall@company.com" autocomplete="off"><div class="hint">Separate addresses with commas.</div></div>' +
+      (noMail ? '<p class="hint">Set the mail server under Delivery and save it, then send the test.</p>' : '')
+    : '<ol class="nsteps">' + (KIND_HELP[w.base] || []).map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol>' +
+      '<div class="field"><label>Webhook address</label><input id="nwUrl" autocomplete="off" spellcheck="false" placeholder="' +
+      (e && e.webhook ? 'keep the saved address' : 'https://...') + '"><div class="hint" id="nwKind"></div></div>';
+  w.dlg.innerHTML = '<h3>' + ic(KIND_ICON[w.type] || 'send', 'sm') + '<span>' + KIND_LABEL[w.base] + '</span></h3>' +
+    '<div class="field"><label>Name</label><input id="nwName" maxlength="60" value="' + esc(e ? e.name : freeName(w.base)) + '" translate="no"><div class="hint">Shown on this screen and in the routes.</div></div>' +
+    address + '<div class="nwres" id="nwRes"></div><div class="row nwbar">' +
+    (e ? '' : '<div class="auto"><button type="button" class="secondary" id="nwBack">Back</button></div>') +
+    '<div class="auto"><button type="button" class="secondary" id="nwCancel">Cancel</button></div>' +
+    '<div class="auto"><button type="button" class="secondary" id="nwTest">' + ic('zap', 'sm') + 'Send a test</button></div>' +
+    '<div class="auto"><button type="button" id="nwSave" disabled>' + ic('check', 'sm') + 'Save</button></div></div>';
+  if ($('nwBack')) $('nwBack').onclick = function () { w.type = null; wizardPick(w); };
+  $('nwCancel').onclick = function () { w.dlg.close(); };
+  if ($('nwUrl')) $('nwUrl').oninput = function () { wizardChanged(w); };
+  if ($('nwTo')) $('nwTo').oninput = function () { wizardChanged(w); };
+  $('nwName').oninput = function () { wizardGate(w); };
+  $('nwTest').onclick = function () { wizardTest(w); };
+  $('nwSave').onclick = function () { wizardSave(w); };
+  wizardGate(w);
+  setTimeout(function () { ($('nwUrl') || $('nwTo') || $('nwName')).focus(); }, 0);
+}
+
+/** Saving needs a test that worked, unless only the name changed. */
+function wizardGate(w) {
+  var e = w.editing;
+  var keep = e && (!$('nwUrl') || !$('nwUrl').value.trim()) && (!$('nwTo') || $('nwTo').value.trim() === (e.to || ''));
+  $('nwSave').disabled = !(w.tested || keep);
+}
+
+/** An address was typed: a new test is needed; a Teams address of the older connectors gets the older card. */
+function wizardChanged(w) {
+  w.tested = false; w.result = null;
+  if ($('nwUrl')) {
+    var k = kindOfUrl($('nwUrl').value);
+    if (w.base === 'teams' && k) w.type = k === 'teams-legacy' ? 'teams-legacy' : 'teams';
+    $('nwKind').textContent = !k ? '' : k === 'teams-legacy' ? 'An older Teams connector address: it gets the older card.'
+      : k !== w.base && k !== 'webhook' ? 'This looks like a ' + KIND_LABEL[k] + ' address.' : '';
+  }
+  wizardGate(w);
+}
+
+function wizardForm(w) {
+  return { name: $('nwName').value.trim(), type: w.type, to: $('nwTo') ? $('nwTo').value.trim() : null,
+    webhookUrl: $('nwUrl') ? $('nwUrl').value.trim() || null : null, was: w.editing ? w.editing.was : null };
+}
+
+function wizardTest(w) {
+  var b = $('nwTest');
+  b.disabled = true;
+  $('nwRes').innerHTML = '<span class="muted">Sending a test...</span>';
+  api('POST', 'api/v1/admin/notify/test', wizardForm(w)).then(function (r) {
+    w.tested = r.ok; w.result = r;
+    $('nwRes').innerHTML = '<div class="trow ' + (r.ok ? 'ok' : 'bad') + '">' + ic(r.ok ? 'check' : 'warn') + '<span>' + esc(r.message) + '</span></div>';
+    b.disabled = false; wizardGate(w);
+  }).catch(function (err) { $('nwRes').innerHTML = '<span class="pathbad">' + esc(err.message) + '</span>'; b.disabled = false; });
+}
+
+function wizardSave(w) {
+  var c = wizardForm(w), e = w.editing;
+  var clash = notifyDraft.dests.some(function (d) { return d !== e && d.name.toLowerCase() === c.name.toLowerCase(); });
+  if (!c.name || /,/.test(c.name) || clash) { toast(clash ? 'Another destination has this name.' : 'Give it a short name without commas.', true); return; }
+  var d = { name: c.name, type: c.type, to: c.to, webhookUrl: c.webhookUrl, was: e ? e.was : null,
+    webhook: c.webhookUrl ? null : e && e.webhook, last: w.result || (e && e.last) };
+  if (e) {
+    if (e.name !== d.name) renameInRoutes(e.name, d.name);
+    notifyDraft.dests[w.index] = d;
+  } else {
+    notifyDraft.dests.push(d);
+    // the first destination gets every alert to start with; Who gets what can change that
+    if (notifyDraft.dests.length === 1) notifyDraft.routes['*'] = { critical: [d.name], warning: [d.name] };
+  }
+  notifySave().then(function (ok) { if (ok) w.dlg.close(); });
 }
 
 /** Wiring done once at start (event handlers); main.js calls it. */

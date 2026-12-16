@@ -79,7 +79,7 @@ public class ConfigView {
     }
 
     public record CheckView(int index, String instances, String dataspace, String dataset, String table, String freshness,
-                            Double volumeDeviation, Long minRows, Long maxRows, String dateField) { }
+                            Double volumeDeviation, Long minRows, Long maxRows, String dateField, String label) { }
 
     public record OidcView(String issuerUri, String clientId, String clientSecret, String scopes, String usernameClaim) { }
 
@@ -165,7 +165,7 @@ public class ConfigView {
         for (int i = 0; i < c.getChecks().size(); i++) {
             ObsConfig.Check ch = c.getChecks().get(i);
             checks.add(new CheckView(i, ch.getInstances(), ch.getDataspace(), ch.getDataset(), ch.getTable(), Durations.text(ch.getFreshness()),
-                    ch.getVolumeDeviation(), ch.getMinRows(), ch.getMaxRows(), ch.getDateField()));
+                    ch.getVolumeDeviation(), ch.getMinRows(), ch.getMaxRows(), ch.getDateField(), ch.getLabel()));
         }
         return new Overview(config.file().toString(), store.file().toString(), c.getEdition(), Durations.text(c.getInterval()),
                 Durations.text(c.getDataInterval()), c.appName(), ssoView(c.getSecurity().getSso()), th, fs,

@@ -475,6 +475,36 @@ public class ObsStore {
     }
 
     /**
+     * Points of one measure for every subject of one environment over the last {@code minutes} (the record count of each
+     * checked table), as {@link #series} gives each, read in one query: {"<subject>": [[time, value], ...]}.
+     */
+    public synchronized Map<String, List<double[]>> subjectSeries(String instance, String metric, int minutes) {
+        flush();
+        Map<String, List<double[]>> out = new LinkedHashMap<>();
+        long bucketMs = Math.max(1000L, minutes * 60_000L / 300);
+        String sql = "SELECT subject, (ts // " + bucketMs + ") * " + bucketMs + " AS b, AVG(value) FROM ("
+                + "SELECT ts, subject, value FROM samples WHERE instance = ? AND metric = ? AND subject <> '' AND ts >= ? "
+                + "UNION ALL SELECT ts, subject, value FROM samples_1m WHERE instance = ? AND metric = ? AND subject <> '' AND ts >= ?"
+                + ") GROUP BY subject, b ORDER BY subject, b";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            long from = Instant.now().minus(Duration.ofMinutes(minutes)).toEpochMilli();
+            for (int k = 0; k < 2; k++) {
+                ps.setString(1 + 3 * k, instance);
+                ps.setString(2 + 3 * k, metric);
+                ps.setLong(3 + 3 * k, from);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getString(1), x -> new ArrayList<>()).add(new double[] {rs.getDouble(2), rs.getDouble(3)});
+                }
+            }
+        } catch (SQLException e) {
+            LOG.warn("series query failed: {}", e.getMessage());
+        }
+        return out;
+    }
+
+    /**
      * Points for several charts of one environment over the last {@code minutes}, as {@link #series} gives each (no
      * subject), read in one query: one pass over the history instead of one per chart.
      */

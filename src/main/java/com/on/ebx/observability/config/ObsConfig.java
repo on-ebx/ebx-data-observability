@@ -416,6 +416,25 @@ public class ObsConfig {
         private Long minRows;
         /** optional business date field used for freshness instead of the technical update time */
         private String dateField;
+        /** the table's name as people know it (its EBX label, kept when it is picked); blank = the last part of the path */
+        private String label;
+
+        /** The last part of a table path: /root/Personne gives Personne. */
+        public static String lastPart(String table) {
+            if (table == null) {
+                return null;
+            }
+            String t = table.endsWith("/") ? table.substring(0, table.length() - 1) : table;
+            return t.substring(t.lastIndexOf('/') + 1);
+        }
+
+        /** The name shown for this table: its label, else the last part of its path. */
+        public String displayName() {
+            return label != null && !label.isBlank() ? label.trim() : lastPart(table);
+        }
+
+        public String getLabel() { return label; }
+        public void setLabel(String label) { this.label = label; }
 
         public boolean appliesTo(String instanceId) {
             if (instances == null || instances.isBlank() || instances.trim().equals("*")) {

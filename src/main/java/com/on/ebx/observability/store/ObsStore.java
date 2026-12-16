@@ -100,6 +100,11 @@ public class ObsStore {
             // who dismissed a warning, and when (added later: stores made before get the columns here)
             s.execute("ALTER TABLE alerts ADD COLUMN IF NOT EXISTS dismissed_by VARCHAR");
             s.execute("ALTER TABLE alerts ADD COLUMN IF NOT EXISTS dismissed_at BIGINT");
+            s.execute("ALTER TABLE alerts ADD COLUMN IF NOT EXISTS ack_by VARCHAR");
+            s.execute("ALTER TABLE alerts ADD COLUMN IF NOT EXISTS ack_at BIGINT");
+            // every message sent (or not) for the delivery log, the broken-destination warning and the noise report
+            s.execute("CREATE TABLE IF NOT EXISTS deliveries(ts BIGINT, instance VARCHAR, rule_key VARCHAR, alert_id VARCHAR, kind VARCHAR, "
+                    + "recipient VARCHAR, channel VARCHAR, ok BOOLEAN, message VARCHAR)");
             s.execute("CREATE TABLE IF NOT EXISTS proposals(id VARCHAR PRIMARY KEY, ts BIGINT, client VARCHAR, payload VARCHAR, status VARCHAR, decided_by VARCHAR)");
             // per-user screen preferences (the Overview layout)
             s.execute("CREATE TABLE IF NOT EXISTS prefs(username VARCHAR, name VARCHAR, value VARCHAR, updated BIGINT, PRIMARY KEY(username, name))");
@@ -871,8 +876,8 @@ public class ObsStore {
     // ---------------------------------------------------------------- alerts
     public synchronized void saveAlert(Alert a) {
         String sql = "INSERT OR REPLACE INTO alerts (id, instance, environment, rule_key, severity, status, title, detail, first_seen, "
-                + "last_seen, last_notified, resolved_at, occurrences, suppressed_by, dismissed_by, dismissed_at) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                + "last_seen, last_notified, resolved_at, occurrences, suppressed_by, dismissed_by, dismissed_at, ack_by, ack_at) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, a.getId());
             ps.setString(2, a.getInstance());
@@ -890,6 +895,8 @@ public class ObsStore {
             ps.setString(14, a.getSuppressedBy());
             ps.setString(15, a.getDismissedBy());
             setMs(ps, 16, a.getDismissedAt());
+            ps.setString(17, a.getAckBy());
+            setMs(ps, 18, a.getAckAt());
             ps.executeUpdate();
         } catch (SQLException e) {
             LOG.warn("alert save failed: {}", e.getMessage());
@@ -954,7 +961,50 @@ public class ObsStore {
         a.setSuppressedBy(rs.getString("suppressed_by"));
         a.setDismissedBy(rs.getString("dismissed_by"));
         a.setDismissedAt(instMs(rs, "dismissed_at"));
+        a.setAckBy(rs.getString("ack_by"));
+        a.setAckAt(instMs(rs, "ack_at"));
         return a;
+    }
+
+    // ---------------------------------------------------------------- deliveries (notify/DeliveryLog)
+
+    /** One message to one recipient: delivered or not, and what happened. */
+    public record Delivery(long ts, String instance, String ruleKey, String alertId, String kind, String recipient, String channel,
+                           boolean ok, String message) { }
+
+    public synchronized void saveDelivery(Delivery d) {
+        try (PreparedStatement ps = conn.prepareStatement("INSERT INTO deliveries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+            ps.setLong(1, d.ts());
+            ps.setString(2, d.instance());
+            ps.setString(3, d.ruleKey());
+            ps.setString(4, d.alertId());
+            ps.setString(5, d.kind());
+            ps.setString(6, d.recipient());
+            ps.setString(7, d.channel());
+            ps.setBoolean(8, d.ok());
+            ps.setString(9, d.message());
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            LOG.warn("delivery save failed: {}", e.getMessage());
+        }
+    }
+
+    /** The deliveries of the last hours, newest first. */
+    public synchronized List<Delivery> deliveries(int hours, int limit) {
+        List<Delivery> out = new ArrayList<>();
+        String sql = "SELECT * FROM deliveries WHERE ts >= ? ORDER BY ts DESC LIMIT " + Math.min(Math.max(limit, 1), 20000);
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, Instant.now().minus(Duration.ofHours(Math.max(1, hours))).toEpochMilli());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(new Delivery(rs.getLong("ts"), rs.getString("instance"), rs.getString("rule_key"), rs.getString("alert_id"),
+                            rs.getString("kind"), rs.getString("recipient"), rs.getString("channel"), rs.getBoolean("ok"), rs.getString("message")));
+                }
+            }
+        } catch (SQLException e) {
+            LOG.warn("delivery query failed: {}", e.getMessage());
+        }
+        return out;
     }
 
     // ---------------------------------------------------------------- proposals
@@ -1083,12 +1133,14 @@ public class ObsStore {
         }
         try (PreparedStatement a = conn.prepareStatement("DELETE FROM samples WHERE ts < ?");
              PreparedStatement b = conn.prepareStatement("DELETE FROM events WHERE ts < ? AND (source IS DISTINCT FROM '" + AUDIT + "' OR ts < ?)");
-             PreparedStatement c = conn.prepareStatement("DELETE FROM alerts WHERE status NOT IN ('OPEN', 'DISMISSED') AND last_seen < ?")) {
+             PreparedStatement c = conn.prepareStatement("DELETE FROM alerts WHERE status NOT IN ('OPEN', 'DISMISSED') AND last_seen < ?");
+             PreparedStatement d = conn.prepareStatement("DELETE FROM deliveries WHERE ts < ?")) {
             a.setLong(1, cutoff);
             b.setLong(1, cutoff);
             b.setLong(2, auditCutoff);
             c.setLong(1, cutoff);
-            int n = a.executeUpdate() + b.executeUpdate() + c.executeUpdate();
+            d.setLong(1, cutoff);
+            int n = a.executeUpdate() + b.executeUpdate() + c.executeUpdate() + d.executeUpdate();
             if (n > 0) {
                 LOG.info("Purged {} rows older than {}", n, retention);
                 try (Statement cp = conn.createStatement()) {

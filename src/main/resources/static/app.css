@@ -1046,30 +1046,17 @@ svg.vchart.small { height: 120px; }
 .pwbox > .pweye:hover { background: var(--main-soft); color: var(--main); }
 .pwbox > .pweye[aria-pressed="true"] { color: var(--main); }
 
-/* Configuration > Alerts and Notifications (js/notify.js): destination cards, who gets what, the add-destination wizard */
-.ncards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin: 10px 0 12px; }
-.ncard { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
-.nhead { display: flex; align-items: center; gap: 8px; }
-.nhead .nfill { flex: 1; }
-.ndetail { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-.ndetail.bad { color: var(--crit); }
-.nacts { display: flex; gap: 6px; justify-content: flex-end; margin-top: 4px; }
-.nroutes td { vertical-align: top; }
-.nchk { display: inline-flex; align-items: center; gap: 4px; margin: 0 12px 4px 0; white-space: nowrap; }
-.nnone { font-size: 12px; }
-.nroutes tr.nfollow .nchk { opacity: .7; }
-.nsame { font-size: 11px; margin-top: 2px; }
-.nmail { margin-top: 6px; }
-.nmail summary { cursor: pointer; color: var(--main); font-weight: 600; font-size: 13px; }
+/* the add-destination wizard (js/notify.js) and the AI wizard (js/aiwizard.js); the rest of Alerts and Notifications is in notify.css */
 dialog.nwiz { width: min(560px, calc(100vw - 32px)); }
 .nkinds { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .nkind { display: grid !important; grid-template-columns: auto 1fr; grid-template-rows: auto auto; gap: 2px 8px; text-align: left; justify-items: start; padding: 12px !important; height: auto; }
-.nkind svg { grid-row: span 2; align-self: center; }
+.nkind svg, .nkind .nbadge { grid-row: span 2; align-self: center; }
 .nkind .muted { font-weight: 400; font-size: 12px; }
 .nsteps { margin: 4px 0 10px 18px; padding: 0; font-size: 13px; }
 .nsteps li { margin-bottom: 4px; }
 .nwres { min-height: 22px; margin-top: 4px; }
 .nwbar { justify-content: flex-end; margin-top: 12px; }
+.nwbar .nfill { flex: 1; }
 @media (max-width: 600px) { .nkinds { grid-template-columns: 1fr; } }
 
 /* Configuration > AI (js/aisetup.js): status line, model list, advanced settings */

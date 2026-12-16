@@ -236,4 +236,22 @@ class ConfigValidatorTest {
         assertThat(ConfigService.bind(BASE + "obs.server.trusted-proxies=10.0.0.5, proxy.example.com, ::1\n").getServer().trustedProxyList())
                 .containsExactly("10.0.0.5", "::1");
     }
+
+    @Test
+    void peopleRotasAndWindowsAreChecked() throws Exception {
+        String dest = BASE + "obs.mail.host=smtp.example.com\nobs.notify.destinations[0].name=Ops\nobs.notify.destinations[0].type=email\n"
+                + "obs.notify.destinations[0].to=ops@example.com\nobs.people[0].name=Ann\nobs.people[0].email=ann@example.com\n"
+                + "obs.notify.rotas[0].name=Night\nobs.notify.rotas[0].people=Ann\n";
+        String routes = "obs.notify.routes[0].environment-type=*\nobs.notify.routes[0].critical=Ops, Night, Ann\n";
+        assertThat(has(validate(dest + routes), ConfigValidator.Level.ERROR, "obs.notify")).isFalse();
+        assertThat(has(validate(dest + routes), ConfigValidator.Level.ERROR, "obs.people")).isFalse();
+        assertThat(has(validate(dest + "obs.notify.routes[0].critical=Nobody\n"), ConfigValidator.Level.ERROR, "routes[0].critical")).isTrue();
+        assertThat(has(validate(dest + "obs.notify.rotas[1].name=Day\nobs.notify.rotas[1].people=Zed\n"), ConfigValidator.Level.ERROR, "rotas[1].people")).isTrue();
+        assertThat(has(validate(dest + "obs.notify.maintenance[0].weekly=sometimes\n"), ConfigValidator.Level.ERROR, "maintenance[0]")).isTrue();
+        assertThat(has(validate(dest + "obs.notify.maintenance[0].weekly=SUN 02:00-04:00\n"), ConfigValidator.Level.ERROR, "maintenance[0]")).isFalse();
+        assertThat(has(validate(dest + "obs.notify.wait.dsik=5m\n"), ConfigValidator.Level.WARNING, "wait.dsik")).isTrue();
+        assertThat(has(validate(dest + "obs.server.public-url=obs.example.com\n"), ConfigValidator.Level.ERROR, "public-url")).isTrue();
+        assertThat(has(validate(dest + "obs.notify.mode=expert\n"), ConfigValidator.Level.WARNING, "obs.notify.mode")).isTrue();
+        assertThat(has(validate(dest + "obs.notify.mode=advanced\n"), ConfigValidator.Level.WARNING, "obs.notify.mode")).isFalse();
+    }
 }

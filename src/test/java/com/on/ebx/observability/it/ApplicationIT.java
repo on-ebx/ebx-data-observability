@@ -319,6 +319,48 @@ class ApplicationIT {
         }
     }
 
+    /**
+     * People, rotas and the checking tools are for administrators; My notifications and acknowledging are for every
+     * signed-in person, each for themselves; viewers never see the people's addresses.
+     */
+    @Test
+    void peopleAndToolsForAdministratorsMyNotificationsForEveryone() throws Exception {
+        Map<String, Object> form = Map.of("destinations", List.of(), "routes", List.of(Map.of("environmentType", "*", "critical", List.of("Vic"), "warning", List.of())),
+                "people", List.of(Map.of("name", "Vic", "email", "vic@example.com", "login", "viewer", "language", "fr")),
+                "rotas", List.of(Map.of("name", "Night", "people", "Vic")), "mode", "advanced");
+        try {
+            assertThat(viewer().put("/api/v1/admin/notify", form).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+            assertThat(admin().put("/api/v1/admin/notify", form).getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(mapper.readTree(admin().getForObject("/api/v1/notify")).path("people").get(0).path("email").asString()).isEqualTo("vic@example.com");
+            String viewerView = viewer().getForObject("/api/v1/notify");
+            assertThat(viewerView).doesNotContain("vic@example.com");
+            assertThat(mapper.readTree(viewerView).path("rotas").get(0).path("onCallNow").asString()).isEqualTo("Vic");
+
+            for (String path : List.of("/api/v1/admin/notify/log", "/api/v1/admin/notify/noise", "/api/v1/admin/notify/who?environment=it")) {
+                assertThat(viewer().getForEntity(path).getStatusCode()).as(path).isEqualTo(HttpStatus.FORBIDDEN);
+                assertThat(admin().getForEntity(path).getStatusCode()).as(path).isEqualTo(HttpStatus.OK);
+            }
+            JsonNode who = mapper.readTree(admin().getForObject("/api/v1/admin/notify/who?environment=it&rule=ebx-down&severity=CRITICAL"));
+            assertThat(who.get(0).path("recipient").asString()).isEqualTo("vic@example.com");
+            JsonNode preview = mapper.readTree(admin().getForObject("/api/v1/admin/notify/preview?environment=it&language=fr&type=slack"));
+            assertThat(preview.path("subject").asString()).startsWith("[CRITICAL] TEST");
+            assertThat(preview.path("text").asString()).contains("Que faire");
+
+            assertThat(anonymous().getForEntity("/api/v1/me/notifications").getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+            Res mine = viewer().put("/api/v1/me/notifications", Map.of("quietHours", "22:00-07:00"));
+            assertThat(mine.getStatusCode()).isEqualTo(HttpStatus.OK);
+            JsonNode me = mapper.readTree(mine.getBody());
+            assertThat(me.path("person").path("name").asString()).isEqualTo("Vic");
+            assertThat(me.path("prefs").path("quietHours").asString()).isEqualTo("22:00-07:00");
+            assertThat(viewer().put("/api/v1/me/notifications", Map.of("quietHours", "late")).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+            assertThat(viewer().postForEntity("/api/v1/me/mutes", Map.of("what", "env", "value", "it", "hours", 2)).getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(mapper.readTree(viewer().getForObject("/api/v1/me/notifications")).path("prefs").path("mutes").get(0).path("value").asString()).isEqualTo("it");
+            assertThat(viewer().postForEntity("/api/v1/me/alerts/nope/ack", Map.of()).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        } finally {
+            admin().put("/api/v1/admin/notify", Map.of("destinations", List.of(), "routes", List.of(), "people", List.of(), "rotas", List.of(), "mode", "standard"));
+        }
+    }
+
     /** Configuration > AI: the status line for everyone, without addresses; listing models and testing for administrators. */
     @Test
     void aiStatusIsForEveryoneAndModelListsForAdministrators() throws Exception {

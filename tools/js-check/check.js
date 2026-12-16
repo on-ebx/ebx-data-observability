@@ -6,9 +6,12 @@
  *  - top-level names are unique across all modules (they are joined into one scope for the browser);
  *  - the texts people see in the modules listed in TRANSLATED have a translation key (messages.properties);
  *  - the translation of whole screens (fields.js) keeps sentences whole.
- * Run: npm install && node check.js        Exit code 1 when something is wrong.
+ * Run: npm install && node check.js        Exit code 1 when something is wrong. Needs Node 20.19 or later (22 recommended).
  */
-const fs = require('fs'), path = require('path'), acorn = require('acorn'), escope = require('eslint-scope');
+// eslint-scope 9 may be an ES module only: Node 20.19+ / 22.12+ load it with require; its functions are on the module
+// itself or on its default export
+const fs = require('fs'), path = require('path'), acorn = require('acorn'), escopeModule = require('eslint-scope');
+const escope = escopeModule.analyze ? escopeModule : escopeModule.default;
 const dir = path.join(__dirname, '../../src/main/resources/static/js');
 const BROWSER = new Set(('window document location navigator localStorage sessionStorage console fetch URL URLSearchParams Promise JSON Math Date Number String Boolean Array Object '
   + 'Error TypeError RegExp Map Set WeakMap Symbol Intl Event CustomEvent Node NodeFilter Element HTMLElement getComputedStyle requestAnimationFrame cancelAnimationFrame '

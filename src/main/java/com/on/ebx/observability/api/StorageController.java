@@ -5,6 +5,7 @@ import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
 import com.on.ebx.observability.store.ObsStore;
 import com.on.ebx.observability.web.WebServerConfig;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -113,12 +114,14 @@ public class StorageController {
 
     // ---------------------------------------------------------------- web server ports (applied at start)
     @GetMapping("/admin/server")
-    public Map<String, Object> server() {
+    public Map<String, Object> server(HttpServletRequest req) {
         ObsConfig.Server srv = config.get().getServer();
         ObsConfig.Https https = srv.getHttps();
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("port", config.filePort());   // the file's value: a --port given at start is in "overrides"
         out.put("address", srv.getAddress());
+        out.put("contextPath", srv.getContextPath());
+        out.put("runningContextPath", req.getContextPath());   // what this run serves under ("" = the root)
         out.put("httpEnabled", srv.getHttp().isEnabled());
         out.put("httpsEnabled", https.isEnabled());
         out.put("httpsPort", https.getPort());

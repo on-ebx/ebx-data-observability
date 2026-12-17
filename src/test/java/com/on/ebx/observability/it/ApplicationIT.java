@@ -80,6 +80,8 @@ class ApplicationIT {
                 "obs.edition=full",
                 "obs.home=" + d + "/home",
                 "obs.interval=1h",
+                // at the root of the port (the default is /ebx-observability: ContextPathIT)
+                "obs.server.context-path=/",
                 "obs.instances[0].id=it",
                 "obs.instances[0].environment=test",
                 "obs.instances[0].base-url=" + ebx.baseUrl(),
@@ -236,7 +238,7 @@ class ApplicationIT {
         HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
         String base = "http://localhost:" + port;
         String old = "Basic " + Base64.getEncoder().encodeToString("olduser:old-password".getBytes(StandardCharsets.UTF_8));
-        for (String open : new String[] {"/signin.html", "/setup.html", "/setup.js", "/fields.js", "/i18n/messages.properties"}) {
+        for (String open : new String[] {"/signin.html", "/startup", "/setup.html", "/setup.js", "/fields.js", "/i18n/messages.properties"}) {
             HttpResponse<String> r = http.send(HttpRequest.newBuilder(URI.create(base + open)).header("Authorization", old).build(),
                     HttpResponse.BodyHandlers.ofString());
             assertThat(r.statusCode()).as(open).isEqualTo(200);

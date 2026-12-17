@@ -8,7 +8,7 @@
 #
 # What is released is main as it is on the remote (origin/main), not the branch checked out here:
 #   - the version is <version> of pom.xml on origin/main (not a -SNAPSHOT), the tag is v<version>;
-#   - its release notes are the "### <version>" section of README.md on origin/main (required);
+#   - its release notes are the "## <version>" section of docs/release-notes.md on origin/main (required);
 #   - the tag must not exist yet, here or on the remote; a local main with commits not on the remote stops it;
 #   - when the GitHub CLI (gh) is signed in: the last build of main must have passed, then the release is created
 #     with the notes and the zip built from the tag (mvn package, tests skipped: the build of main ran them).
@@ -59,7 +59,7 @@ TAG="v$VERSION"
 git rev-parse --verify --quiet "refs/tags/$TAG" >/dev/null && fail "tag $TAG already exists here ($(git rev-parse --short "$TAG^{commit}")). Raise <version> in pom.xml for a new release."
 [ -n "$(git ls-remote --tags origin "refs/tags/$TAG")" ] && fail "tag $TAG already exists on origin."
 
-# release notes: the "### <version>" section of README.md, up to the next ### or ## title
+# release notes: the "## <version>" section of docs/release-notes.md, up to the next ## or # title
 NOTES_FILE="$(mktemp)"
 TAG_FILE="$(mktemp)"
 WORKTREE=""
@@ -68,12 +68,12 @@ cleanup() {
   if [ -n "$WORKTREE" ]; then git worktree remove --force "$WORKTREE" >/dev/null 2>&1; rm -rf "$WORKTREE"; fi
 }
 trap cleanup EXIT
-git show "$SHA:README.md" | awk -v v="### $VERSION" '
+git show "$SHA:docs/release-notes.md" | awk -v v="## $VERSION" '
   $0 == v {on=1; next}
-  on && (/^### / || /^## /) {exit}
+  on && (/^## / || /^# /) {exit}
   on {line[++n] = $0}
   END {while (n > 0 && line[n] ~ /^[[:space:]]*$/) n--; for (i = 1; i <= n; i++) print line[i]}' | sed -e '/./,$!d' > "$NOTES_FILE"
-[ -s "$NOTES_FILE" ] || fail "README.md on origin/main has no \"### $VERSION\" section under Release notes: write the release notes first."
+[ -s "$NOTES_FILE" ] || fail "docs/release-notes.md on origin/main has no \"## $VERSION\" section: write the release notes first."
 
 # the last build of main (GitHub Actions), when the GitHub CLI can tell
 GH=no
@@ -101,7 +101,7 @@ if [ "$GH" = yes ]; then
 elif [ "$GITHUB" = yes ]; then
   echo "  GitHub       no signed-in GitHub CLI (gh): the release page is created by hand afterwards"
 fi
-echo "  Notes        $(wc -l < "$NOTES_FILE" | tr -d ' ') lines from README.md, starting:"
+echo "  Notes        $(wc -l < "$NOTES_FILE" | tr -d ' ') lines from docs/release-notes.md, starting:"
 head -5 "$NOTES_FILE" | cut -c1-110 | sed 's/^/                 /'
 echo
 if [ "$YES" != yes ]; then
@@ -121,7 +121,7 @@ echo "Pushed $TAG ($(git rev-parse --short "$SHA"))."
 if [ "$GH" != yes ]; then
   echo
   echo "Create the release page: https://github.com/$REPO/releases/new?tag=$TAG"
-  echo "  title: EBX Observability $VERSION; notes: the \"### $VERSION\" section of README.md;"
+  echo "  title: EBX Observability $VERSION; notes: the \"## $VERSION\" section of docs/release-notes.md;"
   echo "  attach target/ebx-data-observability-$VERSION.zip, built with mvn clean package from the tag."
   exit 0
 fi

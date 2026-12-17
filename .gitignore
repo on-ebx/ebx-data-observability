@@ -34,3 +34,8 @@ src/main/dist/ebx-data-observability.run*
 /ebx-data-observability.properties
 /ebx-data-observability.run*
 thread_dump_*.txt
+
+# results of local tools (tools/*), never committed
+tools/*/out/
+tools/*/node_modules/
+/ui-perf*.json

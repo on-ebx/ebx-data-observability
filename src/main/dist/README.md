@@ -67,8 +67,8 @@ The first start prints two addresses:
 
 ```
 First start: open the guided setup
-  on this machine:      http://localhost:48090/setup.html
-  from another machine: http://monitor-01:48090/setup.html?token=3f9c...e1
+  on this machine:      http://localhost:48090/ebx-observability/startup
+  from another machine: http://monitor-01:48090/ebx-observability/startup?token=3f9c...e1
 ```
 
 No desktop in the terminal (SSH, a server): the script prints the address to open instead of opening a browser.
@@ -127,6 +127,9 @@ history stay: they are in `ebx-data-observability.properties` and `observability
 
 ### 1.2.0
 
+- **New:** the dashboard is at `http://<host>:48090/ebx-observability/` and the first-run setup at
+  `/ebx-observability/startup`; the old addresses at the root send you on. `obs.server.context-path` changes the path
+  (`/` = the root of the port, as before); the scripts follow it.
 - **Improved:** starts on Windows, Linux and macOS alike: a Java 17 or later is found in the usual install folders when
   the one on the PATH is older; Finder double-click files on macOS; every build starts, checks and stops the package on
   all three.

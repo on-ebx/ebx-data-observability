@@ -5,6 +5,6 @@
 # the release package (src/main/dist/start.sh) on the project folder: its settings file,
 # start-options.properties (port=, home=) and data folder. --port / --home (or OBS_PORT / OBS_HOME)
 # win over start-options.properties for one run.
-. "$(dirname "$0")/build-if-needed.sh" || exit 1
+. "$(dirname "$0")/build.sh" || exit 1
 OBS_BASE="$ROOT"; export OBS_BASE
 exec sh "$ROOT/src/main/dist/start.sh" "$@"

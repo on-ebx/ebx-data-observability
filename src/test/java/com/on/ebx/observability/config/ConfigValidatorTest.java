@@ -263,4 +263,23 @@ class ConfigValidatorTest {
         assertThat(has(validate(BASE + "obs.instances[0].license.warning-days=90\nobs.instances[0].license.critical-days=30\n"),
                 ConfigValidator.Level.WARNING, "license")).isFalse();
     }
+
+    @Test
+    void theContextPathIsCleanedAndAWrongOneIsReported() throws Exception {
+        assertThat(ObsConfig.Server.cleanContextPath(null)).isEmpty();
+        assertThat(ObsConfig.Server.cleanContextPath(" / ")).isEmpty();
+        assertThat(ObsConfig.Server.cleanContextPath("ebx-observability")).isEqualTo("/ebx-observability");
+        assertThat(ObsConfig.Server.cleanContextPath("/ebx-observability//")).isEqualTo("/ebx-observability");
+        assertThat(ObsConfig.Server.cleanContextPath("/tools/obs_1.2~x")).isEqualTo("/tools/obs_1.2~x");
+        for (String wrong : new String[] {"/a b", "/../x", "/a//b", "/.hidden", "/a?b", "/a#b", "/é", "/a\\b", "http://host/x"}) {
+            assertThat(ObsConfig.Server.cleanContextPath(wrong)).as(wrong).isNull();
+        }
+        assertThat(has(validate(BASE + "obs.server.context-path=/ebx-observability/\n"), ConfigValidator.Level.ERROR, "context-path")).isFalse();
+        assertThat(has(validate(BASE), ConfigValidator.Level.ERROR, "context-path")).isFalse();
+        // not set: /ebx-observability; set blank or to /: the root of the port
+        assertThat(ConfigService.bind(BASE).getServer().getContextPath()).isEqualTo("/ebx-observability");
+        assertThat(ObsConfig.Server.cleanContextPath(ConfigService.bind(BASE + "obs.server.context-path=\n").getServer().getContextPath())).isEmpty();
+        assertThat(ObsConfig.Server.cleanContextPath(ConfigService.bind(BASE + "obs.server.context-path=/\n").getServer().getContextPath())).isEmpty();
+        assertThat(has(validate(BASE + "obs.server.context-path=/ebx observability\n"), ConfigValidator.Level.ERROR, "obs.server.context-path")).isTrue();
+    }
 }

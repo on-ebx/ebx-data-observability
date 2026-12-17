@@ -3,6 +3,8 @@
 export var state = { cache: {}, fleet: null, me: { admin: false }, selected: null, tab: 'overview', range: 5, cfg: null, editingId: null, timer: null,
   pick: { env: null, space: null, set: null, chosen: {} } };
 export var $ = function (id) { return document.getElementById(id); };
+/** The address of this service as the browser sees it, with its path (obs.server.context-path), without a trailing /. */
+export function appBase() { return location.origin + location.pathname.replace(/\/[^\/]*$/, ''); }
 export var RANGES = [[5, '5 min'], [60, '1 h'], [120, '2 h'], [300, '5 h'], [720, '12 h'], [1440, '1 day'], [10080, '7 days'], [43200, '1 month']];
 // ------------------------------------------------------------------ helpers
 export function esc(v) {

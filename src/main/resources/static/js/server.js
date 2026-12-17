@@ -6,12 +6,18 @@ import { renderWarnings } from './fleet.js';
 
 // server ports and storage
 export function size(b) { return b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : (b || 0) + ' B'; }
+/** An address this run answers on: scheme, this host, port and path (obs.server.context-path). */
+function runningLink(scheme, port, ctx) {
+  var u = scheme + '://' + location.hostname + ':' + port + ctx + '/';
+  return '<a href="' + esc(u) + '">' + esc(u) + '</a>';
+}
 export function loadServer() {
   loadAbout();   // the About panel at the top of this pane
   api('GET', 'api/v1/admin/server').then(function (r) {
     var now = [];
-    if (r.runningHttp) now.push('<a href="http://' + location.hostname + ':' + r.runningHttp + '/">http://' + esc(location.hostname) + ':' + esc(r.runningHttp) + '</a>');
-    if (r.runningHttps) now.push('<a href="https://' + location.hostname + ':' + r.runningHttps + '/">https://' + esc(location.hostname) + ':' + esc(r.runningHttps) + '</a>');
+    var ctx = r.runningContextPath || '';
+    if (r.runningHttp) now.push(runningLink('http', r.runningHttp, ctx));
+    if (r.runningHttps) now.push(runningLink('https', r.runningHttps, ctx));
     var ov = r.overrides || {};
     $('srvNow').innerHTML = '<span class="ic">' + ic('globe', 'sm') + '</span><span class="k">Running now</span><span class="v">' + (now.join(' · ') || '-') + '</span>' +
       (ov['obs.server.port'] || ov['obs.home'] ? '<div class="hint" style="grid-column:1/-1">Given at start, over the settings file: ' +
@@ -20,7 +26,7 @@ export function loadServer() {
         'The port below applies only when neither sets one.</div>' :
         r.startOptions ? '<div class="hint" style="grid-column:1/-1">The start scripts take the port and the data folder from <code>' + esc(r.startOptions) +
         '</code> when it sets them; change them there, then restart.</div>' : '');
-    $('srvHttpOn').checked = r.httpEnabled; $('srvPort').value = r.port; $('srvAddr').value = r.address || '';
+    $('srvHttpOn').checked = r.httpEnabled; $('srvPort').value = r.port; $('srvAddr').value = r.address || ''; $('srvCtx').value = r.contextPath || '';
     $('srvHttpsOn').checked = r.httpsEnabled; $('srvHttpsPort').value = r.httpsPort; $('srvRedirect').checked = r.redirectHttp;
     $('srvKs').value = r.keyStore || ''; $('srvKsType').value = r.keyStoreType || 'PKCS12'; $('srvAlias').value = r.keyAlias || '';
     $('embSites').value = r.embedSites || ''; $('embCross').checked = !!r.embedCrossSite;
@@ -44,7 +50,7 @@ export function loadServer() {
 /** Wiring done once at start (event handlers, timers); main.js calls it. */
 export function init() {
   $('srvSave').onclick = function () {
-    var v = { 'obs.server.port': val('srvPort'), 'obs.server.address': val('srvAddr'), 'obs.server.http.enabled': String($('srvHttpOn').checked),
+    var v = { 'obs.server.port': val('srvPort'), 'obs.server.address': val('srvAddr'), 'obs.server.context-path': val('srvCtx'), 'obs.server.http.enabled': String($('srvHttpOn').checked),
       'obs.server.https.enabled': String($('srvHttpsOn').checked), 'obs.server.https.port': val('srvHttpsPort'), 'obs.server.https.redirect-http': String($('srvRedirect').checked),
       'obs.server.https.key-store': val('srvKs'), 'obs.server.https.key-store-type': $('srvKsType').value, 'obs.server.https.key-alias': val('srvAlias') };
     if (!$('srvHttpOn').checked && !$('srvHttpsOn').checked) { toast('Keep HTTP or HTTPS on, or the dashboard cannot be reached', true); return; }

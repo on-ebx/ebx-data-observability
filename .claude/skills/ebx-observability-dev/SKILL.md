@@ -70,14 +70,14 @@ Re-read "Rules for security" in `AGENTS.md`. Reuse the existing pieces instead o
 Update every place that describes the change, in the same words:
 
 - `README.md` (feature section, settings table, endpoints, tests, layout)
-- **Release notes** in `README.md`: a line under the next version (New, Improved, Fixed; Upgrading when an
+- **Release notes** in `docs/release-notes.md`: a line under the next version (New, Improved, Fixed; Upgrading when an
   administrator must do or know something); the short list in `src/main/dist/README.md`; and, for what people see on
   the screens, the Release notes chapter of the user guide and of the online guide
 - `src/main/dist/README.md` when the release package or its scripts change
 - `static/js/README.md` when a module is added or its purpose changes
 - the settings template
 - the user guide `docs/EBX Observability - User Guide.docx`: edit it in its own Word template (same styles, tables
-  and captions); then regenerate `EBX Observability - User Guide.pdf` at the root
+  and captions); then regenerate `docs/EBX Observability - User Guide.pdf`
   (`soffice --headless --convert-to pdf`), and check that the table of contents page numbers still match the PDF
 - the online user guide (ask the project owner, who keeps its link)
 

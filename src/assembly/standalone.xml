@@ -41,9 +41,9 @@
                 <include>service/**</include>
             </includes>
         </fileSet>
-        <!-- the user guide, from the project folder (left out, without failing the build, when it is not there) -->
+        <!-- the user guide, from docs/ (left out, without failing the build, when it is not there) -->
         <fileSet>
-            <directory>${project.basedir}</directory>
+            <directory>${project.basedir}/docs</directory>
             <outputDirectory>.</outputDirectory>
             <includes>
                 <include>EBX Observability - User Guide.pdf</include>

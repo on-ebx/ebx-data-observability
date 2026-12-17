@@ -120,7 +120,7 @@ Messages are built so a person can act on them, and so a bad hour does not fill 
 | Setting | Meaning |
 |---|---|
 | `obs.notify.mode` | `standard` (default: destinations, routes, digest and repeat; every other notification setting at its default) or `advanced` |
-| `obs.server.public-url` | The address people open this service with, for the links in messages; empty = no links |
+| `obs.server.public-url` | The address people open this service with, for the links in messages, with its path when `obs.server.context-path` is set; empty = no links |
 | `obs.notify.routes[n].delivery.<kind>` | `now`, `digest` or `dashboard` for one kind of alert (`ebx`, `database`, `memory`, `threads`, `disk`, `license`, `logs`, `data`, `failover`, `other`) |
 | `obs.notify.destinations[n].language`, `.weekly-summary` | The language of its messages (`en`, `fr`, `es`); gets the weekly summary |
 | `obs.notify.wait.<kind>` | Wait before the first message of that kind of alert (0) |
@@ -211,7 +211,7 @@ This produces `target/ebx-data-observability.jar` and runs the unit tests.
 
 When the release is merged to main and its build has passed, run `scripts\release.cmd` (Windows) or `scripts/release.sh` (Linux, macOS). It releases main as it is on GitHub, not the branch checked out:
 
-- the version is `<version>` of `pom.xml` on main (not a `-SNAPSHOT`), the tag `v<version>`, and its notes the `### <version>` section of the release notes below;
+- the version is `<version>` of `pom.xml` on main (not a `-SNAPSHOT`), the tag `v<version>`, and its notes the `## <version>` section of [docs/release-notes.md](docs/release-notes.md);
 - it stops, changing nothing, when the tag already exists, the notes are missing, the local main has commits not pushed, or the last build of main failed;
 - after you confirm, it tags main, pushes the tag and, with the GitHub CLI (`gh`) signed in, creates the release on the [releases page](https://github.com/on-ebx/ebx-data-observability/releases) with those notes and the release zip built from the tag. Without `gh` it prints the address to create the release by hand.
 
@@ -647,6 +647,7 @@ Section 2 of the properties file, or Configuration → **Server and storage**. P
 |---|---|---|
 | `obs.server.port` | `48090` | HTTP port of the dashboard (`port=` in `start-options.properties`, or `--port` at start, wins over it) |
 | `obs.server.address` | all | Address to listen on; `127.0.0.1` = this machine only |
+| `obs.server.context-path` | `/ebx-observability` | Path of the dashboard on its port; `/` = the root of the port (see below) |
 | `obs.server.trusted-proxies` | | IP addresses of the reverse proxies in front of the service (comma separated). Only from these are `X-Forwarded-For`, `-Proto`, `-Host` and `-Port` used: the client address (password throttle) and the public address (sign-in). Without it, a request relayed by a proxy is never taken as coming from this machine |
 | `obs.server.https.enabled` | `false` | Adds HTTPS |
 | `obs.server.https.port` | `8443` | HTTPS port |
@@ -658,6 +659,14 @@ Section 2 of the properties file, or Configuration → **Server and storage**. P
 | `obs.server.http.enabled` | `true` | `false` = HTTPS only |
 
 A test certificate: `keytool -genkeypair -alias obs -keyalg RSA -keysize 2048 -validity 825 -storetype PKCS12 -dname "CN=localhost" -keystore C:/on/ebx/observability/secrets/obs-https.p12`. If the key store cannot be opened, the service still starts: HTTPS stays off, the dashboard stays on HTTP, and the screen shows why.
+
+**Path of the dashboard (`obs.server.context-path`).** The dashboard is at `http://<host>:48090/ebx-observability/`, next to EBX's own paths (`/ebx`, `/ebx-ui`) behind a reverse proxy or on a shared host; the first-run setup at `http://<host>:48090/ebx-observability/startup`. Everything is under that path: the pages, the API (`/ebx-observability/api/v1/...`), health (`/ebx-observability/actuator/health`), Prometheus (`/ebx-observability/actuator/prometheus`) and MCP (`/ebx-observability/mcp`). At the root of the port, `/` and `/startup` send you on to the path (old bookmarks keep working); nothing else answers there. Change the path with `obs.server.context-path` (or **Path of the dashboard** in Configuration → **Server and storage**), then restart; `/` (or an empty value) puts the dashboard back at the root of its port. The start, stop, status and restart scripts read it from the settings file, so they check health and open the browser on the right address. When you change it, also:
+
+- **Single sign-on:** register the new sign-in and sign-out addresses at the identity provider. Configuration → **Sign-in** shows them with the path.
+- **Links in alert messages:** use the same path in `obs.server.public-url` (`https://observability.company.com/ebx-observability`).
+- **Prometheus, MCP clients, load balancer health checks:** use the same path in their addresses.
+
+Letters, digits, `-`, `_`, `.`, `~` and `/` are accepted (no part may start with a dot); a trailing `/` is ignored. A path that is not valid is reported on the Configuration screen and the dashboard then stays at the root of its port.
 
 ### Showing the dashboard inside EBX (iframe)
 
@@ -737,7 +746,7 @@ The defaults suit dozens of environments checked every 5 s with many people watc
 
 ## First start: guided setup
 
-No settings file yet? Double-click **Start EBX Observability.cmd**. The browser opens a four-step setup instead of the dashboard:
+No settings file and no data folder yet? Double-click **Start EBX Observability.cmd** in the `launch` folder: it creates `observability-data` and the browser opens a four-step setup at `http://localhost:48090/ebx-observability/startup` instead of the dashboard:
 
 1. **Welcome**: choose the admin password (and, if you like, a read-only one) and what to watch: EBX health, or EBX health and business data.
 2. **Your EBX**: the EBX servers running on this machine are found and filled in (address, log folders, ebx.properties, memory monitoring, whether the database can be checked). Type the EBX user and password, then click **Test** on each server, or add a server by hand. **Next** waits until every server has been tested; each card says **Not tested**, **Works** or **Did not answer**, and changing its address, user, password, folders or memory settings asks for a new test. A server that did not answer can still be kept: it shows as down until it answers.
@@ -770,7 +779,7 @@ The texts are in message files under `src/main/resources/static/i18n/`:
 
 ## Start, stop, restart
 
-Double-click in the project folder:
+Double-click in the `launch` folder of the project:
 
 | File | What it does |
 |---|---|
@@ -790,7 +799,7 @@ What the start scripts check, so a start never fails silently:
 - `restart.sh` runs `stop.sh` and `start.sh` through `sh`, so it works even where the scripts lost their execute permission.
 - **Restart rebuilds when the sources changed.** From the project folder, `scripts\restart.cmd` (and **Restart EBX Observability.cmd**, `scripts/restart.sh`, the macOS `.command`) stops the service, then, when a file under `src/` or `pom.xml` is newer than `target/ebx-data-observability.jar` (a `git pull`, another branch, an edit), runs `mvn clean install` before starting again, tests included (a few minutes), so the restart runs the new code. Set `OBS_SKIP_TESTS=1` to skip the tests. Nothing changed: it starts the same jar at once. If Maven is missing or the build or a test fails, the service stays stopped and the window says what to run. The release package's own restart scripts do not build.
 
-**Port, data folder and memory: `start-options.properties`.** The project folder has a small file read by every start, stop, status and restart script and by the double-click files:
+**Port, data folder and memory: `launch/start-options.properties`.** A small file next to the double-click files, read by every start, stop, status and restart script:
 
 ```
 port=48090
@@ -798,9 +807,9 @@ home=observability-data
 java-options=-Xms256m -Xmx1g
 ```
 
-It holds the defaults; change a value and restart. Its values win over `obs.server.port` and `obs.home` of `ebx-data-observability.properties`; empty a value (`port=`) to use the settings file instead. A relative `home` is inside the project folder. `java-options` are the Java options of the service: `-Xmx` is the most memory it may use (2 GB by default; keep it above `obs.store.memory-limit`). Stop and status find the service in the folder the file names.
+It holds the defaults; change a value and restart. Its values win over `obs.server.port` and `obs.home` of `ebx-data-observability.properties`; empty a value (`port=`) to use the settings file instead. A relative `home` is inside the project folder: `home=observability-data` is the `observability-data` folder at the project root, the same folder as before the double-click files moved to `launch`. `java-options` are the Java options of the service: `-Xmx` is the most memory it may use (1 GB by default; keep it above `obs.store.memory-limit`). Stop and status find the service in the folder the file names.
 
-For a single run, `--port` / `--home` win over the file, e.g. `scripts\start.cmd --port 9090 --home D:\obs-data`, `"Start EBX Observability.cmd" --port 9090` or `scripts/start.sh --port 9090` (or the environment variables `OBS_PORT` / `OBS_HOME`; `OBS_JAVA_OPTS` for the Java options). The start script notes them in `ebx-data-observability.run.cmd` (`.run` on Linux and macOS), so stop and status find that run and a plain restart keeps them; a plain start goes back to `start-options.properties`. Configuration → **Server and storage** names the file and shows when the running port or folder came from it. Started directly with Java, the file is not read: use `java -Dobs.server.port=9090 -Dobs.home=D:/obs-data -jar target/ebx-data-observability.jar`.
+For a single run, `--port` / `--home` win over the file, e.g. `scripts\start.cmd --port 9090 --home D:\obs-data`, `"launch\Start EBX Observability.cmd" --port 9090` or `scripts/start.sh --port 9090` (or the environment variables `OBS_PORT` / `OBS_HOME`; `OBS_JAVA_OPTS` for the Java options). The start script notes them in `ebx-data-observability.run.cmd` (`.run` on Linux and macOS), so stop and status find that run and a plain restart keeps them; a plain start goes back to `start-options.properties`. Configuration → **Server and storage** names the file and shows when the running port or folder came from it. Started directly with Java, the file is not read: use `java -Dobs.server.port=9090 -Dobs.home=D:/obs-data -jar target/ebx-data-observability.jar`.
 
 Other settings file: `set OBS_CONFIG=C:\path\my.properties` before starting. To run it as a Windows service or a systemd unit, see the `service` folder.
 
@@ -808,7 +817,8 @@ Other settings file: `set OBS_CONFIG=C:\path\my.properties` before starting. To 
 
 | Path | Who | Purpose |
 |---|---|---|
-| `/` | viewer | Live dashboard, alerts, events, known issues, configuration |
+| `/` | viewer | Live dashboard, alerts, events, known issues, configuration. Every path in this table is under `/ebx-observability` (`obs.server.context-path`) |
+| `/startup` | open (this machine, or the setup token) | First-run setup (`setup.html`) |
 | `/api/v1/...` | viewer (GET) / admin (changes) | Same data as JSON. Viewers get `/api/v1/config` without addresses, accounts, folders, secret references or recipients |
 | `POST /api/v1/ai/summary?instance=`, `POST /api/v1/ai/explain/{alertId}` | viewer | AI summary of the fleet or one environment, and explanation of an alert (POST: they spend the daily token budget) |
 | `GET /api/v1/series?metric=&instances=&minutes=` | viewer | One measure for up to 20 environments in one request (My views) |
@@ -839,7 +849,7 @@ Other settings file: `set OBS_CONFIG=C:\path\my.properties` before starting. To 
 ```yaml
 scrape_configs:
   - job_name: ebx-observability
-    metrics_path: /actuator/prometheus
+    metrics_path: /ebx-observability/actuator/prometheus
     authorization:
       credentials_file: /etc/prometheus/ebx-obs.token   # the value of obs.metrics.prometheus.token
     static_configs:
@@ -899,7 +909,7 @@ The MCP server is on by default (`obs.ai.mcp.enabled=true`; `false` turns it off
   "mcpServers": {
     "ebx-observability": {
       "command": "npx",
-      "args": ["-y", "mcp-remote", "http://localhost:48090/mcp", "--header", "Authorization: Bearer ${OBS_MCP_TOKEN_CLAUDE}"],
+      "args": ["-y", "mcp-remote", "http://localhost:48090/ebx-observability/mcp", "--header", "Authorization: Bearer ${OBS_MCP_TOKEN_CLAUDE}"],
       "env": { "OBS_MCP_TOKEN_CLAUDE": "same-token-as-the-service" }
     }
   }
@@ -1030,109 +1040,8 @@ SOC 2 is a report on an organisation's controls, issued by an auditor; a tool ca
 
 ## Release notes
 
-The version is the one in `pom.xml`, the name of the release zip (`ebx-data-observability-<version>.zip`) and the release tag (`v<version>`). Every change adds its line here, under the next version, in the same words as the screens.
-
-### 1.2.0
-
-**New**
-
-- **EBX license:** the days left and the end date of each environment's EBX license, on its card and, large in a green, orange or red circle, in the bar at the top of its details, read from `kernel.log`. An evaluation or trial license warns 15 days before its end and turns critical 7 days before; an enterprise license, 180 and 60 days before (an expired or missing license is critical); limits in **Configuration → Monitoring**, and per environment in its wizard. See [License and start-up time of EBX](#license-and-start-up-time-of-ebx).
-- **EBX start-up time:** the last start-up and the average of the last 10, in the **Platform** panel; while EBX starts, the card says how long it usually takes. New metrics `ebx_obs_license_days_left`, `ebx_obs_startup_seconds` and `ebx_obs_startup_average_seconds`.
-- **MCP server on or off** from **Configuration → AI** (administrators), at once, without a restart.
-- **Stuck requests:** a request waiting for the repository database, a lock or an outside call for more than 5 minutes raises a warning (critical when many), and the new **Stuck threads and long tasks** panel says what each waits on, where, and its stack. Long work is shown there for information, never alerted on: add-on work such as Match and Merge (marked **Expected**), other long requests, and EBX tasks at work; EBX's background threads resting between rounds are left out. Limit in **Configuration → Monitoring**; more expected code in `obs.thresholds.expected-long-work`. See [Stuck threads, deadlocks and the memory forecast](#stuck-threads-deadlocks-and-the-memory-forecast).
-- **Database connections, per data source** (both editions): what each pool of the application server says (in use, idle, maximum, how it is set) and what the database says of its user (active, idle, stale, idle in a transaction), with daily peaks over 7 days. A connection idle in a transaction for more than 10 minutes raises a warning; suggestions for pool sizing, stale connections, pool settings, the database's limit, and a pool instead of `ebx.persistence.url` in `ebx.properties`. See [Database connections, per data source](#database-connections-per-data-source).
-- **Memory forecast:** when what is left after each clean-up of the old generation keeps rising, the **Memory** panel says how fast and when memory would be full (information only). New metrics `ebx_obs_threads_stuck`, `ebx_obs_threads_blocked` and `ebx_obs_heap_full_hours`.
-
-- **Hide an item of What needs attention** for 1, 3 or 7 days or for good, in this environment or all: for everyone (administrators) or only for oneself. It comes back early if it gets worse; hidden items are listed with **Show again**. See [Hiding an item of What needs attention](#hiding-an-item-of-what-needs-attention).
-- **Start scripts never fail silently:** another program answering on the port, a stale pid file, a proxy in the way, no `curl`, a data folder that cannot be written and Java that cannot start are each said on the terminal, with the last log lines; on Linux the browser opens through `xdg-open`, `gio`, WSL's Windows browser and others, or the address to open is printed (over SSH, a server without desktop).
-- **Local attach on Linux:** EBX found also through a Tomcat context file, through links, under `jsvc` and with a private `/tmp` (also on a JRE); a process that cannot be read says why (another user or group, attach turned off).
-
-**Improved**
-
-- **First-run setup, Alerts step:** warnings go to the same address as serious problems with one tick; the mail server is always shown, with ready settings for Microsoft 365, Google Workspace or a company relay, the sender and user filled in from the address, and **Send a test email** that says what to fix; addresses are checked as they are typed. The boxes of every setup step line up, whatever the length of their labels or the browser.
-
-- **Configuration → Monitoring:** the limits in three groups (EBX and database, memory and requests, disks), each chosen from a list; **Time allowed to start** can be set to **Off**.
-- **Faster page load:** `/app.js` is made smaller and compressed once at start (about 70 KB sent instead of 86 KB, no compression work per request); an enlarged chart stops refreshing while the tab is hidden.
-- **Faster charts:** the charts of an environment's details come in one request and one history query (15 charts over a month in about 0.1 to 0.2 s instead of 0.7 s), and are asked again only when a new point is due (1 day every 4.8 minutes, 1 month every 2.4 hours) instead of at every refresh. Fonts and images are kept by the browser for a week.
-- **Audit trail (SOC 2):** sign-ins, sign-outs, refused passwords and every change and download, with the account, the call, its result and the client address, in Events under the source `audit`; kept for `obs.store.audit-retention` (365 days) and never deleted from the screens. A new **SOC 2** section says what the service covers and what stays with the team running it. Dependabot checks the libraries every week.
-- **Restart rebuilds when the sources changed:** from the project folder, the restart scripts run `mvn clean install` between stopping and starting when `src/` or `pom.xml` changed since the last build (tests included; `OBS_SKIP_TESTS=1` skips them).
-- **Monitoring in Standard or Advanced:** Standard is the edition and how often to check, with the recommended limits; Advanced shows every limit (EBX and database, memory and requests, disks, EBX license), the metrics for other tools and the edition's features, as sections that open one at a time with a summary line (`obs.thresholds.mode`). Limits written before keep working: the tab opens in Advanced when a limit differs from its default.
-- **Data health in the same layout:** **Choose data from EBX** and **Watched data and limits** as sections that open one at a time; each watched table is a card edited in a small dialog instead of a row of text boxes. See [Business-critical data](#business-critical-data-choosing-and-tuning-tables).
-- **Alerts and Notifications in Standard or Advanced:** Standard keeps the screen to where alerts go, who gets what and how often, with defaults for the rest; Advanced adds sections for people, on-call, maintenance and checks. Each section opens one at a time with a summary line when closed and **Continue** to the next; colourful cards, chips and dialogs replace rows of text boxes. See [Standard and Advanced](#standard-and-advanced).
-- **Notifications that tell what to do, without the noise:** one message per problem (EBX down carries its database, memory, logs and data alerts; the same problem in several environments is one message), a wait before sending per kind of alert, repeats spaced out, and one email per address. Messages say what to do and why it matters, in English, French or Spanish, with links to open, acknowledge or mute the alert (`obs.server.public-url`), as HTML emails threaded per alert with `X-EBX-*` headers. Per kind of alert and environment type: at once, in the digest or dashboard only; ready-made setups, copy a row, mail server presets; **Who would get this?**, preview, a sample sent for real, the delivery log, a warning for a destination that keeps failing, and a noise report with a fix in one click. **Acknowledge**, flapping alerts told once, an hourly limit per recipient, maintenance windows. People and **on-call rotas** with escalation to the next person and the manager; **My notifications** for each person's language, quiet hours, mutes and the weekly health summary; an optional AI summary in critical messages. See [Fewer, better messages](#fewer-better-messages).
-- **Alerts and Notifications** (was Alerts and email): destinations you add with a short wizard (**Email**, **Microsoft Teams** through Workflows, **Slack**, or any JSON webhook), each tested before it is saved, and a table of who gets what per environment type. Email and webhooks are both optional. Teams gets an Adaptive Card and Slack a coloured message; a webhook that asks to wait or fails on its side is tried once more. See [Alerts and Notifications](#alerts-and-notifications-email-teams-slack-and-webhooks).
-- **Code size:** no source file over 800 lines and no method over 80 lines; `CodeSizeTest` and `tools/js-check` check it, with the few larger ones listed to be split later. The Alerts and Notifications save and its wizard are split into small methods.
-- **Library and build updates:** JaCoCo 0.8.16; the GitHub Actions of the build on their current versions (checkout 7, setup-java 6, setup-node 7, upload-artifact 7); `tools/js-check` on acorn 8.19.2 and eslint-scope 9.1.2, run with Node 22 (Node 20.19 or later needed).
-- **Starts on Windows, Linux and macOS:** the scripts find a Java 17 or later in the usual install folders when the one on the `PATH` is older (or is macOS's `/usr/bin/java` without a Java installed), and say what they found when none fits; Finder double-click files on macOS; the build now starts, checks and stops the release package on Linux, Windows and macOS (GitHub Actions).
-- **AI setup:** **Load models** reads the current models from the provider (newest first, **Recommended** and **Free** marked, **Free only** and search; kept 10 minutes); **Set up step by step** (provider, key and model, test, then save); quick setups for OpenRouter, Anthropic and OpenAI; **Test connection** tests the settings as typed and **Save** waits for a test that worked; a **backup model** (`obs.ai.backup.*`) answers when the main one fails; a status line with both models, the last answer and a meter of today's token budget. No model name is built in any more.
-- **How long each check took:** a check under 1 ms shows its time with two decimals (0.42 ms) instead of 0 ms; the snapshot also carries `timingsMicros`.
-- **Table names:** Business data health, its charts, What needs attention and the alerts name each table by its EBX label (kept when the table is picked, `obs.checks[n].label`), else by the last part of its path; the dataspace, dataset and path are shown to administrators only. Tables picked before keep the last part of their path until picked again.
-- **Business data health:** a live trend of the record count of each checked table, under its table, with the same ranges as the live trends (5 minutes to 1 month); the axis follows the counts, so a table of 120 000 records that grows by 40 shows its growth. Click a chart to enlarge it. One request and one history query for every table of the environment (`GET /api/v1/instances/{id}/data-series?minutes=`).
-- **What needs attention:** *Requests wait without limit when jdbc/EBX_REPOSITORY is full* is no longer shown below production when H2 is involved: EBX on H2 straight from `ebx.properties` (as Fast Track), or a pool in front of H2 (an H2 set-up is for development); other databases, and production, still get it. The database is now told apart from `ebx.properties` (its address, else `ebx.persistence.factory`) even when the database check of the environment is off, so *EBX connects to its repository from ebx.properties…* is not suggested for H2 either.
-- **Simpler first screen:** in the Standard layout, **Tiles** and **Charts** start unticked for a new user (and after **Reset**); a layout already saved is kept.
-- **About this service:** on Configuration → Server and storage, the version, the installation folder, the settings file, the data folder, Java, the system and the ports, each with a copy button, plus **Copy support details**.
-- **JMX on company laptops:** memory and threads of an EBX on the same machine are read through 127.0.0.1, so a firewall that refuses the machine's own network address (`Permission denied: connect` to 192.168.x.x) no longer stops them.
-- **Setup:** when an admin password is already set, the first step says the setup keeps it (and the user name) instead of hiding the admin fields.
-- **Setup, Your EBX step:** **Test** is the main button of each server and glows until it is used; each server says **Not tested**, **Works** or **Did not answer**, and **Next** waits until every server has been tested since its connection settings last changed. The **Log folders** line of the test now has a tick when the folders are found and a warning, with the folder looked for, when one is not (it looked like a line that opens, but never did).
-- **Passwords:** every password box has an eye at its right end to show what was typed and hide it again (on the sign-in page, the setup and the configuration screens). The eye and the **?** help buttons are left out of the Tab order, so Tab goes from one box to the next. A password shown is hidden again before the sign-in form is sent.
-- **Security headers:** a `Permissions-Policy` switches off browser features the pages never use; a changing call from an old browser that sends no Origin is checked against its Referer.
-- **AI summary** and **Explain**: an answer from the AI provider ends with a reminder that it comes from an external AI service and can contain mistakes.
-- The top of an environment's details: its name large, next to a tile in the colour of its state, and the license as a coloured circle with the days left, when it ends and its kind.
-
-**Fixed**
-
-- **"It runs the older code" after every build:** the start scripts said the jar was built on 1980-01-31, before the latest changes, even right after a build, and a restart would have rebuilt every time. Spring Boot dates the jar file 1980-02-01 (its fixed date for repeatable builds); the build now gives the jar file the build time, which the scripts compare with the sources. Rebuild once to clear the note.
-- **Turn alerts off** and **Turn alerts on**, their dialog, messages and the *Alerts off* notes on cards were in English only; they are now in French and Spanish too. `tools/js-check` now checks that the texts of those screens have a translation.
-- **EBX 5:** its version was not shown (EBX 5 writes a build number such as `1103:0032` in its log lines); it is now read from the configuration block of `kernel.log` (`EBX(TM) product version`), and its start-up times are measured too.
-- **Deadlocked threads** showed 0 when the JMX user could only read, although the JVM had not been asked; it now shows **not checked**, with advice on giving the user `readwrite` access.
-- **Mail server on port 465:** it now uses SSL from the start, as such servers expect (before, only STARTTLS was tried).
-- **The browser's password box came back** on the setup or the sign-in page after a reset or a new settings file, when the browser still remembered an account that no longer works. A remembered password is now not checked on the pages and files that need no sign-in, on the setup page's own calls while the setup is needed, or when someone is already signed in; elsewhere a wrong one leads to the sign-in page instead of the password box. Scripts using HTTP basic on the API still get 401, and wrong passwords still count towards the 15-minute block.
-- **What needs attention** and the status tool tips (the advice and its suggested fix) were in English only, and in French a sentence could come out half translated ("The disk sur the EBX log folder..."); they are now in French and Spanish, and sentences are translated whole. `AdvisorTextsTest` and `tools/js-check` check both.
-
-**Upgrading**
-
-- Alert settings: an existing setup keeps sending exactly as before. The first **Save** on **Configuration → Alerts and Notifications** writes the destinations and routes as `obs.notify.*` and removes `obs.environments.<type>.alerts.*`, `obs.alerts.critical.email`, `obs.alerts.warning.email` and `obs.alerts.webhook.*`. Scripts that write those older lines keep working while no `obs.notify` destination is set.
-- EBX license alerts: an enterprise (non-trial) license now warns 180 days before its end and turns critical 60 days before (was 30 and 7); an evaluation or trial license keeps 15 and 7 days. A settings file that sets `obs.thresholds.license-warning-days` or `license-critical-days` keeps its values, now for enterprise licenses only.
-- Notifications: new alerts wait up to 30 seconds before they are sent, so several can become one message (`obs.notify.group-window=0` sends at once). Repeats of an open critical alert are spaced out, then daily (`obs.notify.repeat-backoff=false` keeps one fixed repeat time). Email subjects now read `[CRITICAL] PROD Sales: …` instead of `[CRITICAL] [PROD] …`, and emails are HTML with a plain-text part: check mail rules that match the old subject, or use the new `X-EBX-*` headers. Messages have no links until `obs.server.public-url` is set.
-
-### 1.1.0
-
-**New**
-
-- **Disks of EBX:** the EBX repository folder and the EBX log folder are checked every minute: space used, how fast they fill, and a disk test (a small file written and forced to the disk, read back and deleted, in a `disk-test` folder inside each). Alerts for a disk almost full, slow or unreadable; limits in **Configuration → Monitoring**. See [Disks of EBX](#disks-of-ebx-repository-and-log-folders).
-- **Database space (Full):** how much space the EBX tables could give back, the tables with the most, and what to run (for example `VACUUM (ANALYZE)`), from the database's own statistics. Read-only: it never cleans the database.
-- **Dismiss a warning** from the **Alerts** tab (administrators): quiet until its problem clears, open again if it turns critical.
-- **Sign-in page** in the ON EBX style, with a language choice. **Sign out** (the icon at the top right) for everyone; with single sign-on it can also end the company sign-in (`obs.security.sso.logout-url`).
-- **Configuration → Properties file** colour-coded as you type; the lines of settings with a warning or an error are marked after **Validate and save**.
-- **Java 17** support (Java 21 recommended); CI builds and tests on both.
-- **Free AI quick setup** (Gemini, Groq, Ollama) and clearer AI errors.
-- **Your layout:** hide frames and charts and show them again in one click, reorder and resize live charts, **My views** with charts from several environments, and detail frames that leave no empty space.
-- **Known issues:** try a rule on a message before adding it, and see which saved rules already match. The environment wizard offers **Save** once its test has finished.
-- **Diagnostics:** the memory and the log files of this service; a tool tip on every figure.
-
-**Improved**
-
-- Passwords are stored encrypted by default (`obs.secrets.mode=encrypted`).
-- Security hardening, library upgrades, faster screens and colour icons.
-- The session is kept in its cookie only, never in an address.
-
-**Fixed**
-
-- The size of the history database read 0 on Windows with Java 17.
-- A refused API call was sent on to the sign-in page (with single sign-on, to the identity provider) instead of getting `401`.
-- The fill rate of a disk could show a wild figure (for example "-1164 GB a day") right after a file was deleted.
-
-**Upgrading from 1.0.0**
-
-- **Sign-in:** people now get the sign-in page instead of the browser's password box. Scripts and tools calling `/api/...` or `/actuator/...` keep using HTTP basic sign-in or the metrics token.
-- **Disk test:** it writes a small file in a `disk-test` folder inside the EBX repository and log folders, so this service's account needs write access there. Turn it off per environment with `obs.instances[n].storage.write-test=false`.
-- **Passwords:** plain passwords in the settings file are encrypted at the first start (`obs.secrets.mode=encrypted`); set `obs.secrets.mode=plain` to keep them as they are.
-- **Single sign-on:** to end the company sign-in on **Sign out**, set `obs.security.sso.logout-url` and register `<address>/signed-out.html` as a sign-out return address at the identity provider.
-- **Eclipse:** after pulling, run **Maven → Update Project** so the project compiles for Java 17, then `mvn clean verify`.
-
-### 1.0.0
-
-First release, in two editions (Lite and Full, one switch): health of EBX, its repository database, its logs and its application server (Tomcat, JBoss EAP, Liberty), JVM memory and threads over JMX; business-critical data checks (Full); alerts by email, Teams, Slack and webhooks, with known-issue rules and alerts turned off per environment; failover to a hot standby EBX and DR environments; single sign-on (OIDC and SAML 2.0); HTTPS; encrypted passwords; diagnostics (thread dumps, flight recordings, log files); Prometheus and OTLP metrics; an MCP server for AI assistants and optional AI summaries; a guided first-run setup; English, French and Spanish.
+What changed in each version: [docs/release-notes.md](docs/release-notes.md). The version is the one in `pom.xml`, the
+name of the release zip (`ebx-data-observability-<version>.zip`) and the release tag (`v<version>`).
 
 ## Notes on EBX REST details
 
@@ -1167,13 +1076,18 @@ src/main/dist               the release package: start / stop / restart / status
                             service files (Windows WinSW, Linux systemd, macOS launchd) and its README
 src/assembly                how the release zip is put together
 src/test                    tests
-scripts                     developer scripts: build the jar if needed, then run src/main/dist on
-                            the project folder; cleanup.* empties the logs or the history
+launch                      double-click files (Start, Stop, Restart: .cmd for Windows, .command for
+                            macOS) and start-options.properties (port, data folder, Java options)
+scripts                     developer scripts: build.* builds the jar (when missing, or when the
+                            sources changed on restart), then src/main/dist runs on the project
+                            folder; cleanup.* empties the logs or the history; release.* tags a release
 tools/js-check              optional Node check of the page modules (missing imports, name clashes)
-docs                        user guide, design, infographic, overview video
+docs                        user guide (Word and PDF), release notes, design notes
 .github                     build workflow (GitHub Actions) and Dependabot
 AGENTS.md, CLAUDE.md        how to change this code base (rules for people and AI coding assistants)
 .claude/skills              step-by-step recipes for Claude Code (ebx-observability-dev)
 ```
 
-Created when you build or run, not in Git: `target/`, `observability-data/`, `ebx-data-observability.properties`.
+Created when you build or run, not in Git: `target/`, `observability-data/` (history and logs), `ebx-data-observability.properties` (your settings) and `ebx-data-observability.run*`.
+
+The project root holds only README.md, AGENTS.md, CLAUDE.md, pom.xml and these folders: `ProjectLayoutTest` fails when another file is added there. Put it in the folder it belongs to (see "Where things go" in AGENTS.md).

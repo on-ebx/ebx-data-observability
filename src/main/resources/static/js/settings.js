@@ -1,7 +1,7 @@
 /* Configuration > Monitoring: the edition, how often to check, and the limits. Standard keeps it to the edition and the
  * frequency, with the recommended limits; Advanced shows every limit, the metrics for other tools and the edition's
  * features. Sections open one at a time, like Data health and Alerts and Notifications (uikit.js). */
-import { $, chip, dur, durSeconds, esc } from './core.js';
+import { $, appBase, chip, dur, durSeconds, esc } from './core.js';
 import { saveValues, val } from './config.js';
 import { fact } from './detail.js';
 import { accDone, accInit, accRefresh, accSummary } from './uikit.js';
@@ -44,7 +44,7 @@ export function renderMonitoring(c) {
   limitValues(t);
   monMode = t.mode === 'advanced' ? 'advanced' : 'standard';
   $('mModeNote').dataset.custom = t.custom ? '1' : '';
-  $('cfgMetrics').innerHTML = '<div>Prometheus: ' + (c.metrics.prometheus ? chip('on', 'OK') + ' <code>' + esc(location.origin) + '/actuator/prometheus</code>' : chip('off')) + '</div>' +
+  $('cfgMetrics').innerHTML = '<div>Prometheus: ' + (c.metrics.prometheus ? chip('on', 'OK') + ' <code>' + esc(appBase()) + '/actuator/prometheus</code>' : chip('off')) + '</div>' +
     '<div>OTLP push: ' + (c.metrics.otlp ? chip('on', 'OK') : chip('off')) + '</div><div class="hint">Works with Grafana, Datadog, Dynatrace, Splunk and Elastic.</div>';
   var fs = c.full || {};
   $('cfgFull').innerHTML = '<div class="facts">' + [['db', 'Deeper database checks', fs.deepDatabaseChecks], ['box', 'Archive to a database', fs.archive],

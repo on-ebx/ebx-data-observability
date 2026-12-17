@@ -5,7 +5,7 @@ The dashboard and configuration screens are written as native ES modules, one fi
 | File | Area |
 |---|---|
 | `main.js` | Starts the page: calls each area's `init()`, then loads the user, layout and fleet |
-| `core.js` | Shared `state`, `$`, `api()`, `toast()`, escaping, chips and icons, durations and sizes, the EBX license and start-up texts |
+| `core.js` | Shared `state`, `$`, `api()`, `appBase()`, `toast()`, escaping, chips and icons, durations and sizes, the EBX license and start-up texts |
 | `layout.js` | Overview layout: presets, sections, order, card sizes, drag and resize, hiding and showing tiles, charts and frames; frame refresh (`patch`, `swap`, `morph`) |
 | `shell.js` | Zoom, theme, navigation between views (`show`) |
 | `fleet.js` | Fleet polling, advice, warnings, KPI tiles |
@@ -37,7 +37,8 @@ The dashboard and configuration screens are written as native ES modules, one fi
 4. **Top level holds declarations only.** Anything that runs at start (event handlers, timers, first loads) goes in the module's `export function init()`, and `main.js` calls it. Initialisers of top-level `var`s must not read another module's variables (calling functions is fine), because modules are evaluated before any `init()` runs.
 5. **Only the module that declares a variable may assign it.** Other modules read it, or change its properties: `state.selected = …` is fine anywhere. An imported binding can't be assigned.
 6. **Use the shared `state` object (core.js) for anything several areas need.**
-7. **Keep `fields.js` (labels, help, translations, `OBSF`) a classic script.** It loads first; modules use it through `window.OBSF`.
+7. **Use relative addresses only** (`api/v1/...`, `app.css`, `./`), and `appBase()` (core.js) for a full address shown to people (MCP, Prometheus, single sign-on). The dashboard may run under a path of its port (`obs.server.context-path`); an address starting with `/` would skip it. `StaticPathsTest` checks this.
+8. **Keep `fields.js` (labels, help, translations, `OBSF`) a classic script.** It loads first; modules use it through `window.OBSF`.
 
 ## Adding an area
 

@@ -1,5 +1,5 @@
 /* Configuration > Sign-in: single sign-on (check, test, switch on). */
-import { $, ago, api, esc, ic, toast } from './core.js';
+import { $, ago, api, appBase, esc, ic, toast } from './core.js';
 import { saveValues, val } from './config.js';
 import { fact } from './detail.js';
 
@@ -16,7 +16,7 @@ function ssoShow() {
   document.querySelectorAll('.sso-on').forEach(function (el) { el.classList.toggle('hidden', t === 'none'); });
   document.querySelectorAll('.sso-oidc').forEach(function (el) { el.classList.toggle('hidden', t !== 'oidc'); });
   document.querySelectorAll('.sso-saml2').forEach(function (el) { el.classList.toggle('hidden', t !== 'saml2'); });
-  var base = location.origin + location.pathname.replace(/\/[^\/]*$/, '');
+  var base = appBase();
   var rows = t === 'oidc' ? [['Redirect URI (sign-in)', base + '/login/oauth2/code/sso'], ['Sign-out page', base + '/signed-out.html'],
       ['Application type', 'Web application, authorization code flow, with a client secret']]
     : t === 'saml2' ? [['Entity id (identifier)', val('ssoEntity') || base + '/saml2/service-provider-metadata/sso'],

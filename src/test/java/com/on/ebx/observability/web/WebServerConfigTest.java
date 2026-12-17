@@ -6,6 +6,7 @@ import com.on.ebx.observability.config.SecretResolver;
 import org.apache.catalina.valves.RemoteIpValve;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
@@ -72,5 +73,47 @@ class WebServerConfigTest {
         assertThat(trusted.matcher("10.0.0.50").matches()).isFalse();
         assertThat(trusted.matcher("192.168.1.1").matches()).isFalse();
         assertThat(v.getHostHeader()).isEqualTo("X-Forwarded-Host");
+    }
+
+    @Test
+    void theDashboardIsServedUnderItsPathAndAWrongPathKeepsTheRoot() {
+        TomcatServletWebServerFactory f = new TomcatServletWebServerFactory();
+        WebServerConfig.contextPath(f, "/ebx-observability/");
+        assertThat(f.getContextPath()).isEqualTo("/ebx-observability");
+        assertThat(f.getEngineValves()).hasAtLeastOneElementOfType(WebServerConfig.RootRedirect.class);
+        TomcatServletWebServerFactory root = new TomcatServletWebServerFactory();
+        WebServerConfig.contextPath(root, null);
+        assertThat(root.getContextPath()).isEmpty();
+        TomcatServletWebServerFactory wrong = new TomcatServletWebServerFactory();
+        WebServerConfig.contextPath(wrong, "/a b");
+        assertThat(wrong.getContextPath()).isEmpty();
+        assertThat(wrong.getEngineValves()).isEmpty();
+    }
+
+    @Test
+    void oldBookmarksAtTheRootGoToThePath() {
+        WebServerConfig.RootRedirect r = new WebServerConfig.RootRedirect("/ebx-observability");
+        assertThat(r.target("/")).isEqualTo("/ebx-observability/");
+        assertThat(r.target("/index.html")).isEqualTo("/ebx-observability/");
+        assertThat(r.target("/startup")).isEqualTo("/ebx-observability/startup");
+        assertThat(r.target("/setup.html")).isEqualTo("/ebx-observability/setup.html");
+        // nothing else: the API, health and files only answer under the path
+        assertThat(r.target("/api/v1/fleet")).isNull();
+        assertThat(r.target("/actuator/health")).isNull();
+        assertThat(r.target("//evil.example")).isNull();
+    }
+
+    @Test
+    void healthChecksAreKnownUnderThePath() {
+        assertThat(WebServerConfig.healthProbe(request("", "/actuator/health"))).isTrue();
+        assertThat(WebServerConfig.healthProbe(request("/ebx-observability", "/ebx-observability/actuator/health/liveness"))).isTrue();
+        assertThat(WebServerConfig.healthProbe(request("/ebx-observability", "/ebx-observability/"))).isFalse();
+        assertThat(WebServerConfig.healthProbe(request("", "/api/v1/fleet"))).isFalse();
+    }
+
+    private static MockHttpServletRequest request(String contextPath, String uri) {
+        MockHttpServletRequest r = new MockHttpServletRequest("GET", uri);
+        r.setContextPath(contextPath);
+        return r;
     }
 }

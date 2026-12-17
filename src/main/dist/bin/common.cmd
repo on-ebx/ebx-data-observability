@@ -2,10 +2,15 @@
 rem Shared by start.bat, stop.bat, restart.bat, status.bat and encrypt.bat.
 rem Usage from those scripts: call "%~dp0bin\common.cmd" :label
 rem APP_HOME: the folder of the scripts (and of jre\ and the jar in the release package).
-rem BASE:     the folder of the installation: settings file, start-options.properties, data folder.
+rem BASE:     the folder of the installation: settings file, start-options.properties (launch\ in the
+rem           project folder), data folder (a relative home= is inside BASE).
 rem           The same folder in the release package. OBS_BASE sets another one: the project's
 rem           developer scripts (scripts\) use the project folder, with the jar built in target\.
 if defined OBS_BASE (set "BASE=%OBS_BASE%") else set "BASE=%APP_HOME%"
+rem start-options.properties: next to the scripts in the release package; in launch\ of the project folder
+set "START_OPTIONS=%BASE%\start-options.properties"
+if not exist "%START_OPTIONS%" set "START_OPTIONS=%BASE%\launch\start-options.properties"
+if not exist "%START_OPTIONS%" set "START_OPTIONS="
 set "RUNFILE=%BASE%\ebx-data-observability.run.cmd"
 goto %1
 
@@ -33,7 +38,7 @@ if %JAVA_MAJOR% lss 17 (
 rem Java options: OBS_JAVA_OPTS, else java-options= of start-options.properties, else the default
 if defined OBS_JAVA_OPTS exit /b 0
 set "OBS_JAVA_OPTS=-Xms256m -Xmx1g"
-if exist "%BASE%\start-options.properties" for /f "usebackq tokens=1,* delims==" %%a in (`findstr /r /b /c:"java-options *=" "%BASE%\start-options.properties"`) do if not "%%b"=="" set "OBS_JAVA_OPTS=%%b"
+if defined START_OPTIONS for /f "usebackq tokens=1,* delims==" %%a in (`findstr /r /b /c:"java-options *=" "%START_OPTIONS%"`) do if not "%%b"=="" set "OBS_JAVA_OPTS=%%b"
 exit /b 0
 
 rem ---- the application: next to the scripts (package), or a build in target\ (source checkout)
@@ -54,8 +59,6 @@ rem port and data folder: --port / --home (or OBS_PORT / OBS_HOME) for one run (
 rem start-options.properties of the installation (OPT_*), else the settings file
 set "OPT_PORT="
 set "OPT_HOME="
-set "START_OPTIONS=%BASE%\start-options.properties"
-if not exist "%START_OPTIONS%" set "START_OPTIONS="
 if defined START_OPTIONS (
   for /f "usebackq tokens=1,* delims==" %%a in (`findstr /r /b /c:"port *=" "%START_OPTIONS%"`) do set "OPT_PORT=%%b"
   for /f "usebackq tokens=1,* delims==" %%a in (`findstr /r /b /c:"home *=" "%START_OPTIONS%"`) do set "OPT_HOME=%%b"
@@ -88,8 +91,31 @@ set "OBS_HOME=%BASE%\%OBS_HOME%"
 if "%OBS_HOME:~-1%"=="\" set "OBS_HOME=%OBS_HOME:~0,-1%"
 set "PIDFILE=%OBS_HOME%\ebx-data-observability.pid"
 for /f "tokens=* delims= " %%x in ("%OBS_PORT%") do set "OBS_PORT=%%x"
-set "URL=http://localhost:%OBS_PORT%/"
-if /i "%HTTPS_ON: =%"=="true" if /i "%HTTP_ON: =%"=="false" set "URL=https://localhost:%OBS_HTTPS_PORT: =%/"
+call :context_path
+set "URL=http://localhost:%OBS_PORT%%OBS_CTX%/"
+if /i "%HTTPS_ON: =%"=="true" if /i "%HTTP_ON: =%"=="false" set "URL=https://localhost:%OBS_HTTPS_PORT: =%%OBS_CTX%/"
+exit /b 0
+
+rem ---- the path of the dashboard (obs.server.context-path) as the service takes it: /ebx-observability when the
+rem settings file does not set it; /a or /a/b; empty for the root of the port (blank, /, or a value that is not a
+rem valid path: the service then stays at the root too)
+:context_path
+rem not set in the settings file: /ebx-observability
+set "OBS_CTX=/ebx-observability"
+if not exist "%OBS_CONFIG%" exit /b 0
+findstr /r /b /c:"obs.server.context-path *=" "%OBS_CONFIG%" >nul 2>&1 || exit /b 0
+set "OBS_CTX="
+for /f "usebackq tokens=1,* delims==" %%a in (`findstr /r /b /c:"obs.server.context-path *=" "%OBS_CONFIG%"`) do set "OBS_CTX=%%b"
+if not defined OBS_CTX exit /b 0
+for /f "tokens=* delims= " %%x in ("%OBS_CTX%") do set "OBS_CTX=%%x"
+if "%OBS_CTX:~0,1%"=="/" set "OBS_CTX=%OBS_CTX:~1%"
+:context_path_trim
+if not defined OBS_CTX exit /b 0
+if "%OBS_CTX:~-1%"=="/" (set "OBS_CTX=%OBS_CTX:~0,-1%" & goto context_path_trim)
+if "%OBS_CTX:~-1%"==" " (set "OBS_CTX=%OBS_CTX:~0,-1%" & goto context_path_trim)
+set "OBS_CTX=/%OBS_CTX%"
+echo %OBS_CTX%| findstr /r /x "[A-Za-z0-9._~/-]*" >nul || set "OBS_CTX="
+if defined OBS_CTX echo %OBS_CTX%| findstr /c:"//" /c:"/." >nul && set "OBS_CTX="
 exit /b 0
 
 rem ---- --port / --home: checks a port; reads what the last start was given -------------
@@ -171,9 +197,9 @@ exit /b 0
 :print_setup
 echo.
 echo First start: open the guided setup
-echo   on this machine:      %URL%setup.html
+echo   on this machine:      %URL%startup
 call set "RURL=%%URL:localhost=%COMPUTERNAME%%%"
-echo   from another machine: %RURL%setup.html?token=%OBS_SETUP_TOKEN%
+echo   from another machine: %RURL%startup?token=%OBS_SETUP_TOKEN%
 echo   ^(the token works only until the setup is saved^)
 exit /b 0
 

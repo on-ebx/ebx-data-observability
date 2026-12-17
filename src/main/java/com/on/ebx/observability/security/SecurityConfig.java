@@ -59,7 +59,7 @@ public class SecurityConfig {
      * The pages and files anyone may load (GET) without signing in: the sign-in, signed-out and setup pages and what
      * they need. A name ending in /** stands for everything under that folder.
      */
-    static final String[] OPEN_FILES = {"/favicon.ico", "/favicon.svg", "/images/**", "/app.css", "/setup.html", "/setup.js", "/fields.js",
+    static final String[] OPEN_FILES = {"/favicon.ico", "/favicon.svg", "/images/**", "/app.css", "/startup", "/setup.html", "/setup.js", "/fields.js",
         "/i18n/**", "/signed-out.html", "/signin.html", "/signin.js", "/signin.css", "/signed-out.js", "/fonts/**", "/sso-test-done.html",
         "/sso-test-done.js", "/api/v1/theme", "/api/v1/signin-info"};
 

@@ -1,5 +1,5 @@
 /* Configuration: panes, saving values, loading the configuration. */
-import { $, api, chip, dur, durSeconds, esc, ic, learnNames, safeUrl, state, toast } from './core.js';
+import { $, api, appBase, chip, dur, durSeconds, esc, ic, learnNames, safeUrl, state, toast } from './core.js';
 import { loadFleet, renderWarnings } from './fleet.js';
 import { fact } from './detail.js';
 import { pickerInit, renderChecks } from './datahealth.js';
@@ -76,7 +76,7 @@ export function loadConfig() {
     $('aiProxy').value = ai.proxy || ''; $('aiVer').value = ai.apiVersion || ''; $('aiTimeout').value = ai.timeout || ''; $('aiBudget').value = ai.dailyTokenBudget || '';
     $('aiEffort').value = ai.reasoningEffort || ''; aiPresetShow(); aiLoaded(ai);
     $('aiLogs').checked = ai.allowLogText !== false; $('aiHeaders').value = ''; $('aiHeaders').placeholder = (ai.headers || []).length ? 'configured: ' + ai.headers.join(', ') + ' (type to replace)' : $('aiHeaders').placeholder;
-    $('cfgMcp').innerHTML = '<div class="facts">' + fact('plug', 'MCP server', ai.mcpEnabled ? location.origin + (ai.mcpPath || '/mcp') : 'off') + fact('server', 'Clients', (ai.mcpClients || []).join(', ') || 'none') +
+    $('cfgMcp').innerHTML = '<div class="facts">' + fact('plug', 'MCP server', ai.mcpEnabled ? appBase() + (ai.mcpPath || '/mcp') : 'off') + fact('server', 'Clients', (ai.mcpClients || []).join(', ') || 'none') +
       fact('edit', 'Assistants may propose known issues', ai.writeTools ? 'yes (admin approves)' : 'no') + '</div>';
     $('mcpOn').checked = !!ai.mcpEnabled;
     renderWarnings(c.warnings || []);

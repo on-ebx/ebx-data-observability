@@ -1219,9 +1219,16 @@ public class ObsConfig {
     }
 
     public static class Server {
+        /** The path of the dashboard when obs.server.context-path is not set. */
+        public static final String DEFAULT_CONTEXT_PATH = "/ebx-observability";
         private int port = 48090;
         /** network address to listen on; blank = all addresses */
         private String address;
+        /**
+         * The path the dashboard is served under (restart): /ebx-observability by default, so it sits next to EBX's own
+         * paths behind a reverse proxy or on a shared host. Blank or / = the root of its port.
+         */
+        private String contextPath = DEFAULT_CONTEXT_PATH;
         private Http http = new Http();
         private Https https = new Https();
         /**
@@ -1265,6 +1272,23 @@ public class ObsConfig {
         public void setPort(int port) { this.port = port; }
         public String getAddress() { return address; }
         public void setAddress(String address) { this.address = address; }
+        public String getContextPath() { return contextPath; }
+        public void setContextPath(String contextPath) { this.contextPath = contextPath; }
+
+        /** The context path as the web server takes it: "" for the root, else /a or /a/b; null when it is not valid. */
+        public static String cleanContextPath(String path) {
+            String s = path == null ? "" : path.trim();
+            if (!s.startsWith("/")) {
+                s = "/" + s;
+            }
+            while (s.endsWith("/")) {
+                s = s.substring(0, s.length() - 1);
+            }
+            if (s.isEmpty()) {
+                return "";
+            }
+            return s.matches("(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)+") ? s : null;
+        }
         public Http getHttp() { return http; }
         public void setHttp(Http http) { this.http = http; }
         public Https getHttps() { return https; }

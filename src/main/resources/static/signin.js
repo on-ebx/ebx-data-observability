@@ -10,9 +10,10 @@
   var framed = false;
   try { framed = window.self !== window.top; } catch (e) { framed = true; }
   var q = new URLSearchParams(location.search);
-  // back to the framed address after signing in: a path of this service only (not //other.site or javascript:)
+  // back to the framed address after signing in: a path of this service only (not //other.site or javascript:),
+  // given from the service's own path (obs.server.context-path), so it is opened next to this page
   var then = q.get('then');
-  if (!then || !/^\/(?![\/\\])[^\\\s\x00-\x1f]*$/.test(then)) then = './';
+  then = then && /^\/(?![\/\\])[^\\\s\x00-\x1f]*$/.test(then) ? '.' + then : './';
   $('ssoReload').onclick = function () { location.href = then; };
   var err = q.get('error');
   if (err && errors[err]) { $('signinError').textContent = errors[err]; $('signinError').classList.remove('hidden'); }

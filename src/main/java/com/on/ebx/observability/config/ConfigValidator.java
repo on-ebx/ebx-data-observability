@@ -749,6 +749,10 @@ public class ConfigValidator {
                 }
             }
         }
+        if (ObsConfig.Server.cleanContextPath(srv.getContextPath()) == null) {
+            w.add(new Warning(Level.ERROR, "obs.server.context-path", "'" + srv.getContextPath() + "' is not a path such as /ebx-observability "
+                    + "(letters, digits, - _ . ~, parts separated by /); the dashboard stays at the root of its port."));
+        }
         if (srv.getPort() < 1 || srv.getPort() > 65535) {
             w.add(new Warning(Level.ERROR, "obs.server.port", "Port " + srv.getPort() + " is not between 1 and 65535."));
         }

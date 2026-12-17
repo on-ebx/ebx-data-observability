@@ -8,6 +8,9 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.apache.catalina.connector.Connector;
+import org.apache.catalina.connector.Request;
+import org.apache.catalina.connector.Response;
+import org.apache.catalina.valves.ValveBase;
 import org.apache.catalina.valves.RemoteIpValve;
 import org.apache.coyote.http11.AbstractHttp11Protocol;
 import org.apache.tomcat.util.net.SSLHostConfig;
@@ -91,6 +94,7 @@ public class WebServerConfig {
                 }
             }
             trustProxies(factory, srv.trustedProxyList());
+            contextPath(factory, srv.getContextPath());
             int httpPort = srv.getPort();
             if (!https.isEnabled()) {
                 factory.setPort(httpPort);
@@ -122,6 +126,56 @@ public class WebServerConfig {
         };
     }
 
+    /** A health check (start and status scripts, load balancers), under the path of the dashboard: never redirected. */
+    static boolean healthProbe(HttpServletRequest req) {
+        return req.getRequestURI().startsWith(req.getContextPath() + "/actuator/health");
+    }
+
+    /** The path the dashboard is served under (obs.server.context-path); a path that is not valid keeps the root. */
+    static void contextPath(TomcatServletWebServerFactory factory, String path) {
+        String ctx = ObsConfig.Server.cleanContextPath(path);
+        if (ctx == null) {
+            LOG.error("obs.server.context-path '{}' is not a path such as /ebx-observability; the dashboard stays at the root of its port.", path);
+        } else if (!ctx.isEmpty()) {
+            factory.setContextPath(ctx);
+            factory.addEngineValves(new RootRedirect(ctx));
+            LOG.info("Dashboard under the path {}", ctx);
+        }
+    }
+
+    /**
+     * The dashboard's addresses at the root of the port (/, /index.html, /startup, /setup.html), from bookmarks made
+     * before it moved under its path: sent on to the same page under the path. Nothing else answers at the root.
+     */
+    static final class RootRedirect extends ValveBase {
+
+        private final String path;
+
+        RootRedirect(String path) {
+            super(true);
+            this.path = path;
+        }
+
+        /** Where a request for this address at the root goes, or null when it is not one of the dashboard's pages. */
+        String target(String uri) {
+            return switch (uri) {
+                case "/", "/index.html" -> path + "/";
+                case "/startup", "/setup.html" -> path + uri;
+                default -> null;
+            };
+        }
+
+        @Override
+        public void invoke(Request request, Response response) throws IOException, ServletException {
+            String to = "GET".equals(request.getMethod()) ? target(request.getRequestURI()) : null;
+            if (to == null) {
+                getNext().invoke(request, response);
+                return;
+            }
+            response.sendRedirect(to + (request.getQueryString() == null ? "" : "?" + request.getQueryString()));
+        }
+    }
+
     /**
      * Behind the reverse proxies of obs.server.trusted-proxies, the client's address (X-Forwarded-For), scheme
      * (X-Forwarded-Proto), host and port (X-Forwarded-Host, -Port) replace the proxy's. Only those exact addresses are trusted: Tomcat's default list (every
@@ -151,7 +205,7 @@ public class WebServerConfig {
             protected void doFilterInternal(HttpServletRequest req, HttpServletResponse rsp, FilterChain chain) throws ServletException, IOException {
                 Ports p = ports;
                 ObsConfig.Https https = config.get().getServer().getHttps();
-                if (!req.isSecure() && p.https() != null && https.isRedirectHttp() && !req.getRequestURI().startsWith("/actuator/health")) {
+                if (!req.isSecure() && p.https() != null && https.isRedirectHttp() && !healthProbe(req)) {
                     String query = req.getQueryString() == null ? "" : "?" + req.getQueryString();
                     String port = p.https() == 443 ? "" : ":" + p.https();
                     rsp.setStatus(308);

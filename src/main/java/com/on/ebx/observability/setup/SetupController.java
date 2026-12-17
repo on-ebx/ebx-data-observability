@@ -42,7 +42,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * <p>
  * A server without a desktop (a Linux VM, a container) can be set up from another machine:
  * start it with the environment variable OBS_SETUP_TOKEN (the deployables start scripts make
- * one and print the address), then open setup.html?token=... from any browser. The token only
+ * one and print the address), then open startup?token=... (setup.html) from any browser. The token only
  * works while setup is needed, and is compared in constant time.
  */
 @RestController
@@ -196,10 +196,10 @@ public class SetupController {
         OncePerRequestFilter f = new OncePerRequestFilter() {
             @Override
             protected void doFilterInternal(HttpServletRequest req, HttpServletResponse rsp, FilterChain chain) throws ServletException, IOException {
-                String p = req.getRequestURI();
+                String p = req.getRequestURI().substring(req.getContextPath().length());
                 if (("/".equals(p) || "/index.html".equals(p)) && setup.needed()) {
                     rsp.setStatus(302);
-                    rsp.setHeader("Location", "/setup.html");
+                    rsp.setHeader("Location", req.getContextPath() + "/startup");
                     return;
                 }
                 chain.doFilter(req, rsp);

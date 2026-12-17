@@ -1,7 +1,8 @@
 # Shared by start.sh, stop.sh, restart.sh, status.sh and encrypt.sh. Not meant to be run on its own.
 #
 # APP_HOME: the folder of the scripts (and of jre/ and the jar in the release package).
-# BASE:     the folder of the installation: settings file, start-options.properties, data folder.
+# BASE:     the folder of the installation: settings file, start-options.properties (launch/ in the
+#           project folder), data folder (a relative home= is inside BASE).
 #           The same folder in the release package. OBS_BASE sets another one: the project's
 #           developer scripts (scripts/) use the project folder, with the jar built in target/.
 BASE="${OBS_BASE:-$APP_HOME}"
@@ -74,7 +75,9 @@ find_jar() {
 prop() { [ -f "$OBS_CONFIG" ] && grep -E "^[[:space:]]*$1[[:space:]]*=" "$OBS_CONFIG" | tail -1 | cut -d= -f2- | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'; }
 # port and data folder: --port / --home (or OBS_PORT / OBS_HOME) for one run (ARG_*), else
 # start-options.properties of the installation (OPT_*), else the settings file
+# (next to the scripts in the release package; in launch/ of the project folder)
 START_OPTIONS="$BASE/start-options.properties"
+[ -f "$START_OPTIONS" ] || START_OPTIONS="$BASE/launch/start-options.properties"
 [ -f "$START_OPTIONS" ] || START_OPTIONS=""
 opt() { [ -n "$START_OPTIONS" ] && grep -E "^[[:space:]]*$1[[:space:]]*=" "$START_OPTIONS" | tail -1 | cut -d= -f2- | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'; }
 RUNFILE="$BASE/ebx-data-observability.run"
@@ -89,10 +92,24 @@ read_settings() {
   PIDFILE="$OBS_HOME/ebx-data-observability.pid"
   PORT="${ARG_PORT:-${OPT_PORT:-$(prop obs.server.port)}}"; PORT="${PORT:-48090}"
   HTTPS_PORT="$(prop obs.server.https.port)"; HTTPS_PORT="${HTTPS_PORT:-8443}"
-  URL="http://localhost:$PORT/"
+  context_path
+  URL="http://localhost:$PORT$CTX/"
   if [ "$(prop obs.server.https.enabled)" = true ] && [ "$(prop obs.server.http.enabled)" = false ]; then
-    URL="https://localhost:$HTTPS_PORT/"
+    URL="https://localhost:$HTTPS_PORT$CTX/"
   fi
+}
+# the path of the dashboard (obs.server.context-path) as the service takes it: /ebx-observability when the settings
+# file does not set it; /a or /a/b; empty for the root of the port (blank, /, or a value that is not a valid path: the
+# service then stays at the root too)
+context_path() {
+  if [ -f "$OBS_CONFIG" ] && grep -Eq "^[[:space:]]*obs\.server\.context-path[[:space:]]*=" "$OBS_CONFIG"; then
+    CTX="$(prop obs.server.context-path | tr -d '\r')"
+  else
+    CTX=/ebx-observability
+  fi
+  CTX="/${CTX#/}"
+  while [ "${CTX%/}" != "$CTX" ]; do CTX="${CTX%/}"; done
+  case "$CTX" in *[!A-Za-z0-9._~/-]*|*//*|*/.*) CTX="" ;; esac
 }
 
 # ---- --port / --home
@@ -200,8 +217,8 @@ print_setup() {
   host="$(hostname 2>/dev/null || echo this-server)"
   echo
   echo "First start: open the guided setup"
-  echo "  on this machine:      ${URL}setup.html"
-  echo "  from another machine: $(echo "$URL" | sed "s#localhost#$host#")setup.html?token=$OBS_SETUP_TOKEN"
+  echo "  on this machine:      ${URL}startup"
+  echo "  from another machine: $(echo "$URL" | sed "s#localhost#$host#")startup?token=$OBS_SETUP_TOKEN"
   echo "  (the token works only until the setup is saved)"
 }
 

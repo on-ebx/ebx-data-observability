@@ -34,6 +34,23 @@ Dependencies point one way: `api`/`setup`/`mcp` → services → `config`. A con
 shared logic goes in a service (example: `api/EnvironmentForms` and `collect/EnvironmentCheck`, used by both the
 environment wizard and the first-run setup).
 
+## Where things go
+
+The project root stays small: README.md, AGENTS.md, CLAUDE.md, pom.xml, the Git files and these folders. A new file
+goes in the folder it belongs to; `ProjectLayoutTest` fails when one is added at the root.
+
+| Folder | What goes there |
+|---|---|
+| `launch/` | The double-click files (Start, Stop, Restart; `.cmd` and `.command`) and `start-options.properties` |
+| `scripts/` | Developer and maintainer scripts, in `.cmd` / `.sh` pairs |
+| `src/` | Code, screens, tests, the release package (`src/main/dist`) and its assembly |
+| `docs/` | User guide (Word and its PDF), release notes, design notes; videos and large images stay out of Git |
+| `tools/` | Optional helper tools, each self-contained; their results go to an ignored `out/` folder |
+| `.github/`, `.claude/` | Build workflow and Dependabot; skills for AI assistants |
+
+Local files, never in Git: `target/`, `observability-data/` (history and logs, used by the launch files and scripts
+through `home=observability-data`), `ebx-data-observability.properties` and `ebx-data-observability.run*`.
+
 ## Rules for Java
 
 - Small pieces: no source file over 800 lines and no method or function over 80 lines. `CodeSizeTest` (Java) and
@@ -107,10 +124,10 @@ its prefix in `ConfigController.EDITABLE`. Say "(restart)" where it is read only
 
 README.md · `src/main/dist/README.md` (release package) · `static/js/README.md` · the settings template ·
 `docs/EBX Observability - User Guide.docx` (edit it in its own template; check the table of contents page numbers) and
-the `EBX Observability - User Guide.pdf` at the root, made from it (LibreOffice:
+`docs/EBX Observability - User Guide.pdf`, made from it (LibreOffice:
 `soffice --headless --convert-to pdf`) · the online user guide kept by the project owner.
 
-Release notes: every change adds a line to **Release notes** in README.md, under the next version (New, Improved,
+Release notes: every change adds a line to `docs/release-notes.md`, under the next version (New, Improved,
 Fixed, and Upgrading when something behaves differently for an administrator), and the short list in
 `src/main/dist/README.md`. The user guide and the online guide have a Release notes chapter for what people see on the
 screens. The version is the one in `pom.xml`; the release tag is `v<version>`, made by the maintainer with

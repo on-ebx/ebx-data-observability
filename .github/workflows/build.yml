@@ -99,7 +99,7 @@ jobs:
           test -x start.sh && test -x "Start EBX Observability.command"
           # start waits until the dashboard answers (the first start opens the guided setup: no settings yet)
           ./start.sh --no-browser --port 48190
-          curl -sS -o /dev/null -w 'health: %{http_code}\n' http://127.0.0.1:48190/actuator/health
+          curl -sS -o /dev/null -w 'health: %{http_code}\n' http://127.0.0.1:48190/ebx-observability/actuator/health
           # status: 0 running and healthy, 1 running with a part down, 3 not running
           rc=0; ./status.sh --port 48190 || rc=$?; test "$rc" -ne 3
           ./stop.sh --port 48190
@@ -111,7 +111,7 @@ jobs:
         shell: cmd
         run: |
           call start.bat --no-browser --port 48190 || exit /b 1
-          curl -sS -o NUL -w "health: %%{http_code}\n" http://127.0.0.1:48190/actuator/health
+          curl -sS -o NUL -w "health: %%{http_code}\n" http://127.0.0.1:48190/ebx-observability/actuator/health
           call status.bat --port 48190
           if errorlevel 3 exit /b 1
           call stop.bat --port 48190 || exit /b 1

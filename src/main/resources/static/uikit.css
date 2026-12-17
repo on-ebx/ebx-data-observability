@@ -70,7 +70,8 @@
 /* ---- the header (Standard / Advanced) and the sections, one open at a time */
 .nhdr { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 10px; }
 .nhdr .nseg { margin: 0; }
-.nflowpane.std .nadv, .nflowpane:not(.std) .std-only { display: none !important; }
+.nflowpane.std .nadv, .nflowpane:not(.std) .std-only, .mpane.std .nadv, .mpane:not(.std) .std-only { display: none !important; }
+.nstdnote { margin: 10px 0 0; }
 .nmodenote { margin: 0 0 10px; }
 .nacclist { display: flex; flex-direction: column; gap: 8px; }
 .nacc { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }

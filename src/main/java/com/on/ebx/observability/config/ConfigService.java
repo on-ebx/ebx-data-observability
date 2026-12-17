@@ -377,6 +377,13 @@ public class ConfigService {
         if (in.getTimezone() != null) {
             add(l, p + "timezone", in.getTimezone());
         }
+        LicenseLimits lic = in.getLicense();
+        if (lic != null && lic.configured()) {
+            add(l, p + "license.warning-days", lic.getWarningDays() == null ? null : String.valueOf(lic.getWarningDays()));
+            add(l, p + "license.critical-days", lic.getCriticalDays() == null ? null : String.valueOf(lic.getCriticalDays()));
+            add(l, p + "license.trial-warning-days", lic.getTrialWarningDays() == null ? null : String.valueOf(lic.getTrialWarningDays()));
+            add(l, p + "license.trial-critical-days", lic.getTrialCriticalDays() == null ? null : String.valueOf(lic.getTrialCriticalDays()));
+        }
         ObsConfig.AppServer srv = in.getServer();
         if (srv != null) {
             if (!"auto".equals(srv.effectiveType())) {

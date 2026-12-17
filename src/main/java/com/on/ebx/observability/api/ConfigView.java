@@ -3,6 +3,7 @@ package com.on.ebx.observability.api;
 import com.on.ebx.observability.collect.DiskProbe;
 import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.config.ConfigValidator;
+import com.on.ebx.observability.config.LicenseLimits;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
 import com.on.ebx.observability.failover.FailoverPlan;
@@ -49,7 +50,8 @@ public class ConfigView {
     public record Thresholds(String slowCheck, String dbSlow, int heapWarningPercent, int heapCriticalPercent, int gcTimePercent,
                              int tomcatThreadsPercent, int http5xxPercent, int logErrors, String startupGrace,
                              int diskWarningPercent, int diskCriticalPercent, String diskReadSlow, String diskWriteSlow,
-                             int licenseWarningDays, int licenseCriticalDays, String stuckThreadAfter, String idleInTransactionAfter) { }
+                             int licenseWarningDays, int licenseCriticalDays, String stuckThreadAfter, String idleInTransactionAfter,
+                             int licenseTrialWarningDays, int licenseTrialCriticalDays, String mode, boolean custom) { }
 
     public record FailoverSummary(long automatic, int afterFailures, String cooldown, String activationTimeout, String state) { }
 
@@ -69,12 +71,12 @@ public class ConfigView {
                                ObsConfig.Alerting alerting, boolean jmxEnabled, boolean jmxLocal, String jmxLocalMatch,
                                Integer jmxLocalHttpPort, String jmxUrl, String jmxHost, Integer jmxPort, String jmxUser, String jmxPassword,
                                String databaseSource, String databaseUrl, String databaseUser, String databasePassword,
-                               List<PathView> paths, String repositoryDir, boolean diskTest) {
+                               List<PathView> paths, String repositoryDir, boolean diskTest, LicenseLimits license) {
 
         InstanceView forViewer() {
             return new InstanceView(id, label, standby.forViewer(), environment, baseUrl, null, null, null, logs, null, null, enabled,
                     databaseMonitored, serverType, null, null, alertsOn, alerting, jmxEnabled, jmxLocal, null, null, null, null, null,
-                    null, null, databaseSource, null, null, null, List.of(), null, diskTest);
+                    null, null, databaseSource, null, null, null, List.of(), null, diskTest, license);
         }
     }
 
@@ -150,14 +152,28 @@ public class ConfigView {
         return validator.validateCached(config.get(), config.loadError());
     }
 
-    public Overview overview() {
-        ObsConfig c = config.get();
-        ObsConfig.Thresholds t = c.getThresholds();
-        Thresholds th = new Thresholds(Durations.text(t.getSlowCheck()), t.getDbSlow() == null ? null : t.getDbSlow().toMillis() + "ms",
+    /**
+     * The limits of the Monitoring screen as written, and its mode: as chosen; not chosen yet, advanced when a limit
+     * differs from its default (so nothing written is hidden), else standard. custom: some limit differs from its default.
+     */
+    static Thresholds thresholds(ObsConfig.Thresholds t) {
+        boolean custom = !view(t, null, false).equals(view(new ObsConfig.Thresholds(), null, false));
+        String mode = t.getMode() != null && !t.getMode().isBlank() ? (t.standard() ? "standard" : "advanced") : custom ? "advanced" : "standard";
+        return view(t, mode, custom);
+    }
+
+    private static Thresholds view(ObsConfig.Thresholds t, String mode, boolean custom) {
+        return new Thresholds(Durations.text(t.getSlowCheck()), t.getDbSlow() == null ? null : t.getDbSlow().toMillis() + "ms",
                 t.getHeapWarningPercent(), t.getHeapCriticalPercent(), t.getGcTimePercent(), t.getTomcatThreadsPercent(),
                 t.getHttp5xxPercent(), t.getLogErrors(), Durations.text(t.getStartupGrace()), t.getDiskWarningPercent(),
                 t.getDiskCriticalPercent(), msText(t.getDiskReadSlow()), msText(t.getDiskWriteSlow()), t.getLicenseWarningDays(),
-                t.getLicenseCriticalDays(), Durations.text(t.getStuckThreadAfter()), Durations.text(t.getIdleInTransactionAfter()));
+                t.getLicenseCriticalDays(), Durations.text(t.getStuckThreadAfter()), Durations.text(t.getIdleInTransactionAfter()),
+                t.getLicenseTrialWarningDays(), t.getLicenseTrialCriticalDays(), mode, custom);
+    }
+
+    public Overview overview() {
+        ObsConfig c = config.get();
+        Thresholds th = thresholds(c.getThresholds());
         ObsConfig.Failover fo = c.getFailover();
         long automatic = c.getInstances().stream().filter(i -> {
             FailoverPlan p = FailoverPlan.of(c, i.getId());
@@ -202,7 +218,7 @@ public class ConfigView {
                 j == null ? null : j.getPort(), j == null ? null : j.getUser(), j == null ? null : SecretResolver.describe(j.getPassword()),
                 db == null ? "auto" : db.getSource(), db == null ? null : db.getUrl(), db == null ? null : db.getUser(),
                 db == null ? null : SecretResolver.describe(db.getPassword()), paths,
-                st == null ? null : st.getRepositoryDir(), st == null || st.isWriteTest());
+                st == null ? null : st.getRepositoryDir(), st == null || st.isWriteTest(), in.getLicense());
     }
 
     /** The standby of one environment as the Failover tab shows it. */

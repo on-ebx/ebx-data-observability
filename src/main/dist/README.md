@@ -133,6 +133,10 @@ history stay: they are in `ebx-data-observability.properties` and `observability
 - **Improved:** AI setup: Load models reads the current models from the provider (Recommended and Free marked, Free
   only); a step-by-step wizard; quick setups for OpenRouter, Anthropic and OpenAI; Save waits for a test; a backup
   model when the main one fails; a status line with today's token budget.
+- **Improved:** Configuration > Monitoring in Standard (edition and frequency, recommended limits) or Advanced (every
+  limit), as sections that open one at a time.
+- **New:** EBX license limits by kind of license: evaluation or trial warns 15 days before its end and turns critical
+  7 days before, enterprise 180 and 60 days before; each environment can have its own.
 - **New:** the EBX license of each environment (days left, end date, warning and critical alerts) and the EBX
   start-up time (last, and average of the last 10), read from `kernel.log`; the MCP server switched on or off from
   Configuration → AI, without a restart.

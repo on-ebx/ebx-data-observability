@@ -7,8 +7,8 @@ if [ ! -f "$ROOT/target/ebx-data-observability.jar" ]; then
   mvn -q -f "$ROOT/pom.xml" -DskipTests package || { echo "Build failed; run 'mvn -f $ROOT/pom.xml package' to see why."; return 1; }
 fi
 # the sources changed since the jar was built (a git pull, a new branch): say so, rather than run old code silently.
-# Not rebuilt here: the service may be running from that jar.
-if [ -n "$(find "$ROOT/src" "$ROOT/pom.xml" -type f -newer "$ROOT/target/ebx-data-observability.jar" 2>/dev/null | head -1)" ]; then
+# Not rebuilt here: the service may be running from that jar (restart.sh rebuilds once it is stopped).
+if [ -z "${OBS_REBUILD:-}" ] && [ -n "$(find "$ROOT/src" "$ROOT/pom.xml" -type f -newer "$ROOT/target/ebx-data-observability.jar" 2>/dev/null | head -1)" ]; then
   echo "Note: target/ebx-data-observability.jar is older than the latest changes to the sources: it runs the older code."
   echo "      To use the changes: stop the service, run 'mvn -f $ROOT/pom.xml -DskipTests package', then start again."
 fi

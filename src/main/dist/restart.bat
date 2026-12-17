@@ -6,6 +6,8 @@ setlocal
 set "APP_HOME=%~dp0"
 set "APP_HOME=%APP_HOME:~0,-1%"
 call "%APP_HOME%\stop.bat"
+rem from the project folder (scripts\restart.cmd): rebuild when the sources changed, while nothing holds the jar
+if defined OBS_REBUILD (call "%OBS_REBUILD%" || exit /b 1)
 set "HASOVR="
 echo.%*| findstr /i /c:"--home" /c:"--port" >nul && set "HASOVR=1"
 if defined HASOVR goto start

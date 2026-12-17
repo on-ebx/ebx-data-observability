@@ -254,4 +254,13 @@ class ConfigValidatorTest {
         assertThat(has(validate(dest + "obs.notify.mode=expert\n"), ConfigValidator.Level.WARNING, "obs.notify.mode")).isTrue();
         assertThat(has(validate(dest + "obs.notify.mode=advanced\n"), ConfigValidator.Level.WARNING, "obs.notify.mode")).isFalse();
     }
+
+    @Test
+    void licenseLimitsMustWarnBeforeTheyTurnCritical() throws Exception {
+        assertThat(has(validate(BASE), ConfigValidator.Level.WARNING, "license")).isFalse();
+        assertThat(has(validate(BASE + "obs.thresholds.license-trial-warning-days=5\n"), ConfigValidator.Level.WARNING, "license-trial-warning-days")).isTrue();
+        assertThat(has(validate(BASE + "obs.instances[0].license.warning-days=30\n"), ConfigValidator.Level.WARNING, "obs.instances[0].license.warning-days")).isTrue();
+        assertThat(has(validate(BASE + "obs.instances[0].license.warning-days=90\nobs.instances[0].license.critical-days=30\n"),
+                ConfigValidator.Level.WARNING, "license")).isFalse();
+    }
 }

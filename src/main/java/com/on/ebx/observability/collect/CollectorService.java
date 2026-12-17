@@ -468,7 +468,7 @@ public class CollectorService {
 
         Snapshot.Jvm jvm = timed(s, "JMX", () -> jmx.read(in));
         s.setJvm(jvm);
-        s.setHealth(startup(h, jvm, cfg.getThresholds().getStartupGrace()));
+        s.setHealth(startup(h, jvm, cfg.thresholdsInUse().getStartupGrace()));
         if ("UP".equals(h.status()) && prev != null && prev.getHealth() != null && Probes.STARTING.equals(prev.getHealth().status())
                 && jvm.uptimeSeconds() != null) {
             store.event(in.getId(), "ebx", "health", "INFO", "EBX " + in.displayName() + " is up, " + human(jvm.uptimeSeconds())
@@ -491,7 +491,7 @@ public class CollectorService {
                 store.event(in.getId(), "jmx", "jvm", "WARN", "The EBX JVM restarted (uptime went back to " + jvm.uptimeSeconds() + " s)", null, Instant.now());
             }
             // threads (stuck requests, long EBX tasks, locks), looked at once a minute; and where memory is heading
-            ObsConfig.Thresholds th = cfg.getThresholds();
+            ObsConfig.Thresholds th = cfg.thresholdsInUse();
             boolean restarted = Boolean.TRUE.equals(jvm.restarted());
             s.setThreads(timed(s, "Threads", () -> jmx.threads(in, th.getStuckThreadAfter(), th.getExpectedLongWork(), restarted)));
             if (s.getThreads() != null) {
@@ -528,7 +528,7 @@ public class CollectorService {
         }
 
         // report any single check that took longer than the configured limit (default 10 s)
-        Duration slow = cfg.getThresholds().getSlowCheck();
+        Duration slow = cfg.thresholdsInUse().getSlowCheck();
         if (slow != null) {
             for (Map.Entry<String, Long> t : slowChecks(s.getTimings(), slow, Probes.STARTING.equals(s.getHealth().status())).entrySet()) {
                 extra.add(new AlertEngine.Candidate("slow-check:" + t.getKey(), Alert.Severity.WARNING,
@@ -608,8 +608,8 @@ public class CollectorService {
         if (a.avgResponseMs() != null) {
             store.sample(in.getId(), "http_avg_response_ms", null, a.avgResponseMs());
         }
-        int min = Math.max(1, cfg.getThresholds().getHttpMinRequests());
-        if (a.requests() >= min && 100d * a.errors5xx() / a.requests() > cfg.getThresholds().getHttp5xxPercent()) {
+        int min = Math.max(1, cfg.thresholdsInUse().getHttpMinRequests());
+        if (a.requests() >= min && 100d * a.errors5xx() / a.requests() > cfg.thresholdsInUse().getHttp5xxPercent()) {
             extra.add(new AlertEngine.Candidate("http-5xx", Alert.Severity.WARNING,
                     "EBX " + in.getId() + " returns server errors",
                     a.errors5xx() + " of " + a.requests() + " requests answered with HTTP 5xx since the last check"));
@@ -666,7 +666,7 @@ public class CollectorService {
                 warnings++;
             }
         }
-        int limit = Math.max(1, cfg.getThresholds().getLogErrors());
+        int limit = Math.max(1, cfg.thresholdsInUse().getLogErrors());
         for (Map.Entry<String, Integer> fe : errorsByFile.entrySet()) {
             if (fe.getValue() >= limit) {
                 extra.add(new AlertEngine.Candidate(errorsKey + fe.getKey(), Alert.Severity.WARNING,

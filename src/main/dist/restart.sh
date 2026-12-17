@@ -5,6 +5,8 @@
 # scripts lost their execute permission (copied from Windows, unpacked by some tools).
 APP_HOME="$(cd "$(dirname "$0")" && pwd)"
 sh "$APP_HOME/stop.sh" || exit 1
+# from the project folder (scripts/restart.sh): rebuild when the sources changed, once nothing runs from the jar
+if [ -n "${OBS_REBUILD:-}" ]; then sh "$OBS_REBUILD" || exit 1; fi
 case " $* " in
   *" --port"*|*" --home"*) ;;
   *) if [ -f "${OBS_BASE:-$APP_HOME}/ebx-data-observability.run" ]; then

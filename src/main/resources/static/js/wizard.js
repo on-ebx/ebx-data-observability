@@ -23,6 +23,11 @@ export function openWizard(i) {
   $('wProps').value = i.ebxProperties || '';
   $('wRepoDir').value = i.repositoryDir || '';
   $('wDiskTest').checked = i.diskTest !== false;
+  var lic = i.license || {};
+  $('wLicW').value = lic.warningDays === null || lic.warningDays === undefined ? '' : lic.warningDays;
+  $('wLicC').value = lic.criticalDays === null || lic.criticalDays === undefined ? '' : lic.criticalDays;
+  $('wLicTW').value = lic.trialWarningDays === null || lic.trialWarningDays === undefined ? '' : lic.trialWarningDays;
+  $('wLicTC').value = lic.trialCriticalDays === null || lic.trialCriticalDays === undefined ? '' : lic.trialCriticalDays;
   $('wDbUrl').value = i.databaseUrl || '';
   $('wDbUser').value = i.databaseUser || ''; $('wDbPwd').value = '';
   $('wDbPwd').placeholder = i.databasePassword && i.databasePassword !== '(not set)' ? 'keep ' + i.databasePassword : '';
@@ -53,9 +58,13 @@ function slugId(label) {
   x = x.slice(0, 40).replace(/-+$/, '');
   return x || 'ebx';
 }
+/** A number of days from a license box, or null for the default. */
+function days(id) { var v = val(id); return v === '' || v === null || v === undefined ? null : Number(v); }
+
 function instanceForm() {
   return { id: state.editingId || null, label: val('wLabel'), environment: val('wEnv'), baseUrl: val('wUrl'), user: val('wUser'), password: val('wPwd'),
     logDir: val('wLogDir'), ebxProperties: val('wProps'), repositoryDir: val('wRepoDir'), diskTest: $('wDiskTest').checked, databaseEnabled: $('wDbOn').checked,
+    license: { warningDays: days('wLicW'), criticalDays: days('wLicC'), trialWarningDays: days('wLicTW'), trialCriticalDays: days('wLicTC') },
     databaseSource: val('wDbUrl') ? 'url' : 'auto', serverLogDir: val('wServerLogs'), serverType: val('wServerType') || 'auto',
     jmxClientJar: val('wJmxClientJar'), tlsCertificate: tlsPin,
     jmxEnabled: jmxMode() !== 'off', jmxLocal: jmxMode() === 'local', jmxLocalMatch: val('wJmxMatch'),

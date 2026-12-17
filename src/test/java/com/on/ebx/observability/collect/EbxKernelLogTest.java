@@ -207,4 +207,33 @@ class EbxKernelLogTest {
         in.setLogDir(dir.resolve("missing").toString());
         assertThat(new EbxKernelLog().read(new ObsConfig(), in)).isNull();
     }
+
+    @Test
+    void trialAndEnterpriseLicensesHaveTheirOwnLimitsPerEnvironment() {
+        Instant at = Instant.parse("2026-12-04T10:09:24Z");
+        LocalDate today = LocalDate.parse("2026-12-04");
+        ObsConfig.Thresholds th = new ObsConfig().getThresholds();
+        ObsConfig.Instance in = new ObsConfig.Instance();
+        EbxKernelLog.LicenseLine trial16 = EbxKernelLog.licenseLine(at, "Trial - Evaluation only (expires in 16 days)", ".", UTC);
+        EbxKernelLog.LicenseLine trial14 = EbxKernelLog.licenseLine(at, "Trial - Evaluation only (expires in 14 days)", ".", UTC);
+        EbxKernelLog.LicenseLine prod = EbxKernelLog.licenseLine(at, "Production - expires on 2027-04-04", ".", UTC);
+        assertThat(trial16.trial()).isTrue();
+        assertThat(prod.trial()).isFalse();
+        // trial: warning from 15 days, critical from 7
+        assertThat(EbxKernelLog.license(trial16, today, th, in).status()).isEqualTo("OK");
+        assertThat(EbxKernelLog.license(trial14, today, th, in)).satisfies(l -> {
+            assertThat(l.status()).isEqualTo("WARNING");
+            assertThat(l.trial()).isTrue();
+            assertThat(l.warningDays()).isEqualTo(15);
+        });
+        // enterprise: 121 days left is a warning (180), 59 days critical (60)
+        assertThat(EbxKernelLog.license(prod, today, th, in).status()).isEqualTo("WARNING");
+        assertThat(EbxKernelLog.license(prod, today.plusDays(62), th, in).status()).isEqualTo("CRITICAL");
+        // this environment's own limits win over the general ones
+        in.getLicense().setWarningDays(90);
+        in.getLicense().setCriticalDays(30);
+        assertThat(EbxKernelLog.license(prod, today, th, in).status()).isEqualTo("OK");
+        assertThat(EbxKernelLog.license(prod, today.plusDays(62), th, in).status()).isEqualTo("WARNING");
+        assertThat(EbxKernelLog.trial("Evaluation license for ACME")).isTrue();
+    }
 }

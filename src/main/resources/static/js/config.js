@@ -11,18 +11,8 @@ import { loadSecrets } from './secrets.js';
 import { openWizard } from './wizard.js';
 import { alertingButton, alertsOffText, wireAlerting } from './alerting.js';
 import { loadNotify } from './notify.js';
+import { renderMonitoring } from './settings.js';
 
-// data health runs every 1 min, 5 min, 30 min, 1 hr, 6 hr or 24 hr; a value set otherwise in the file is shown as it is,
-// marked, so saving the other settings does not change it
-var DATA_CHOICES = { 60: '1m', 300: '5m', 1800: '30m', 3600: '1h', 21600: '6h', 86400: '24h' };
-function setDataInterval(t) {
-  var sel = $('iData'), sec = durSeconds(t) || 300;
-  Array.prototype.slice.call(sel.querySelectorAll('option[data-other]')).forEach(function (o) { o.remove(); });
-  if (DATA_CHOICES[sec]) { sel.value = DATA_CHOICES[sec]; return; }
-  var o = document.createElement('option');
-  o.value = t; o.dataset.other = '1'; o.textContent = dur(sec) + ' (set in the file; choose one of the others)';
-  sel.appendChild(o); sel.value = t;
-}
 // ------------------------------------------------------------------ configuration
 function cfgPane(name) {
   state.cfgPane = name;
@@ -68,22 +58,9 @@ export function loadConfig() {
     renderChecks(c);
     // alerts and notifications: their own request (js/notify.js)
     loadNotify();
-    // monitoring
-    $('edSel').value = c.edition === 'full' ? 'full' : 'lite';
-    $('edHint').textContent = c.edition === 'full' ? 'Platform, application server and business data.' : 'Platform and application server: EBX, database ping, logs, JMX, failover.';
-    $('iPlatform').value = c.interval || ''; setDataInterval(c.dataInterval);
-    var t = c.thresholds || {};
-    $('tSlow').value = t.slowCheck || ''; $('tStart').value = /^0+[a-z]*$/i.test(t.startupGrace || '') ? '0' : t.startupGrace || ''; $('tHeapW').value = t.heapWarningPercent || ''; $('tHeapC').value = t.heapCriticalPercent || ''; $('tGc').value = t.gcTimePercent || '';
-    $('tThreads').value = t.tomcatThreadsPercent || ''; $('t5xx').value = t.http5xxPercent || ''; $('tDb').value = t.dbSlow || '';
-    $('tStuck').value = t.stuckThreadAfter || ''; $('tIdleTx').value = t.idleInTransactionAfter || '';
-    $('tDiskW').value = t.diskWarningPercent || ''; $('tDiskC').value = t.diskCriticalPercent || ''; $('tDiskRead').value = t.diskReadSlow || ''; $('tDiskWrite').value = t.diskWriteSlow || '';
-    $('tLicW').value = t.licenseWarningDays === undefined ? '' : t.licenseWarningDays; $('tLicC').value = t.licenseCriticalDays === undefined ? '' : t.licenseCriticalDays;
+    // monitoring: edition, frequency, limits (js/settings.js)
+    renderMonitoring(c);
     $('dataEvery').textContent = dur(durSeconds(c.dataInterval) || 300);
-    $('cfgMetrics').innerHTML = '<div>Prometheus: ' + (c.metrics.prometheus ? chip('on', 'OK') + ' <code>' + esc(location.origin) + '/actuator/prometheus</code>' : chip('off')) + '</div>' +
-      '<div>OTLP push: ' + (c.metrics.otlp ? chip('on', 'OK') : chip('off')) + '</div><div class="hint">Works with Grafana, Datadog, Dynatrace, Splunk and Elastic.</div>';
-    var fs = c.full || {};
-    $('cfgFull').innerHTML = '<div class="facts">' + [['db', 'Deeper database checks', fs.deepDatabaseChecks], ['box', 'Archive to a database', fs.archive],
-      ['bell', 'On-call (critical alerts)', fs.oncall], ['plug', 'Companion tools', fs.integrations]].map(function (r) { return fact(r[0], r[1], r[2]); }).join('') + '</div><div class="hint">Settings under obs.full.* in the properties file.</div>';
     // failover: policy, then one standby card per environment
     var fo = c.failover || {};
     $('foAfter').value = fo.afterFailures || 5; $('foCool').value = fo.cooldown || '';

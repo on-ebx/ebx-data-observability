@@ -159,6 +159,7 @@
                         <configuration>
                             <target>
                                 <delete file="${project.build.directory}/${project.build.finalName}.jar.original" quiet="true"/>
+                                <touch file="${project.build.directory}/${project.build.finalName}.jar"/>
                             </target>
                         </configuration>
                     </execution>

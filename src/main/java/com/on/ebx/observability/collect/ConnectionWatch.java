@@ -118,7 +118,7 @@ public class ConnectionWatch {
             return null;
         }
         List<Entry> entries = entries(in, mode, pools, databaseUp);
-        Duration stale = cfg.getThresholds().getStaleConnectionAfter();
+        Duration stale = cfg.thresholdsInUse().getStaleConnectionAfter();
         Map<String, Snapshot.Sessions> byKey = new HashMap<>();
         Map<String, String> firstOf = new HashMap<>();
         List<Snapshot.DataSourceUse> out = new ArrayList<>();

@@ -52,7 +52,7 @@ public final class Advisor {
             case "ERROR" -> a.add(new Snapshot.Advice("WARNING", "database", d.error(),
                     "Check ebx-properties (or database.url) for this environment. Set database.enabled=false if this database must not be monitored."));
             case "UP" -> {
-                if (d.latencyMs() > cfg.getThresholds().getDbSlow().toMillis()) {
+                if (d.latencyMs() > cfg.thresholdsInUse().getDbSlow().toMillis()) {
                     a.add(new Snapshot.Advice("WARNING", "database", "Connect and query took " + d.latencyMs() + " ms.",
                             "The database host may be busy or far away; compare with its own monitoring."));
                 }
@@ -70,7 +70,7 @@ public final class Advisor {
         if (j != null && "ERROR".equals(j.status())) {
             a.add(new Snapshot.Advice("WARNING", "jvm", j.error(), jmxFix(in, server, j.error())));
         } else if (j != null && "OK".equals(j.status())) {
-            ObsConfig.Thresholds th = cfg.getThresholds();
+            ObsConfig.Thresholds th = cfg.thresholdsInUse();
             Double p = j.oldGenAfterGcPercent() != null ? j.oldGenAfterGcPercent() : j.heapPercent();
             if (p != null && p >= th.getHeapWarningPercent()) {
                 a.add(new Snapshot.Advice(p >= th.getHeapCriticalPercent() ? "ERROR" : "WARNING", "jvm",
@@ -131,7 +131,7 @@ public final class Advisor {
                 default -> { }
             }
         }
-        ObsConfig.Thresholds th = cfg.getThresholds();
+        ObsConfig.Thresholds th = cfg.thresholdsInUse();
         for (Snapshot.Disk disk : s.getDisks()) {
             String what = DiskProbe.LOGS.equals(disk.kind()) ? "EBX log folder" : "EBX repository folder";
             // "The EBX log folder ..." and "The EBX repository folder ...": each a sentence of its own in messages.properties
@@ -175,7 +175,7 @@ public final class Advisor {
         }
         if (tr != null && tr.stuck() != null && !tr.stuck().isEmpty()) {
             int n = tr.stuck().size();
-            String after = human(cfg.getThresholds().getStuckThreadAfter().toSeconds());
+            String after = human(cfg.thresholdsInUse().getStuckThreadAfter().toSeconds());
             a.add(new Snapshot.Advice(n >= 10 ? "ERROR" : "WARNING", "threads",
                     n == 1 ? "1 request thread has been stuck for more than " + after + "." : n + " request threads have been stuck for more than " + after + ".",
                     "See below what each waits for: the database (look at its long queries and locks), a lock (the thread holding it is named) "
@@ -246,14 +246,14 @@ public final class Advisor {
             a.add(new Snapshot.Advice("WARNING", "database", cs.waiting() + " threads are waiting for a database connection.",
                     "The pool is full: raise its maximum, or find the requests that hold connections for long (Stuck threads, and the database's long queries)."));
         }
-        String stale = human(cfg.getThresholds().getStaleConnectionAfter().toSeconds());
+        String stale = human(cfg.thresholdsInUse().getStaleConnectionAfter().toSeconds());
         for (Snapshot.DataSourceUse d : cs.dataSources()) {
             String n = d.name();
             Snapshot.Sessions ss = d.sharedWith() == null ? d.sessions() : null;
             Snapshot.Pool p = d.pool();
             if (ss != null && "OK".equals(ss.status())) {
                 if (ss.idleInTransaction() > 0 && ss.oldestIdleInTransactionSeconds() != null
-                        && ss.oldestIdleInTransactionSeconds() >= cfg.getThresholds().getIdleInTransactionAfter().toSeconds()) {
+                        && ss.oldestIdleInTransactionSeconds() >= cfg.thresholdsInUse().getIdleInTransactionAfter().toSeconds()) {
                     String age = human(ss.oldestIdleInTransactionSeconds());
                     a.add(new Snapshot.Advice("WARNING", "database", ss.idleInTransactionHost() != null
                             ? "A connection of " + n + " from " + ss.idleInTransactionHost() + " has been idle in a transaction for " + age + "."

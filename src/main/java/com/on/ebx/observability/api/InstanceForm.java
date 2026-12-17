@@ -1,6 +1,7 @@
 package com.on.ebx.observability.api;
 
 import com.fasterxml.jackson.annotation.JsonAlias;
+import com.on.ebx.observability.config.LicenseLimits;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.ebx.EbxTls;
 
@@ -15,14 +16,26 @@ public record InstanceForm(String id, String environment, String baseUrl, String
                            @JsonAlias("tomcatLogDir") String serverLogDir,
                            Boolean jmxEnabled, Boolean jmxLocal, String jmxLocalMatch, Integer jmxLocalHttpPort, String jmxUrl, String jmxHost,
                            Integer jmxPort, String jmxUser, String jmxPassword, String label, String serverType, String jmxClientJar,
-                           String tlsCertificate, String repositoryDir, Boolean diskTest) {
+                           String tlsCertificate, String repositoryDir, Boolean diskTest, LicenseLimits license) {
+
+    /** Without license limits (the first-run setup keeps what is saved). */
+    public InstanceForm(String id, String environment, String baseUrl, String user, String password, String logs,
+                        String logDir, String ebxProperties, Boolean enabled, Boolean databaseEnabled, String databaseSource,
+                        String databaseUrl, String databaseUser, String databasePassword, String serverLogDir,
+                        Boolean jmxEnabled, Boolean jmxLocal, String jmxLocalMatch, Integer jmxLocalHttpPort, String jmxUrl, String jmxHost,
+                        Integer jmxPort, String jmxUser, String jmxPassword, String label, String serverType, String jmxClientJar,
+                        String tlsCertificate, String repositoryDir, Boolean diskTest) {
+        this(id, environment, baseUrl, user, password, logs, logDir, ebxProperties, enabled, databaseEnabled, databaseSource, databaseUrl,
+                databaseUser, databasePassword, serverLogDir, jmxEnabled, jmxLocal, jmxLocalMatch, jmxLocalHttpPort, jmxUrl, jmxHost, jmxPort,
+                jmxUser, jmxPassword, label, serverType, jmxClientJar, tlsCertificate, repositoryDir, diskTest, null);
+    }
 
     /** The same form with the id and name the service settled on. */
     public InstanceForm withIdAndLabel(String newId, String newLabel) {
         return new InstanceForm(newId, environment, baseUrl, user, password, logs, logDir, ebxProperties, enabled, databaseEnabled,
                 databaseSource, databaseUrl, databaseUser, databasePassword, serverLogDir, jmxEnabled, jmxLocal, jmxLocalMatch,
                 jmxLocalHttpPort, jmxUrl, jmxHost, jmxPort, jmxUser, jmxPassword, newLabel, serverType, jmxClientJar, tlsCertificate,
-                repositoryDir, diskTest);
+                repositoryDir, diskTest, license);
     }
 
     public ObsConfig.Instance toInstance() {
@@ -65,6 +78,9 @@ public record InstanceForm(String id, String environment, String baseUrl, String
         j.setClientJar(trim(jmxClientJar));
         in.getStorage().setRepositoryDir(trim(repositoryDir));
         in.getStorage().setWriteTest(diskTest == null || diskTest);
+        if (license != null) {
+            in.setLicense(license);
+        }
         return in;
     }
 }

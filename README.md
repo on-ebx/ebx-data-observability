@@ -23,6 +23,41 @@ Every edition provides:
 
 What changed in each version, and what to know before upgrading: [Release notes](#release-notes).
 
+## Quick start
+
+The latest version of this module is at [github.com/on-ebx/ebx-data-observability](https://github.com/on-ebx/ebx-data-observability). Developers clone and build it from the source code; platform admins download the ready-to-run release zip.
+
+Both need Java 17 or later (21 recommended) on a machine that can reach your EBX servers, and one free port for the dashboard (48090 by default).
+
+### For developers: clone and build
+
+1. **You need** Java 17 or later (21 recommended) and Maven 3.9 or later. See [Build](#build).
+2. **Get the code:** `git clone https://github.com/on-ebx/ebx-data-observability.git`.
+3. **Start it:** double-click **Start EBX Observability.cmd** in the `launch` folder (macOS: **Start EBX Observability.command**; Linux: `scripts/start.sh`). The first start builds the application, then opens the browser. See [Start, stop, restart](#start-stop-restart).
+4. **Follow the guided setup** at `http://localhost:48090/ebx-observability/startup`: admin password, your EBX servers (found and tested), optional email alerts, finish. It writes `ebx-data-observability.properties` for you. See [First start: guided setup](#first-start-guided-setup).
+5. **Open the dashboard** at `http://localhost:48090/ebx-observability/` and sign in as `admin`.
+
+After a `git pull`, **Restart EBX Observability.cmd** rebuilds and runs the new code. To change settings later, use the Configuration screen or edit the settings file (see [Configure](#configure)).
+
+### For platform admins: download the release zip
+
+No Maven and no build: the zip holds the application, the start and stop scripts, the user guide (PDF) and a documented example settings file.
+
+1. **Download** `ebx-data-observability-<version>.zip` from the [releases page](https://github.com/on-ebx/ebx-data-observability/releases) (the latest release is at the top, under **Assets**).
+2. **Extract it** where you want it; the zip holds one folder, `ebx-data-observability`. Then start it:
+
+   | System | Extract to (example) | Start |
+   |---|---|---|
+   | Windows | Right-click the zip, **Extract All**, to `C:\` (gives `C:\ebx-data-observability`) | Double-click `start.bat` in `C:\ebx-data-observability` |
+   | Linux | `unzip ebx-data-observability-<version>.zip -d /opt` | `cd /opt/ebx-data-observability` then `./start.sh` |
+   | macOS | `unzip ebx-data-observability-<version>.zip -d /opt` (or double-click the zip in Finder) | `./start.sh`, or double-click **Start EBX Observability.command** in Finder |
+
+   On macOS, the first time, right-click the `.command` file and choose **Open**; if the system still blocks the scripts, run `xattr -dr com.apple.quarantine /opt/ebx-data-observability`.
+3. **Follow the guided setup** that opens in the browser (`http://localhost:48090/ebx-observability/startup`), then sign in as `admin`. On a server without a browser, the first start prints a one-time setup address to open from another machine.
+4. **Stop, restart, status:** `stop`, `restart` and `status` scripts (`.bat` on Windows, `.sh` on Linux and macOS) sit next to `start`. To run it as a Windows, Linux (systemd) or macOS (launchd) service, see the `service` folder.
+
+The settings (`ebx-data-observability.properties`) and the data (`observability-data/`) are created in that folder at the first start; to back up or move an installation, copy the whole folder. To upgrade, read the [Release notes](#release-notes), stop the service, replace `ebx-data-observability.jar` and the scripts with those of the new zip (keep your `start-options.properties` if you changed it) and start again; your settings and data stay. The package read-me (`README.md` in the zip, also at [src/main/dist/README.md](src/main/dist/README.md)) has the details: where Java is looked for, ports, HTTPS and services.
+
 ## Editions: one code base, one switch
 
 `obs.edition` in `ebx-data-observability.properties` chooses the edition, and the application name follows it:

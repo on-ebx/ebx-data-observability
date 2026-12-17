@@ -96,7 +96,7 @@ public class DiskProbe {
 
     /** The disks of an environment: measured when due (or forced), otherwise the last figures. */
     public List<Snapshot.Disk> check(ObsConfig cfg, ObsConfig.Instance in, boolean force) {
-        ObsConfig.Thresholds th = cfg.getThresholds();
+        ObsConfig.Thresholds th = cfg.thresholdsInUse();
         Duration every = th.getDiskInterval() == null ? Duration.ofMinutes(1) : th.getDiskInterval();
         long now = System.currentTimeMillis();
         Long at = lastRun.get(in.getId());

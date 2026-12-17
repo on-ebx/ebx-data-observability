@@ -3,6 +3,7 @@ package com.on.ebx.observability.api;
 import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.config.ConnectionRules;
 import com.on.ebx.observability.config.InstanceIds;
+import com.on.ebx.observability.config.LicenseLimits;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
 import org.springframework.stereotype.Component;
@@ -65,6 +66,7 @@ public class EnvironmentForms {
         if (ConnectionRules.clientJarProblem(in.getJmx().getClientJar()) != null) {
             throw new IllegalArgumentException(ConnectionRules.clientJarProblem(in.getJmx().getClientJar()));
         }
+        licenseProblem(in.getLicense());
         ObsConfig.Instance existing = config.get().findInstance(in.getId());
         keepSavedPasswords(in, existing);
         if (existing != null && existing.getDatabase() != null && blank(in.getDatabase().getPassword())) {
@@ -86,8 +88,27 @@ public class EnvironmentForms {
             in.setTimeout(existing.getTimeout());
             in.setSlowThreshold(existing.getSlowThreshold());
             in.setTimezone(existing.getTimezone());
+            if (form.license() == null) {
+                in.setLicense(existing.getLicense());
+            }
         }
         return in;
+    }
+
+    /** License limits of an environment: days from 0 to 3650, the warning at least the critical level, for each kind. */
+    static void licenseProblem(LicenseLimits l) {
+        if (l == null) {
+            return;
+        }
+        for (Integer d : new Integer[] {l.getWarningDays(), l.getCriticalDays(), l.getTrialWarningDays(), l.getTrialCriticalDays()}) {
+            if (d != null && (d < 0 || d > 3650)) {
+                throw new IllegalArgumentException("License days are from 0 to 3650.");
+            }
+        }
+        if (l.getWarningDays() != null && l.getCriticalDays() != null && l.getWarningDays() < l.getCriticalDays()
+                || l.getTrialWarningDays() != null && l.getTrialCriticalDays() != null && l.getTrialWarningDays() < l.getTrialCriticalDays()) {
+            throw new IllegalArgumentException("A license warning comes before it turns critical: give the warning at least as many days.");
+        }
     }
 
     /** An empty password box keeps the saved password. */

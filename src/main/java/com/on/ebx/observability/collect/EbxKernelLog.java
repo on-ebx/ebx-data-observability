@@ -1,5 +1,6 @@
 package com.on.ebx.observability.collect;
 
+import com.on.ebx.observability.config.LicenseLimits;
 import com.on.ebx.observability.config.ObsConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -78,7 +79,12 @@ public class EbxKernelLog {
     private static final DateTimeFormatter LINE_TS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     /** The last license line: its text, when it was written, and what it says about the end date. */
-    record LicenseLine(Instant at, String text, LocalDate expires, boolean expired, boolean missing) { }
+    record LicenseLine(Instant at, String text, LocalDate expires, boolean expired, boolean missing, boolean trial) {
+
+        LicenseLine(Instant at, String text, LocalDate expires, boolean expired, boolean missing) {
+            this(at, text, expires, expired, missing, false);
+        }
+    }
 
     /** One start-up: from the Java process start (or EBX's own start line) to "EBX(R) started and initialized.". */
     record Startup(Instant start, Instant ready) {
@@ -142,8 +148,7 @@ public class EbxKernelLog {
                 st.olderListedAt = now == 0 ? 1 : now;
             }
             readCurrent(st, kernel, zone);
-            ObsConfig.Thresholds th = cfg.getThresholds();
-            return new Snapshot.Ebx(license(st.license, LocalDate.now(zone), th.getLicenseWarningDays(), th.getLicenseCriticalDays()),
+            return new Snapshot.Ebx(license(st.license, LocalDate.now(zone), cfg.thresholdsInUse(), in),
                     startups(new ArrayList<>(st.startups.values())));
         }
     }
@@ -373,7 +378,26 @@ public class EbxKernelLog {
         if (text.length() > 120) {
             text = text.substring(0, 120);
         }
-        return new LicenseLine(at, text, expires, expired, missing);
+        return new LicenseLine(at, text, expires, expired, missing, trial(all));
+    }
+
+    /** Whether a license line is about an evaluation or trial license ("Trial - Evaluation only", "Evaluation license"). */
+    static boolean trial(String line) {
+        String s = line == null ? "" : line.toLowerCase(Locale.ROOT);
+        return s.contains("trial") || s.contains("evaluation");
+    }
+
+    /**
+     * The license as shown, with the limits of its kind for this environment: an evaluation or trial license uses the
+     * trial limits (15 and 7 days by default), any other the enterprise ones (180 and 60 days by default).
+     */
+    static Snapshot.License license(LicenseLine l, LocalDate today, ObsConfig.Thresholds global, ObsConfig.Instance in) {
+        if (l == null) {
+            return null;
+        }
+        int[] lim = (in.getLicense() == null ? new LicenseLimits() : in.getLicense()).effective(global, l.trial());
+        Snapshot.License s = license(l, today, lim[0], lim[1]);
+        return new Snapshot.License(s.status(), s.text(), s.expires(), s.daysLeft(), s.seenAt(), l.trial(), lim[0], lim[1]);
     }
 
     /** The license as shown: status OK, WARNING (warn days or fewer left), CRITICAL (crit days or fewer), EXPIRED, MISSING. */

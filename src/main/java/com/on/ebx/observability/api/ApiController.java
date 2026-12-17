@@ -73,7 +73,7 @@ public class ApiController {
         out.put("appName", cfg.appName());
         out.put("dataInterval", cfg.getDataInterval() == null ? null : cfg.getDataInterval().getSeconds());
         out.put("lastCycle", collector.lastCycle());
-        out.put("slowCheckMs", cfg.getThresholds().getSlowCheck() == null ? 10000 : cfg.getThresholds().getSlowCheck().toMillis());
+        out.put("slowCheckMs", cfg.thresholdsInUse().getSlowCheck() == null ? 10000 : cfg.thresholdsInUse().getSlowCheck().toMillis());
         out.put("interval", cfg.getInterval() == null ? null : cfg.getInterval().getSeconds());
         out.put("instances", collector.latest().values());
         out.put("openAlerts", alerts.open());

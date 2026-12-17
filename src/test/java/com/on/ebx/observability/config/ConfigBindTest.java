@@ -122,4 +122,31 @@ class ConfigBindTest {
         assertThat(again.getInstances().get(0).getId()).isEqualTo("prod");
         assertThat(again.getInstances().get(0).getBaseUrl()).isEqualTo("https://ebx-prod:8443");
     }
+
+    @Test
+    void licenseLimitsPerEnvironmentAreReadAndWrittenBack() throws Exception {
+        ObsConfig c = ConfigService.bind(SAMPLE + "\nobs.instances[1].license.warning-days=120\nobs.instances[1].license.trial-critical-days=3\n");
+        ObsConfig.Instance prod = c.getInstances().get(1);
+        assertThat(prod.getLicense().effective(c.getThresholds(), false)).containsExactly(120, 60);
+        assertThat(prod.getLicense().effective(c.getThresholds(), true)).containsExactly(15, 3);
+        assertThat(c.getInstances().get(0).getLicense().effective(c.getThresholds(), false)).containsExactly(180, 60);
+        assertThat(String.join("\n", ConfigService.instanceLines(1, prod)))
+                .contains("obs.instances[1].license.warning-days=120", "obs.instances[1].license.trial-critical-days=3")
+                .doesNotContain("license.critical-days");
+        assertThat(String.join("\n", ConfigService.instanceLines(0, c.getInstances().get(0)))).doesNotContain("license.");
+    }
+
+    @Test
+    void standardMonitoringUsesTheDefaultLimitsAndKeepsTheWrittenOnes() throws Exception {
+        String custom = SAMPLE + "\nobs.thresholds.heap-warning-percent=70\nobs.thresholds.expected-long-work=com.acme.batch\n";
+        ObsConfig written = ConfigService.bind(custom);
+        assertThat(written.thresholdsInUse().getHeapWarningPercent()).isEqualTo(70);
+        ObsConfig standard = ConfigService.bind(custom + "obs.thresholds.mode=standard\n");
+        assertThat(standard.thresholdsInUse().getHeapWarningPercent()).isEqualTo(85);
+        // not on the Monitoring screen: kept as written
+        assertThat(standard.thresholdsInUse().getExpectedLongWork()).isEqualTo("com.acme.batch");
+        // what the screen shows and saves stays as written
+        assertThat(standard.getThresholds().getHeapWarningPercent()).isEqualTo(70);
+        assertThat(ConfigService.bind(custom + "obs.thresholds.mode=advanced\n").thresholdsInUse().getHeapWarningPercent()).isEqualTo(70);
+    }
 }

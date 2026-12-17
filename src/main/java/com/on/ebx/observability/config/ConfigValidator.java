@@ -332,9 +332,21 @@ public class ConfigValidator {
         if (th.getDiskWriteSlow() == null || th.getDiskWriteSlow().isNegative() || th.getDiskWriteSlow().isZero()) {
             w.add(new Warning(Level.WARNING, "obs.thresholds.disk-write-slow", "The disk write limit must be above 0 (default 10ms)."));
         }
-        if (th.getLicenseCriticalDays() < 0 || th.getLicenseWarningDays() < th.getLicenseCriticalDays()) {
-            w.add(new Warning(Level.WARNING, "obs.thresholds.license-warning-days", "License days: the warning ("
-                    + th.getLicenseWarningDays() + ") must be at least the critical level (" + th.getLicenseCriticalDays() + "), and both 0 or more (default 30 and 7)."));
+        if (th.getMode() != null && !th.getMode().isBlank() && !List.of("standard", "advanced").contains(th.getMode().trim().toLowerCase(Locale.ROOT))) {
+            w.add(new Warning(Level.WARNING, "obs.thresholds.mode", "Use standard or advanced; the limits are used as written."));
+        }
+        licenseDays(w, "obs.thresholds.license-warning-days", "Enterprise license", th.getLicenseWarningDays(), th.getLicenseCriticalDays(), "180 and 60");
+        licenseDays(w, "obs.thresholds.license-trial-warning-days", "Evaluation or trial license", th.getLicenseTrialWarningDays(),
+                th.getLicenseTrialCriticalDays(), "15 and 7");
+        for (ObsConfig.Instance in : c.getInstances()) {
+            LicenseLimits l = in.getLicense();
+            if (l != null && l.configured()) {
+                int[] ent = l.effective(th, false);
+                int[] tri = l.effective(th, true);
+                String p = "obs.instances[" + c.getInstances().indexOf(in) + "].license.";
+                licenseDays(w, p + "warning-days", "Enterprise license of " + in.getId(), ent[0], ent[1], "the general limits");
+                licenseDays(w, p + "trial-warning-days", "Evaluation or trial license of " + in.getId(), tri[0], tri[1], "the general limits");
+            }
         }
         if (th.getStuckThreadAfter() == null || th.getStuckThreadAfter().toSeconds() < 60) {
             w.add(new Warning(Level.WARNING, "obs.thresholds.stuck-thread-after", "Stuck threads: the limit must be at least 1 minute (default 5m); "
@@ -845,6 +857,14 @@ public class ConfigValidator {
         ObsConfig.Storage st = in.getStorage();
         if (st != null && st.getRepositoryDir() != null && !Files.isDirectory(Path.of(st.getRepositoryDir()))) {
             w.add(new Warning(Level.WARNING, p + ".storage.repository-dir", "EBX repository folder not found: " + st.getRepositoryDir() + "."));
+        }
+    }
+
+    /** A license limit pair: days 0 or more, the warning at least the critical level. */
+    private static void licenseDays(List<Warning> w, String key, String what, int warn, int crit, String defaults) {
+        if (crit < 0 || warn < crit) {
+            w.add(new Warning(Level.WARNING, key, what + ": the warning (" + warn + " days) must be at least the critical level ("
+                    + crit + " days), and both 0 or more (default " + defaults + ")."));
         }
     }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Double-click in Finder (macOS) to restart EBX Observability. Same as scripts/restart.sh.
+# Double-click in Finder (macOS) to restart EBX Observability (rebuilt first when the sources changed). Same as scripts/restart.sh.
 # Downloaded from the internet, macOS may refuse it the first time: right-click it, then Open (once).
 cd "$(dirname "$0")" || exit 1
 sh "scripts/restart.sh" "$@"

@@ -529,14 +529,6 @@ select.lang { width: auto; padding: 4px 26px 4px 9px; font-size: 13px; font-weig
 /* memory pools and Tomcat pools: one line per item, bars aligned */
 .mgroup + .mgroup { margin-top: 14px; }
 /* Configuration > Monitoring: the limits in three groups (EBX and database, memory and requests, disks) */
-.lintro { margin: -2px 0 12px; }
-.lsecs { display: grid; gap: 12px; }
-.lsec { border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px 2px; background: linear-gradient(180deg, #FAFAFC, var(--panel) 60%); }
-.lsec h4 { margin: 0 0 10px; font-size: 13px; font-weight: 700; color: var(--text); display: flex; align-items: center; gap: 8px; }
-.lsec h4 .i { width: 18px; height: 18px; padding: 4px; border-radius: 7px; background: var(--main-soft); box-sizing: content-box; }
-.lsec h4 .i-globe { color: var(--c-net); background: color-mix(in srgb, var(--c-net) 12%, #fff); }
-.lsec h4 .i-mem { color: var(--c-mem); background: color-mix(in srgb, var(--c-mem) 12%, #fff); }
-.lsec h4 .i-db { color: var(--c-db); background: color-mix(in srgb, var(--c-db) 12%, #fff); }
 .lgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 0 14px; align-items: start; }
 .mhead { display: flex; justify-content: space-between; align-items: baseline; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--label); padding-bottom: 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
 .mhead b { font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--text); font-variant-numeric: tabular-nums; }
@@ -642,6 +634,21 @@ select.lang { width: auto; padding: 4px 26px 4px 9px; font-size: 13px; font-weig
 .savebar { position: sticky; bottom: 8px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 12px;
   border: 1px solid var(--warn); border-radius: 10px; background: var(--panel); box-shadow: 0 4px 14px rgba(0,0,0,.12); font-size: 13px; }
 .savebar.hidden { display: none; }
+/* Form alignment, the same in Chrome, Edge and Safari: the boxes of a row line up whatever the length of their
+ * labels, a help button, or a hint under one of them. Text boxes and dropdowns have one height (Safari draws a select
+ * shorter otherwise); labels have one line height with or without a help button; in the field grids each field uses
+ * the rows of its grid (subgrid: label, box, hint), so a label on two lines moves the whole row's boxes down together. */
+input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]), select { height: 34px; box-sizing: border-box; }
+select { padding-top: 0; padding-bottom: 0; line-height: 32px; }
+.field > label:not(.plain):not(.ntog) { min-height: 18px; line-height: 18px; }
+/* the help button stays on the line of the label's last word (no space before it), and does not make the line taller */
+label .qhelp { width: 16px; height: 16px; vertical-align: top; margin-top: 1px; margin-bottom: 1px; }
+.row > .field { align-self: flex-start; }
+@supports (grid-template-rows: subgrid) {
+  :is(.lgrid, .fgrid, .grid3) > .field { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 0; align-content: start; }
+  :is(.lgrid, .fgrid, .grid3) > .field > label:not(.plain):not(.ntog) { align-self: end; }
+  :is(.lgrid, .fgrid, .grid3) > .field > :not(label) { align-self: start; }
+}
 input.autoid { background: transparent; color: var(--muted); border-style: dashed; cursor: default; }
 /* failover: a policy row whose inputs line up at the bottom, whatever the label length */
 .fgrid.bottom { align-items: end; }

@@ -246,6 +246,14 @@
                 </div>
               </fieldset>
               <fieldset class="fsec">
+                <legend><svg class="i sm"><use href="#i-key"/></svg>EBX license</legend>
+                <p class="fdesc">Optional. When this environment's license raises a warning and a critical alert, in days left. Default: the limits of Configuration &gt; Monitoring.</p>
+                <div class="fgrid">
+                  <div class="field"><label>Enterprise: warning</label><input id="wLicW"></div><div class="field"><label>Enterprise: critical</label><input id="wLicC"></div>
+                  <div class="field"><label>Evaluation or trial: warning</label><input id="wLicTW"></div><div class="field"><label>Evaluation or trial: critical</label><input id="wLicTC"></div>
+                </div>
+              </fieldset>
+              <fieldset class="fsec">
                 <legend><svg class="i sm"><use href="#i-db"/></svg>Repository database</legend>
                 <div class="field"><label class="plain"><input type="checkbox" id="wDbOn" checked> Monitor the repository database (availability, response time, heartbeat)</label>
                   <div class="hint">Untick when the module must not connect to the EBX database, for example when the DBA team does not allow it.</div></div>
@@ -394,32 +402,33 @@
       </div>
 
       <!-- monitoring -->
-      <div data-cfgpane="monitoring" class="hidden">
-        <div class="panel">
-          <h2><svg class="i"><use href="#i-pulse"/></svg>Edition and frequency</h2>
-          <div class="grid3">
-            <div class="field"><label>Edition</label>
-              <select id="edSel"><option value="lite">EBX Observability (platform and application server)</option><option value="full">EBX Data Observability (adds data health)</option></select>
-              <div class="hint" id="edHint"></div></div>
-            <div class="field"><label>Platform health every</label><input id="iPlatform" placeholder="5s"><div class="hint">EBX, database ping, logs, JMX. 5s by default.</div></div>
-            <div class="field full-only"><label>Data health every</label><select id="iData">
-              <option value="1m">1 min</option><option value="5m">5 min</option><option value="30m">30 min</option>
-              <option value="1h">1 hr</option><option value="6h">6 hr</option><option value="24h">24 hr</option></select><div class="hint">Record counts and freshness. 5 min by default.</div></div>
-          </div>
-          <h3><svg class="i sm"><use href="#i-gauge"/></svg>Limits</h3>
-          <p class="hint lintro">When a check raises a warning or a critical alert. Where there are two boxes, the first is for a warning and the second for a critical alert.</p>
-          <div class="lsecs">
-            <section class="lsec">
-              <h4><svg class="i sm i-globe"><use href="#i-globe"/></svg>EBX and database</h4>
+      <!-- monitoring: Standard (edition and frequency, default limits) or Advanced (every limit), as sections that open one at a time (js/settings.js) -->
+      <div data-cfgpane="monitoring" class="hidden nui mpane std">
+        <div class="nhdr"><div class="nseg" id="mMode" role="radiogroup" aria-label="Monitoring settings"><label><input type="radio" name="mMode" value="standard"><span>Standard</span></label><label><input type="radio" name="mMode" value="advanced"><span>Advanced</span></label></div>
+          <span class="hint std-only">The edition and how often to check. Recommended limits for the rest.</span><span class="hint nadv">Every limit, metrics for other tools and the edition's features.</span>
+          <span class="nfill"></span><button type="button" class="link nadv" id="mExpand">Open all</button></div>
+        <p class="hint nmodenote hidden" id="mModeNote"><span>The limits you set are kept, but not used while Standard is on.</span></p>
+        <div class="nacclist" id="mAcc">
+          <details class="nacc" data-sec="edition" name="macc" data-group="macc"><summary><span class="nnum"></span><span class="nbadge sm nb-blue"><svg class="i sm"><use href="#i-pulse"/></svg></span><b class="ntitle">Edition and how often</b><span class="nsum" id="mSum-edition"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary>
+            <div class="naccbody">
+              <div class="lgrid">
+                <div class="field"><label>Edition</label><select id="edSel"><option value="lite">EBX Observability (platform and application server)</option><option value="full">EBX Data Observability (adds data health)</option></select><div class="hint" id="edHint"></div></div>
+                <div class="field"><label>Platform health every</label><input id="iPlatform" placeholder="5s"><div class="hint">EBX, database ping, logs, JMX. 5s by default.</div></div>
+                <div class="field full-only"><label>Data health every</label><select id="iData"><option value="1m">1 min</option><option value="5m">5 min</option><option value="30m">30 min</option><option value="1h">1 hr</option><option value="6h">6 hr</option><option value="24h">24 hr</option></select><div class="hint">Record counts and freshness. 5 min by default.</div></div>
+              </div>
+              <p class="hint std-only nstdnote"><span>Limits: the recommended defaults.</span> <span>Choose Advanced to change when a check raises a warning or a critical alert.</span></p>
+              <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
+          <details class="nacc nadv" data-sec="ebx" name="macc" data-group="macc"><summary><span class="nnum"></span><span class="nbadge sm nb-indigo"><svg class="i sm"><use href="#i-globe"/></svg></span><b class="ntitle">EBX and database</b><span class="nsum" id="mSum-ebx"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary>
+            <div class="naccbody">
+              <p class="hint"><span>Where there are two boxes, the first is for a warning and the second for a critical alert.</span></p>
               <div class="lgrid">
                 <div class="field"><label>Slow check after</label><input id="tSlow" placeholder="10s"><div class="hint">Any single check slower than this is reported.</div></div>
                 <div class="field"><label>Database slow after</label><input id="tDb" placeholder="500ms"></div>
                 <div class="field"><label>Time allowed to start</label><input id="tStart" placeholder="10m"><div class="hint">While EBX starts within this time, it shows Starting instead of a critical alert. Needs JMX.</div></div>
-                <div class="field"><label>License warning / critical (days left)</label><div class="row"><input id="tLicW" placeholder="30"><input id="tLicC" placeholder="7"></div><div class="hint">Read from kernel.log in the EBX log folder. Expired or missing: critical.</div></div>
               </div>
-            </section>
-            <section class="lsec">
-              <h4><svg class="i sm i-mem"><use href="#i-mem"/></svg>Memory and requests</h4>
+              <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
+          <details class="nacc nadv" data-sec="memory" name="macc" data-group="macc"><summary><span class="nnum"></span><span class="nbadge sm nb-violet"><svg class="i sm"><use href="#i-mem"/></svg></span><b class="ntitle">Memory and requests</b><span class="nsum" id="mSum-memory"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary>
+            <div class="naccbody">
               <div class="lgrid">
                 <div class="field"><label>Heap warning / critical %</label><div class="row"><input id="tHeapW" placeholder="85"><input id="tHeapC" placeholder="95"></div></div>
                 <div class="field"><label>GC time %</label><input id="tGc" placeholder="10"></div>
@@ -428,20 +437,32 @@
                 <div class="field"><label>Stuck thread after</label><input id="tStuck" placeholder="5m"></div>
                 <div class="field"><label>Idle transaction after</label><input id="tIdleTx" placeholder="10m"></div>
               </div>
-            </section>
-            <section class="lsec">
-              <h4><svg class="i sm i-db"><use href="#i-db"/></svg>Disks</h4>
+              <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
+          <details class="nacc nadv" data-sec="disks" name="macc" data-group="macc"><summary><span class="nnum"></span><span class="nbadge sm nb-slate"><svg class="i sm"><use href="#i-box"/></svg></span><b class="ntitle">Disks</b><span class="nsum" id="mSum-disks"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary>
+            <div class="naccbody">
               <div class="lgrid">
                 <div class="field"><label>Disk used warning / critical %</label><div class="row"><input id="tDiskW" placeholder="85"><input id="tDiskC" placeholder="95"></div></div>
                 <div class="field"><label>Disk read slow after</label><input id="tDiskRead" placeholder="2ms"></div>
                 <div class="field"><label>Disk write slow after</label><input id="tDiskWrite" placeholder="10ms"><div class="hint">Times of the disk test. 3 slow checks in a row raise a warning.</div></div>
               </div>
-            </section>
-          </div>
-          <div class="row admin-only"><div></div><div class="auto"><button id="saveMonitoring"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
+              <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
+          <details class="nacc nadv" data-sec="license" name="macc" data-group="macc"><summary><span class="nnum"></span><span class="nbadge sm nb-amber"><svg class="i sm"><use href="#i-key"/></svg></span><b class="ntitle">EBX license</b><span class="nsum" id="mSum-license"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary>
+            <div class="naccbody">
+              <div class="lgrid">
+                <div class="field"><label>Enterprise license: warning / critical (days left)</label><div class="row"><input id="tLicW"><input id="tLicC"></div><div class="hint">Read from kernel.log in the EBX log folder. Expired or missing: critical.</div></div>
+                <div class="field"><label>Evaluation or trial license: warning / critical (days left)</label><div class="row"><input id="tLicTW"><input id="tLicTC"></div><div class="hint">A license whose text says Trial or Evaluation. Each environment can have its own limits (Environments).</div></div>
+              </div>
+              <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
+          <details class="nacc nadv" data-sec="metrics" name="macc" data-group="macc"><summary><span class="nnum"></span><span class="nbadge sm nb-teal"><svg class="i sm"><use href="#i-chart"/></svg></span><b class="ntitle">Metrics for other tools</b><span class="nsum" id="mSum-metrics"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary>
+            <div class="naccbody">
+              <div id="cfgMetrics"></div>
+              <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
+          <details class="nacc nadv full-only" data-sec="full" name="macc" data-group="macc"><summary><span class="nnum"></span><span class="nbadge sm nb-green"><svg class="i sm"><use href="#i-star"/></svg></span><b class="ntitle">Data Observability features</b><span class="nsum" id="mSum-full"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary>
+            <div class="naccbody">
+              <div id="cfgFull"></div>
+              <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
         </div>
-        <div class="panel"><h3><svg class="i sm"><use href="#i-chart"/></svg>Metrics for existing tools</h3><div id="cfgMetrics"></div></div>
-        <div class="panel full-only"><h3><svg class="i sm"><use href="#i-star"/></svg>Data Observability features</h3><div id="cfgFull"></div></div>
+        <div class="nflowbar admin-only"><span class="nfill"><span id="mDirty" class="muted hidden">Changes not saved yet.</span></span><button type="button" id="saveMonitoring"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div>
       </div>
 
       <!-- failover -->

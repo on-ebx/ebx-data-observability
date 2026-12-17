@@ -116,7 +116,17 @@ public class Snapshot {
      * fewer, obs.thresholds.license-*-days), EXPIRED or MISSING. text: the kind of license as EBX names it; expires: the
      * end date (yyyy-MM-dd) when the line gives it, else null; seenAt: when EBX wrote the line.
      */
-    public record License(String status, String text, String expires, Long daysLeft, Instant seenAt) { }
+    /**
+     * The EBX license: status, what kind it is in words, end date, days left, when kernel.log said so; trial for an
+     * evaluation or trial license; and the days left from which it is a warning and critical (this environment's limits).
+     */
+    public record License(String status, String text, String expires, Long daysLeft, Instant seenAt, boolean trial, Integer warningDays,
+                          Integer criticalDays) {
+
+        public License(String status, String text, String expires, Long daysLeft, Instant seenAt) {
+            this(status, text, expires, daysLeft, seenAt, false, null, null);
+        }
+    }
 
     /**
      * Start-up times, from the Java process start (VM start time) to "EBX(R) started and initialized.", in seconds:

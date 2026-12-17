@@ -154,12 +154,12 @@ public class AlertEngine {
             c.add(new Candidate("db-down", Alert.Severity.CRITICAL, "Repository database of " + id + " is not answering", db.error()));
         } else if ("ERROR".equals(db.status())) {
             c.add(new Candidate("db-config", Alert.Severity.WARNING, "Repository database check for " + id + " is misconfigured", db.error()));
-        } else if ("UP".equals(db.status()) && db.latencyMs() > cfg.getThresholds().getDbSlow().toMillis()) {
+        } else if ("UP".equals(db.status()) && db.latencyMs() > cfg.thresholdsInUse().getDbSlow().toMillis()) {
             c.add(new Candidate("db-slow", Alert.Severity.WARNING, "Repository database of " + id + " is slow",
-                    "Connect and query took " + db.latencyMs() + " ms (limit " + cfg.getThresholds().getDbSlow().toMillis() + " ms)"));
+                    "Connect and query took " + db.latencyMs() + " ms (limit " + cfg.thresholdsInUse().getDbSlow().toMillis() + " ms)"));
         }
         Snapshot.Jvm j = s.getJvm();
-        ObsConfig.Thresholds th = cfg.getThresholds();
+        ObsConfig.Thresholds th = cfg.thresholdsInUse();
         if (j != null && "OK".equals(j.status())) {
             Double pressure = j.oldGenAfterGcPercent() != null ? j.oldGenAfterGcPercent() : j.heapPercent();
             String basis = j.oldGenAfterGcPercent() != null ? "old generation after the last GC" : "heap in use";
@@ -216,9 +216,9 @@ public class AlertEngine {
         }
 
         Long hb = s.getLogs().heartbeatMs();
-        if (hb != null && hb > cfg.getThresholds().getHeartbeatSlowMs()) {
+        if (hb != null && hb > cfg.thresholdsInUse().getHeartbeatSlowMs()) {
             c.add(new Candidate("db-heartbeat", Alert.Severity.WARNING, "EBX " + id + " reports slow repository heartbeats",
-                    "Longest heartbeat update " + hb + " ms (limit " + cfg.getThresholds().getHeartbeatSlowMs() + " ms)"));
+                    "Longest heartbeat update " + hb + " ms (limit " + cfg.thresholdsInUse().getHeartbeatSlowMs() + " ms)"));
         }
 
         if (!down) {
@@ -374,7 +374,9 @@ public class AlertEngine {
             return List.of();
         }
         String detail = (l.text() == null || l.text().isEmpty() ? "" : l.text() + ". ") + (l.expires() == null ? "" : "End date " + l.expires() + ". ")
-                + "As written by EBX in kernel.log on " + l.seenAt().toString().substring(0, 10) + ".";
+                + "As written by EBX in kernel.log on " + l.seenAt().toString().substring(0, 10) + "."
+                + (l.warningDays() == null ? "" : " " + (l.trial() ? "Evaluation or trial license" : "Enterprise license") + ": warning from "
+                + l.warningDays() + " days left, critical from " + l.criticalDays() + ".");
         String days = l.daysLeft() == null ? "" : l.daysLeft() == 1 ? " in 1 day" : l.daysLeft() == 0 ? " today" : " in " + l.daysLeft() + " days";
         return switch (l.status()) {
             case "WARNING" -> List.of(new Candidate("ebx-license", Alert.Severity.WARNING, "The EBX license of " + envName + " expires" + days, detail));

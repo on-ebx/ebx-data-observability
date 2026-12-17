@@ -120,6 +120,8 @@ public class ObsConfig {
         private Duration timeout = Duration.ofSeconds(10);
         private Duration slowThreshold = Duration.ofSeconds(2);
         private String timezone;
+        /** when this environment's EBX license raises alerts; empty values use obs.thresholds.license-* */
+        private LicenseLimits license = new LicenseLimits();
         private Database database = new Database();
         private AppServer server = new AppServer();
         private Jmx jmx = new Jmx();
@@ -188,6 +190,8 @@ public class ObsConfig {
         public void setSlowThreshold(Duration slowThreshold) { this.slowThreshold = slowThreshold; }
         public String getTimezone() { return timezone; }
         public void setTimezone(String timezone) { this.timezone = timezone; }
+        public LicenseLimits getLicense() { return license; }
+        public void setLicense(LicenseLimits license) { this.license = license; }
         public Database getDatabase() { return database; }
         public void setDatabase(Database database) { this.database = database; }
     }
@@ -1353,6 +1357,11 @@ public class ObsConfig {
     }
 
     public static class Thresholds {
+        /**
+         * standard: the limits of Configuration > Monitoring at their recommended defaults (the values written below
+         * them are kept, unused); advanced: as written. Not set: as written (settings from before the two modes).
+         */
+        private String mode;
         private Duration dbSlow = Duration.ofMillis(500);
         private long heartbeatSlowMs = 1000;
         private int logErrors = 5;
@@ -1378,10 +1387,14 @@ public class ObsConfig {
         private Duration diskWriteSlow = Duration.ofMillis(10);
         /** How often the disks are checked (not at every check: once a minute is enough for space and latency). */
         private Duration diskInterval = Duration.ofMinutes(1);
-        /** An EBX license with this many days left or fewer raises a warning (read from kernel.log). */
-        private int licenseWarningDays = 30;
-        /** An EBX license with this many days left or fewer, or expired, raises a critical alert. */
-        private int licenseCriticalDays = 7;
+        /** An enterprise EBX license with this many days left or fewer raises a warning (read from kernel.log). */
+        private int licenseWarningDays = 180;
+        /** An enterprise EBX license with this many days left or fewer raises a critical alert (expired: always critical). */
+        private int licenseCriticalDays = 60;
+        /** An evaluation or trial EBX license with this many days left or fewer raises a warning. */
+        private int licenseTrialWarningDays = 15;
+        /** An evaluation or trial EBX license with this many days left or fewer raises a critical alert. */
+        private int licenseTrialCriticalDays = 7;
         /**
          * A request thread waiting this long for the repository database, a lock or an outside call is stuck: an alert.
          * Requests busy on other work, and EBX's own threads, are shown for information only. Needs JMX.
@@ -1420,6 +1433,10 @@ public class ObsConfig {
         public int getLicenseWarningDays() { return licenseWarningDays; }
         public void setLicenseWarningDays(int licenseWarningDays) { this.licenseWarningDays = licenseWarningDays; }
         public int getLicenseCriticalDays() { return licenseCriticalDays; }
+        public int getLicenseTrialWarningDays() { return licenseTrialWarningDays; }
+        public void setLicenseTrialWarningDays(int v) { this.licenseTrialWarningDays = v; }
+        public int getLicenseTrialCriticalDays() { return licenseTrialCriticalDays; }
+        public void setLicenseTrialCriticalDays(int v) { this.licenseTrialCriticalDays = v; }
         public void setLicenseCriticalDays(int licenseCriticalDays) { this.licenseCriticalDays = licenseCriticalDays; }
         public void setDiskInterval(Duration v) { this.diskInterval = v; }
 
@@ -1438,6 +1455,27 @@ public class ObsConfig {
         public void setHttp5xxPercent(int v) { this.http5xxPercent = v; }
         public int getHttpMinRequests() { return httpMinRequests; }
         public void setHttpMinRequests(int v) { this.httpMinRequests = v; }
+
+        public String getMode() { return mode; }
+        public void setMode(String mode) { this.mode = mode; }
+
+        /** Whether the standard mode is chosen (the screen's limits at their defaults). */
+        public boolean standard() {
+            return "standard".equalsIgnoreCase(mode == null ? "" : mode.trim());
+        }
+
+        /** These limits with the ones of the Monitoring screen at their defaults, the others as written. */
+        public Thresholds withScreenDefaults() {
+            Thresholds d = new Thresholds();
+            d.mode = mode;
+            d.heartbeatSlowMs = heartbeatSlowMs;
+            d.logErrors = logErrors;
+            d.httpMinRequests = httpMinRequests;
+            d.diskInterval = diskInterval;
+            d.expectedLongWork = expectedLongWork;
+            d.staleConnectionAfter = staleConnectionAfter;
+            return d;
+        }
 
         public Duration getDbSlow() { return dbSlow; }
         public void setDbSlow(Duration dbSlow) { this.dbSlow = dbSlow; }
@@ -1692,6 +1730,15 @@ public class ObsConfig {
     public void setDiagnostics(Diagnostics diagnostics) { this.diagnostics = diagnostics; }
     public Store getStore() { return store; }
     public void setStore(Store store) { this.store = store; }
+    /** The limits as written in the settings file (Configuration > Monitoring shows and saves these). */
     public Thresholds getThresholds() { return thresholds; }
+
+    /**
+     * The limits the checks use: as written, or in standard mode the limits of the Monitoring screen at their defaults
+     * (the settings that are not on that screen, such as expected-long-work, keep their values).
+     */
+    public Thresholds thresholdsInUse() {
+        return thresholds.standard() ? thresholds.withScreenDefaults() : thresholds;
+    }
     public void setThresholds(Thresholds thresholds) { this.thresholds = thresholds; }
 }

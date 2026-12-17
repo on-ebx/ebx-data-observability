@@ -13,6 +13,7 @@ exit /b 0
 rem the sources changed since the jar was built (a git pull, a new branch): say so, rather than run old code silently.
 rem Not rebuilt here: a running service holds the jar, so Windows would refuse to replace it.
 set "OBS_STALE="
+if defined OBS_REBUILD exit /b 0
 for /f "delims=" %%f in ('powershell -NoProfile -Command "$j=(Get-Item -LiteralPath '%ROOT%\target\ebx-data-observability.jar').LastWriteTime; $n=Get-ChildItem -LiteralPath '%ROOT%\src','%ROOT%\pom.xml' -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $j } | Select-Object -First 1; if ($n) { $j.ToString('yyyy-MM-dd HH:mm') }" 2^>nul') do set "OBS_STALE=%%f"
 if defined OBS_STALE (
   echo Note: target\ebx-data-observability.jar was built on %OBS_STALE%, before the latest changes to the sources.

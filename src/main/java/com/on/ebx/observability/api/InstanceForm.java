@@ -38,6 +38,14 @@ public record InstanceForm(String id, String environment, String baseUrl, String
                 repositoryDir, diskTest, license);
     }
 
+    /** The same form with this database password (a found one, put back on the server: FoundSecrets). */
+    public InstanceForm withDatabasePassword(String newPassword) {
+        return new InstanceForm(id, environment, baseUrl, user, password, logs, logDir, ebxProperties, enabled, databaseEnabled,
+                databaseSource, databaseUrl, databaseUser, newPassword, serverLogDir, jmxEnabled, jmxLocal, jmxLocalMatch,
+                jmxLocalHttpPort, jmxUrl, jmxHost, jmxPort, jmxUser, jmxPassword, label, serverType, jmxClientJar, tlsCertificate,
+                repositoryDir, diskTest, license);
+    }
+
     public ObsConfig.Instance toInstance() {
         ObsConfig.Instance in = new ObsConfig.Instance();
         in.setId(trim(id));

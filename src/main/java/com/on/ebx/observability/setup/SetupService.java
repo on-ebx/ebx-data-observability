@@ -62,13 +62,16 @@ public class SetupService {
     /**
      * An EBX found running on this machine, with everything the setup can fill in for it. baseUrl is the first of
      * addresses (plain HTTP first, then HTTPS) and httpPort its port; addresses lists one per port the server serves on.
+     * A database password found in the server's settings is never in it: only a reference (databasePasswordRef) the
+     * browser sends back with Test and Save.
      */
     public record Found(String id, String environment, String baseUrl, String folder, String logDir, String ebxProperties,
                         String serverType, String serverLogDir, String jmxLocalMatch, Integer httpPort, List<String> addresses, boolean databaseEmbedded, String javaVersion,
                         String pid, String process, String ebxHome, String serverBase, String database,
-                        String databaseFrom, String databaseUrl, String databaseUser, String databasePassword) { }
+                        String databaseFrom, String databaseUrl, String databaseUser, String databasePasswordRef) { }
 
-    public List<Found> discover() {
+    /** The EBX running on this machine; hold turns a found password into the reference the browser gets. */
+    public List<Found> discover(UnaryOperator<String> hold) {
         List<Found> out = new ArrayList<>();
         Set<String> ids = new HashSet<>();
         for (LocalJvmLocator.LocalJvm j : locator.list()) {
@@ -99,7 +102,7 @@ public class SetupService {
             out.add(new Found(id, "dev", addresses.isEmpty() ? null : addresses.get(0), folder, logDir, ebxProps, j.serverType(), serverLogs,
                     folder != null ? folder : base, port, addresses, embeddedDatabase(ebxProps), j.javaVersion(),
                     j.pid(), j.displayName(), slash(j.ebxHome()), slash(j.serverBase()), dbName,
-                    dbFrom, jndi == null ? null : jndi.url(), jndi == null ? null : jndi.user(), jndi == null ? null : jndi.password()));
+                    dbFrom, jndi == null ? null : jndi.url(), jndi == null ? null : jndi.user(), jndi == null ? null : hold.apply(jndi.password())));
         }
         return out;
     }

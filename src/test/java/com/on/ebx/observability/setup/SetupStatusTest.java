@@ -1,5 +1,6 @@
 package com.on.ebx.observability.setup;
 
+import com.on.ebx.observability.api.FoundSecrets;
 import com.on.ebx.observability.collect.LocalJvmLocator;
 import com.on.ebx.observability.harness.TestEnv;
 import org.junit.jupiter.api.Test;
@@ -29,7 +30,7 @@ class SetupStatusTest {
     void onlyThoseAllowedLearnTheFileAndTheEnvironments() throws Exception {
         try (TestEnv env = new TestEnv(dir, "")) {
             SetupService setup = mock(SetupService.class);
-            SetupController c = new SetupController(setup, null, null, env.config, mock(LocalJvmLocator.class), null);
+            SetupController c = new SetupController(setup, null, null, env.config, mock(LocalJvmLocator.class), null, new FoundSecrets());
 
             when(setup.needed()).thenReturn(false);
             assertThat(c.status(from("10.0.0.9"))).containsOnlyKeys("needed", "allowed").containsEntry("allowed", false);

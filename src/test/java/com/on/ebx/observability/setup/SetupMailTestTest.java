@@ -1,5 +1,6 @@
 package com.on.ebx.observability.setup;
 
+import com.on.ebx.observability.api.FoundSecrets;
 import com.on.ebx.observability.collect.LocalJvmLocator;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.harness.TestEnv;
@@ -40,7 +41,7 @@ class SetupMailTestTest {
             when(setup.needed()).thenReturn(true);
             NotificationService notifier = mock(NotificationService.class);
             when(notifier.testMail(any(), any(), any())).thenReturn(new NotificationService.MailTest(true, "Sent to a@b.co."));
-            SetupController c = new SetupController(setup, null, null, env.config, mock(LocalJvmLocator.class), notifier);
+            SetupController c = new SetupController(setup, null, null, env.config, mock(LocalJvmLocator.class), notifier, new FoundSecrets());
 
             // not from this machine: refused before anything is tried
             assertThatThrownBy(() -> c.mailTest(from("10.0.0.9"), new SetupController.MailForm("smtp.x.co", 587, null, null, null, "a@b.co")))

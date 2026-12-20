@@ -127,6 +127,7 @@ history stay: they are in `ebx-data-observability.properties` and `observability
 
 ### 1.2.0
 
+- **Improved:** a database password found by **Use this EBX** is never sent to the browser nor shown; a typed one can be.
 - **New:** the dashboard is at `http://<host>:48090/ebx-observability/` and the first-run setup at
   `/ebx-observability/startup`; the old addresses at the root send you on. `obs.server.context-path` changes the path
   (`/` = the root of the port, as before); the scripts follow it.

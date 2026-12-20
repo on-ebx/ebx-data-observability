@@ -4,12 +4,30 @@ import { loadConfig, val } from './config.js';
 import { loadFleet } from './fleet.js';
 
 // environment wizard
+// a database password found on this machine (Use this EBX): only a reference to it, kept on the server for this
+// session; the password itself never reaches the page, so it cannot be shown. A typed password replaces it.
+var foundDbPwd = null;
+var FOUND_PWD_HINT = 'found on this machine, hidden';
+function setFoundDbPwd(ref) {
+  foundDbPwd = ref || null;
+  var f = fieldOf('wDbPwd');
+  f.classList.toggle('secret-found', !!foundDbPwd);
+  if (foundDbPwd) { $('wDbPwd').value = ''; $('wDbPwd').placeholder = FOUND_PWD_HINT; $('wDbPwd').dataset.foundHint = '1'; }
+  else if ($('wDbPwd').dataset.foundHint) { $('wDbPwd').placeholder = ''; delete $('wDbPwd').dataset.foundHint; }
+}
+/** Closing or reopening the wizard: the found passwords kept on the server for it are dropped too. */
+function forgetFound() {
+  if (!foundDbPwd) return;
+  setFoundDbPwd(null);
+  api('POST', 'api/v1/config/instances/forget-found').catch(function () { /* it expires on its own */ });
+}
 function step(n) {
   document.querySelectorAll('#wizard .step').forEach(function (s) { var k = Number(s.dataset.step); s.className = 'step' + (k === n ? ' active' : k < n ? ' done' : ''); });
   document.querySelectorAll('#wizard [data-pane]').forEach(function (p) { p.classList.toggle('hidden', Number(p.dataset.pane) !== n); });
 }
 export function openWizard(i) {
   i = i || {};
+  forgetFound();
   state.editingId = i.id || null;
   $('wLabel').value = i.label || i.id || '';
   $('wId').value = i.id || '';
@@ -71,7 +89,7 @@ function instanceForm() {
     jmxLocalHttpPort: val('wJmxHttpPort') ? Number(val('wJmxHttpPort')) : null,
     jmxHost: val('wJmxHost'), jmxPort: val('wJmxPort') ? Number(val('wJmxPort')) : null, jmxUrl: val('wJmxUrl'),
     jmxUser: val('wJmxUser'), jmxPassword: val('wJmxPwd'),
-    databaseUrl: val('wDbUrl'), databaseUser: val('wDbUser'), databasePassword: val('wDbPwd') };
+    databaseUrl: val('wDbUrl'), databaseUser: val('wDbUser'), databasePassword: val('wDbPwd') || foundDbPwd || '' };
 }
 function showGaps() {
   var g = [];
@@ -192,6 +210,7 @@ function unmark(field) {
   var g = field.querySelector('.suggest'); if (g) g.remove();
 }
 function clearFound() {
+  setFoundDbPwd(null);
   document.querySelectorAll('#wizard .field.found, #wizard .field.needs, #wizard .field .suggest').forEach(function (f) {
     if (f.classList.contains('suggest')) f.remove(); else unmark(f);
   });
@@ -239,7 +258,11 @@ function applyFound(f, card) {
     if (f.databaseUrl) {
       offer('wDbUrl', f.databaseUrl, filled, kept);
       offer('wDbUser', f.databaseUser, filled, kept);
-      if (f.databasePassword && !val('wDbPwd') && !/^keep /.test($('wDbPwd').placeholder || '')) offer('wDbPwd', f.databasePassword, filled, kept);
+      // the password stays on the server: the box shows it was found, never its value, and has no Show button
+      if (f.databasePasswordRef && !val('wDbPwd') && !/^keep /.test($('wDbPwd').placeholder || '')) {
+        setFoundDbPwd(f.databasePasswordRef);
+        var pf0 = fieldOf('wDbPwd'); pf0.classList.add('found'); badge(pf0, 'found'); filled.push(FIELD_NAMES.wDbPwd || 'database password');
+      }
     } else if (!f.databaseFrom && !val('wDbUrl')) {
       ['wDbUrl', 'wDbUser', 'wDbPwd'].forEach(function (id) { var x = fieldOf(id); x.classList.add('needs'); badge(x, 'to fill', 'needs'); });
       dbTodo = true;
@@ -432,7 +455,9 @@ export function init() {
     api('GET', 'api/v1/jmx/local').then(renderJmxList).catch(function (e) { $('wJmxList').textContent = e.message; });
   };
   $('addEnv').onclick = function () { openWizard(null); };
-  $('wCancel').onclick = function () { $('wizard').classList.add('hidden'); };
+  $('wCancel').onclick = function () { forgetFound(); $('wizard').classList.add('hidden'); };
+  // typing a password replaces the found one; what is typed can be shown with the eye button
+  $('wDbPwd').addEventListener('input', function () { if (foundDbPwd && $('wDbPwd').value) { forgetFound(); unmark(fieldOf('wDbPwd')); } });
   $('wNext1').onclick = function () { if (!val('wLabel') || !val('wUrl')) { toast('Name and EBX URL are required', true); return; } step(2); runTest(); };
   $('wBack2').onclick = function () { step(1); };
   $('wRetest').onclick = runTest;
@@ -441,10 +466,11 @@ export function init() {
     var known = ((state.fleet && state.fleet.instances) || []).map(function (i) { return i.id; });
     $('wNext2').disabled = true;
     api('POST', 'api/v1/config/instances', instanceForm()).then(function (r) {
+      setFoundDbPwd(null);   // used by the save, and dropped on the server
       // a new environment (not an edit) is highlighted on the Overview until its card is clicked
       if (r.id && known.indexOf(r.id) < 0) markNewEnv(r.id);
       toast('Environment ' + r.saved + ' saved'); step(3); loadConfig(); loadFleet();
     }).catch(function (e) { $('wNext2').disabled = false; toast(e.message, true); });
   };
-  $('wDone').onclick = function () { $('wizard').classList.add('hidden'); };
+  $('wDone').onclick = function () { forgetFound(); $('wizard').classList.add('hidden'); };
 }

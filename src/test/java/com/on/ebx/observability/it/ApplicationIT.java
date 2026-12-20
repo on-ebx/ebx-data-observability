@@ -640,4 +640,29 @@ class ApplicationIT {
         }
         assertThat(mcp(MCP_TOKEN, ping).getStatusCode()).isEqualTo(HttpStatus.OK);
     }
+
+    /**
+     * A database password found on this machine stays on the server: looking for EBX is for admins (or the setup on
+     * this machine) only and its answer holds no password field, and a reference the session does not hold is refused
+     * by Test and Save with a sentence saying what to do.
+     */
+    @Test
+    void foundPasswordsStayOnTheServer() throws Exception {
+        assertThat(viewer().getForEntity("/api/v1/setup/discover").getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(anonymous().getForEntity("/api/v1/setup/discover").getStatusCode().value()).isIn(401, 403);
+        assertThat(viewer().postForEntity("/api/v1/config/instances/forget-found", Map.of()).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        Res found = admin().getForEntity("/api/v1/setup/discover");
+        assertThat(found.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(found.getBody()).doesNotContain("\"databasePassword\"");
+        assertThat(admin().postForEntity("/api/v1/config/instances/forget-found", Map.of()).getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        Map<String, Object> form = Map.of("label", "Found test", "environment", "dev", "baseUrl", ebx.baseUrl(),
+                "databaseUrl", "jdbc:h2:mem:found", "databaseUser", "sa", "databasePassword", "found:" + "a".repeat(32));
+        for (String path : new String[] {"/api/v1/config/instances/test", "/api/v1/config/instances"}) {
+            Res r = admin().postForEntity(path, form);
+            assertThat(r.getStatusCode()).as(path).isEqualTo(HttpStatus.BAD_REQUEST);
+            assertThat(r.getBody()).as(path).contains("Use this EBX again");
+        }
+        assertThat(mapper.readTree(admin().getForObject("/api/v1/config")).toString()).doesNotContain("Found test");
+    }
 }

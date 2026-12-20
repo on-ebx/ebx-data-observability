@@ -57,7 +57,9 @@ class ProjectLayoutTest {
     }
 
     private static boolean allowed(String name) {
+        // also local copies Git ignores: other data folders (observability-data-test), old settings files
         return KEPT.contains(name) || LOCAL.contains(name) || name.startsWith("ebx-data-observability.run")
+                || name.startsWith("observability-data") || name.endsWith("-old.properties") || name.endsWith(".properties.bak")
                 || name.endsWith(".iml") || name.endsWith(".log") || name.endsWith(".pid");
     }
 }

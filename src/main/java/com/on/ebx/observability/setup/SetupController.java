@@ -2,6 +2,7 @@ package com.on.ebx.observability.setup;
 
 import com.on.ebx.observability.api.EnvironmentForms;
 import com.on.ebx.observability.api.EnvironmentsController;
+import com.on.ebx.observability.api.FoundSecrets;
 import com.on.ebx.observability.api.InstanceForm;
 import com.on.ebx.observability.collect.EnvironmentCheck;
 import com.on.ebx.observability.collect.LocalJvmLocator;
@@ -55,17 +56,19 @@ public class SetupController {
     private final ConfigService config;
     private final LocalJvmLocator locator;
     private final NotificationService notifier;
+    private final FoundSecrets found;
     /** When the last test email was sent (System.nanoTime): one every few seconds at most. */
     private final AtomicLong lastMailTest = new AtomicLong();
 
     public SetupController(SetupService setup, EnvironmentForms forms, EnvironmentCheck check, ConfigService config, LocalJvmLocator locator,
-                           NotificationService notifier) {
+                           NotificationService notifier, FoundSecrets found) {
         this.setup = setup;
         this.forms = forms;
         this.check = check;
         this.config = config;
         this.locator = locator;
         this.notifier = notifier;
+        this.found = found;
     }
 
     /**
@@ -98,13 +101,14 @@ public class SetupController {
     @GetMapping("/discover")
     public List<SetupService.Found> discover(HttpServletRequest req) {
         require(req, false);
-        return setup.discover();
+        // a database password found in the server's settings stays here: the browser gets a reference to it
+        return setup.discover(secret -> found.hold(req, secret));
     }
 
     @PostMapping("/test")
     public EnvironmentCheck.Result test(HttpServletRequest req, @RequestBody InstanceForm form) {
         require(req, true);
-        return check.run(forms.forTest(form));
+        return check.run(forms.forTest(found.resolve(req, form)));
     }
 
     @PostMapping("/certificate")
@@ -148,6 +152,10 @@ public class SetupController {
     @PostMapping("/complete")
     public Map<String, Object> complete(HttpServletRequest req, @RequestBody SetupService.Form form) throws IOException {
         require(req, true);
+        // the first-run setup never takes a found password by reference: only the environment wizard does
+        if (form.environments() != null && form.environments().stream().anyMatch(e -> e != null && FoundSecrets.isRef(e.databasePassword()))) {
+            throw new IllegalArgumentException("Type the database password, or leave it empty.");
+        }
         return setup.complete(form);
     }
 

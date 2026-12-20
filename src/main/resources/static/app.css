@@ -1047,6 +1047,8 @@ svg.vchart.small { height: 120px; }
   border: 0; border-radius: 4px; background: transparent; color: var(--muted); }
 .pwbox > .pweye:hover { background: var(--main-soft); color: var(--main); }
 .pwbox > .pweye[aria-pressed="true"] { color: var(--main); }
+/* a password found on this machine stays on the server: nothing to show */
+.field.secret-found .pweye { display: none; }
 
 /* the add-destination wizard (js/notify.js) and the AI wizard (js/aiwizard.js); the rest of Alerts and Notifications is in notify.css */
 dialog.nwiz { width: min(560px, calc(100vw - 32px)); }

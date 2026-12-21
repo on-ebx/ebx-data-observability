@@ -1,101 +1,133 @@
 ---
 name: ebx-observability-dev
-description: Recipes and checklist for changing the EBX Observability service (Spring Boot, ES-module screens, three languages, docs). Use for any code, screen, setting, security or documentation change in this repository.
+description: Design, coding, screen and documentation rules for changing EBX Observability (ebx-data-observability). Use for any code, screen, setting, alert, security, script or documentation change in this repository, by any AI agent or person.
 ---
 
 # Changing EBX Observability
 
-Read `AGENTS.md` first: it holds the rules. This skill is the way to apply them, step by step.
+`AGENTS.md` holds the rules. This skill is how to apply them, step by step, so that every change looks as if one
+person made it. Read the reference that matches the change before writing code:
+
+| Reference | Read it for |
+|---|---|
+| `references/design.md` | Product principles (no false alarms, no load on EBX), architecture, alerts and notifications, performance, security |
+| `references/screens.md` | Page modules, the UI kit, translations (en, fr, es), layout patterns, admin-only parts |
+| `references/docs.md` | Every document to update, the release notes, the user guide (Word, PDF, online), writing style |
+| `references/pitfalls.md` | Mistakes already made once (Windows, Eclipse, firewalls, keys, paths): avoid them |
 
 ## 0. Before starting
 
-1. Work on a branch from `main` (`feature/…`, `fix/…`, `refactor/…`); never on `main`.
-2. Read the files you will change, and their tests. Find every place that shows or documents the thing you change:
-   `grep -rn "<setting or text>" src README.md src/main/dist/README.md src/main/resources/setup`.
-3. For a change across several areas, write the plan first (which files, which tests, which docs) and confirm it.
-4. Do not commit or push unless asked: stage the files (`git add`) and give the commit message.
+1. Work on a branch from `main` (`feature/…`, `fix/…`, `refactor/…`, `docs/…`); never on `main`. One topic per branch.
+2. The developer's working copy is the master: read the files from it before changing them; if a file changed since
+   you last read it (an Eclipse "Organize imports", a hand edit), merge into the current version, never overwrite it.
+3. Read the files you will change and their tests. Find every place that shows or documents the thing you change:
+   `grep -rn "<setting, text or endpoint>" src README.md docs src/main/dist/README.md src/main/resources/setup`.
+4. For a change across several areas, write the plan first (files, tests, docs) and confirm it with the developer.
+   When the request is a question ("suggest", "is it possible", "why"), answer and propose; change code only when asked.
+5. Never commit, push, tag or merge unless the developer asks: stage the files (`git add`) and give the commit message.
+   The release tag is made by the maintainer with `scripts/release.sh`.
+6. Keep the project root small: a new file goes in its folder (`launch/`, `scripts/`, `src/`, `docs/`, `tools/`, see
+   "Where things go" in `AGENTS.md`); `ProjectLayoutTest` fails otherwise. Keep files under 800 lines and methods under
+   80 (`CodeSizeTest`, `tools/js-check`): split a big one when you change it.
 
 ## 1. A new or changed setting
 
-1. `config/ObsConfig`: field, getter, setter, Javadoc (what it does, default, "read at start" if so).
-2. `config/ConfigValidator`: a `Warning` (ERROR / WARNING / INFO) when the value can be wrong, with a fix in the text.
-   Add a case to `ConfigValidatorTest`.
-3. Template `src/main/resources/setup/ebx-data-observability.template.properties`: commented line in the right
-   numbered section.
-4. Screens change it? Add its prefix to `api/ConfigController.EDITABLE`; a secret? its name ends with a
+1. `config/ObsConfig`: field, getter, setter, Javadoc (what it does, default, "(restart)" if read only at start).
+2. `config/ConfigValidator`: a `Warning` (ERROR / WARNING / INFO) only when the value is really wrong, with the fix in
+   the text. No warning for a normal, working setup (see "no false alarms"). Add a case to `ConfigValidatorTest`.
+3. Template `src/main/resources/setup/ebx-data-observability.template.properties`: commented line in its numbered
+   section, saying what it does and its default.
+4. Screens change it? Its prefix in `api/ConfigController.EDITABLE`; the field in the screen (`index.html` and the
+   module), help text `help.<fieldId>` and the dropdown values in `fields.js`. A secret? Its name ends with a
    `config/SecretKeys` suffix.
-5. README: the settings table of its section.
+5. README: the settings table of its section; a line in `docs/release-notes.md`.
+6. A screen with many settings offers **Standard** (the few that matter, good defaults) and **Advanced** (everything),
+   as Monitoring and Alerts and Notifications do; a new setting goes in Advanced unless most people need it.
 
 ## 2. A new REST endpoint
 
-1. Put it in the controller of its screen area in `api` (or `diag`, `security`, `setup`); keep it thin: parse,
-   call a service, return a record.
-2. Path and role: GET under `/api/v1/` is open to viewers; anything that writes, sends data out or spends a budget is
-   POST/PUT/DELETE (admins, or an explicit `requestMatchers` rule in `security/SecurityConfig` placed before the
-   general ones). Admin-only reading goes under `/api/v1/admin/`.
-3. Errors: throw `IllegalArgumentException` / `IllegalStateException` / `SecurityException` with a sentence the person
-   can act on; `api/ApiErrors` answers `{"error": ...}`.
-4. Viewer-visible answers carry no addresses, accounts, folders, secret references or recipients.
-5. Test: a unit test of the service; an `ApplicationIT` case for roles and status codes.
-6. README "Endpoints" table.
+1. In the controller of its screen area (`api`, `diag`, `security`, `setup`), or a new small controller for a new area
+   (`api/AboutController`). Thin: parse, call a service, return a record or a small map.
+2. Path and role: GET under `/api/v1/` is for viewers; a change, anything that sends data out or spends a budget is
+   POST/PUT/DELETE (admins). Admin-only reading goes under `/api/v1/admin/`, or one GET that leaves fields out for
+   viewers (`ConfigController.isAdmin`, as `/api/v1/about` does).
+3. Errors: `IllegalArgumentException` (400), `IllegalStateException` (409), `SecurityException` (403) with a sentence
+   the person can act on; `api/ApiErrors` answers `{"error": ...}`. No stack traces, no exception class names.
+4. What viewers get carries no addresses, accounts, folders, secret references or recipients.
+5. Changing calls are recorded by the audit trail automatically (`security/AuditTrail`); never log request bodies.
+6. Several things the screen needs at once? One request for all of them (`/instances/{id}/charts`), not one per item.
+7. Tests: a unit test of the service; an `ApplicationIT` case for roles (viewer, admin, not signed in) and status codes.
+8. README "Endpoints" table.
 
 ## 3. A screen change
 
-1. Find the module in `static/js/README.md`; follow its rules (unique top-level names, `export` on the declaration,
-   one import line per module, wiring in `init()`); a new module is added to `main.js` as `init_<module>()`.
-2. HTML strings: every value through `esc()`; no inline `on…=` handlers or `<script>`.
-3. Text: each sentence in its own text node; dynamic parts in `<span translate="no">`. Add `ui.<key>=English` to
-   `i18n/messages.properties` and the same key translated in `messages_fr.properties` and `messages_es.properties`
-   (append at the end; check that the English text is not already a key with another meaning). Help: `help.<fieldId>`.
-   Texts the server writes for the screens (the advice of `collect/Advisor`) follow the same rule: whole sentences,
-   each with its key, values as `{0}`; `AdvisorTextsTest` fails when one is missing.
-4. Check: `cd tools/js-check && npm install && node check.js`; run the service, open the screen in English, French
-   and Spanish, at desktop and phone width (no sideways scroll), with `obs.ui.modules=true` and without.
+Follow `references/screens.md`. In short:
 
-## 4. Anything touching security
+1. Find the module in `static/js/README.md`; a new area gets its own module with `init()`, started from `main.js`.
+   Build sober screens from `uikit.js` (badges, cards, form dialog, toggle chips, sections that open one at a time).
+2. Values through `esc()`; no inline handlers or scripts; relative addresses only; admin-only parts hidden for viewers
+   and refused by the server.
+3. Every text translated: `ui.*` keys in `messages.properties`, `messages_fr.properties`, `messages_es.properties`
+   (same key set in all three), one sentence per text node, values in their own element.
+4. `node tools/js-check/check.js`; look at the screen in the running service in English and French, desktop and phone
+   width, with and without `obs.ui.modules=true`.
 
-Re-read "Rules for security" in `AGENTS.md`. Reuse the existing pieces instead of new ones: `ConnectionRules`,
-`SecureFiles`, `ClientAddress`, `LoginThrottle`, `MetricsTokenFilter`, `SameOriginFilter`, `SecretResolver.describe`,
-`SummaryService.redact`. Add a test that proves the protection (the refused case, not only the allowed one).
+## 4. Collection, alerts and advice
 
-## 5. Tests and checks
+Follow `references/design.md` ("Alerts and notifications" and "Load on EBX"). In short: one alert per problem and
+rule key, never one per log line; a warning only for something a person should act on; every outside call has a
+timeout and runs off the request thread; nothing heavy per check; messages say what to do and why it matters; advice
+sentences in `collect/Advisor` with `ui.adv_*` keys and `{0}` values (`AdvisorTextsTest`).
 
-- `mvn -B verify` (unit `*Test` + integration `*IT`); `-DskipITs` only while iterating.
-- New behaviour: a test that fails without the change. Use `harness/TestEnv` and `harness/FakeEbx`; never a real EBX,
-  database, network service or the developer's own settings file.
-- A UI change also gets a look in the running service (see 3.4).
+## 5. Anything touching security
 
-## 6. Documentation
+Re-read "Rules for security" in `AGENTS.md` and "Security" in `references/design.md`. Reuse the existing pieces:
+`ConnectionRules`, `SecureFiles`, `ClientAddress`, `LoginThrottle`, `MetricsTokenFilter`, `SameOriginFilter`,
+`AuditTrail`, `SecretResolver` (`describe`, `protect`, `protectForCheck`), `SummaryService.redact`, `HttpCalls`.
+Add a test that proves the protection (the refused case, not only the allowed one).
 
-Update every place that describes the change, in the same words:
+## 6. Scripts and packaging
 
-- `README.md` (feature section, settings table, endpoints, tests, layout)
-- **Release notes** in `docs/release-notes.md`: a line under the next version (New, Improved, Fixed; Upgrading when an
-  administrator must do or know something); the short list in `src/main/dist/README.md`; and, for what people see on
-  the screens, the Release notes chapter of the user guide and of the online guide
-- `src/main/dist/README.md` when the release package or its scripts change
-- `static/js/README.md` when a module is added or its purpose changes
-- the settings template
-- the user guide `docs/EBX Observability - User Guide.docx`: edit it in its own Word template (same styles, tables
-  and captions); then regenerate `docs/EBX Observability - User Guide.pdf`
-  (`soffice --headless --convert-to pdf`), and check that the table of contents page numbers still match the PDF
-- the online user guide (ask the project owner, who keeps its link)
+Scripts come in pairs (`.cmd`/`.bat` with CRLF, `.sh` with LF, see `.gitattributes`; Finder `.command` files in
+`launch/`) and must behave the same on Windows, Linux and macOS. A script never fails silently: it says what happened
+and what to do, and shows the last log lines on a failed start. Check `.sh` files with `sh -n`. Update
+`src/main/dist/README.md` and the README section.
 
+## 7. Tests and checks
+
+- `mvn -B verify` (unit `*Test` + integration `*IT`) and `node tools/js-check/check.js` must pass.
+- New behaviour gets a test that fails without the change. Use `harness/TestEnv` and `harness/FakeEbx`; never a real
+  EBX, database, network service or the developer's own settings file.
+- Tests run on Windows too: no symbolic links without a skip (`Assumptions.abort`), no `/proc` or `/tmp` assumptions,
+  no machine network address (bind and connect to `127.0.0.1`). See `references/pitfalls.md`.
+- No compiler or Eclipse warnings: no unused imports, fields or methods; `serialVersionUID` on serializable classes; no
+  needless `@SuppressWarnings`.
+- A screen change also gets a look in the running service.
+
+## 8. Documentation
+
+Follow `references/docs.md`: README (section, settings, endpoints, layout), `docs/release-notes.md`,
+`src/main/dist/README.md`, `static/js/README.md`, the settings template, the user guide
+(`docs/EBX Observability - User Guide.docx`, then its PDF next to it, table of contents checked) and the online guide.
 Writing: "ON EBX" (never "TIBCO"), no customer names, no timelines, short plain sentences.
 
-## 7. Finish
+## 9. Finish
 
-1. Checklist: tests green; js-check green; three languages; docs and release notes; no secret, password or customer name in code, tests,
-   logs or docs; screens checked.
+1. Checklist: tests and js-check green; three languages with equal keys; docs and release notes; no secret, password or
+   customer name in code, tests, logs or docs; no new warnings; screens checked; scripts checked with `sh -n`.
 2. Stage the files and give the commit message:
 
    ```
    <one-line summary>
 
-   - <area>: <what changed and why>
+   <Area>
+   - <what changed and why, in the reader's words>
    - ...
+
+   Tests and docs
    - Tests: <new or changed tests>
    - Docs: <files updated>
    ```
 
-3. Tell the developer anything they must do on deployment (a setting to add, a restart, a client to update).
+3. Tell the developer what they must do: restart (the restart scripts rebuild when `src/` or `pom.xml` changed), a
+   setting to add, a client to update, a branch to merge.

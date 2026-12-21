@@ -2,7 +2,18 @@
 
 This file is the contract for changing this code base. Claude Code reads it through `CLAUDE.md`; GitHub Copilot, Codex,
 Cursor and other assistants read `AGENTS.md` directly. Step-by-step recipes for common changes are in
-`.claude/skills/ebx-observability-dev/SKILL.md`. Keep all three up to date when a convention changes.
+`.claude/skills/ebx-observability-dev/SKILL.md`, with references for design, screens, documentation and pitfalls in
+`.claude/skills/ebx-observability-dev/references/`; `.github/copilot-instructions.md` points GitHub Copilot to them.
+Keep them all up to date when a convention changes.
+
+## Principles (every change keeps them)
+
+- **No false alarms:** warn or alert only for something a person should act on; expected work is shown as expected.
+- **No load on EBX:** watch from the outside with cheap, bounded, batched checks; the EBX account stays read-only.
+- **Nothing waits for ever:** every outside call has a time limit; one slow environment never blocks the others.
+- **Nothing fails silently:** every error, check and script says what happened and what to do.
+- **Small modules:** a new area is a new small module; no file over 800 lines, no method over 80.
+- **Works the same on Windows, Linux and macOS**, and builds without warnings in Maven and Eclipse.
 
 ## What this is
 

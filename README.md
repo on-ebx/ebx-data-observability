@@ -1120,9 +1120,9 @@ scripts                     developer scripts: build.* builds the jar (when miss
                             folder; cleanup.* empties the logs or the history; release.* tags a release
 tools/js-check              optional Node check of the page modules (missing imports, name clashes)
 docs                        user guide (Word and PDF), release notes, design notes
-.github                     build workflow (GitHub Actions) and Dependabot
+.github                     build workflow (GitHub Actions), Dependabot, instructions for Copilot
 AGENTS.md, CLAUDE.md        how to change this code base (rules for people and AI coding assistants)
-.claude/skills              step-by-step recipes for Claude Code (ebx-observability-dev)
+.claude/skills              rules and recipes for AI coding assistants (ebx-observability-dev, with references/)
 ```
 
 Created when you build or run, not in Git: `target/`, `observability-data/` (history and logs), `ebx-data-observability.properties` (your settings) and `ebx-data-observability.run*`.

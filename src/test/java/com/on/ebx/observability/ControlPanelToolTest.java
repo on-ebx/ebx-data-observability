@@ -113,13 +113,17 @@ class ControlPanelToolTest {
         }).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("Not an ebx-data-observability project");
     }
 
-    /** Compiles the tool for Java 17 with every warning as an error, and returns its constructor. */
+    /**
+     * Compiles the tool for Java 17 with every warning as an error, and returns its constructor. It is compiled on
+     * its own (an empty class path): the tool needs nothing else, and the test's class path may name jars that do
+     * not exist, which javac would report as warnings.
+     */
     private Constructor<?> constructor() throws IOException, ClassNotFoundException, NoSuchMethodException {
         Path classes = Files.createDirectories(temp.resolve("classes"));
         JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
         ByteArrayOutputStream errors = new ByteArrayOutputStream();
-        int rc = javac.run(null, null, errors, "--release", "17", "-Xlint:all", "-Werror", "-d", classes.toString(),
-                TOOL.resolve("ControlPanel.java").toString());
+        int rc = javac.run(null, null, errors, "--release", "17", "-Xlint:all,-path", "-Werror", "-classpath", classes.toString(),
+                "-d", classes.toString(), TOOL.resolve("ControlPanel.java").toString());
         assertThat(rc).as(errors.toString(StandardCharsets.UTF_8)).isZero();
         @SuppressWarnings("resource") // the loader stays open while the panel's threads may still load classes
         URLClassLoader loader = new URLClassLoader(new URL[] {classes.toUri().toURL()}, getClass().getClassLoader());

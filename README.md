@@ -848,6 +848,8 @@ It holds the defaults; change a value and restart. Its values win over `obs.serv
 
 For a single run, `--port` / `--home` win over the file, e.g. `scripts\start.cmd --port 9090 --home D:\obs-data`, `"launch\Start EBX Observability.cmd" --port 9090` or `scripts/start.sh --port 9090` (or the environment variables `OBS_PORT` / `OBS_HOME`; `OBS_JAVA_OPTS` for the Java options). The start script notes them in `ebx-data-observability.run.cmd` (`.run` on Linux and macOS), so stop and status find that run and a plain restart keeps them; a plain start goes back to `start-options.properties`. Configuration → **Server and storage** names the file and shows when the running port or folder came from it. Started directly with Java, the file is not read: use `java -Dobs.server.port=9090 -Dobs.home=D:/obs-data -jar target/ebx-data-observability.jar`.
 
+**Control panel: an always-on page with Start and Stop.** `tools/control-panel` installs a small page at `http://localhost:48099/` that starts when you log in and stays there whether or not the service runs: **Start** while it is stopped; **Stop** first, then **Restart** and **Open dashboard**, while it runs. It shows health, uptime, version and the output of each button live, and offers **Update and restart** when `main` on GitHub has new commits. Install: double-click **Install Control Panel.command** (macOS), `sh tools/control-panel/install.sh` (Linux) or `tools\control-panel\install.cmd` (Windows). It runs the same scripts as the double-click files and answers only to this machine. See [tools/control-panel/README.md](tools/control-panel/README.md).
+
 Other settings file: `set OBS_CONFIG=C:\path\my.properties` before starting. To run it as a Windows service or a systemd unit, see the `service` folder.
 
 ## Endpoints
@@ -1119,6 +1121,8 @@ scripts                     developer scripts: build.* builds the jar (when miss
                             sources changed on restart), then src/main/dist runs on the project
                             folder; cleanup.* empties the logs or the history; release.* tags a release
 tools/js-check              optional Node check of the page modules (missing imports, name clashes)
+tools/control-panel         optional always-on page (localhost:48099) to start, stop, restart and update
+                            the service; installs as a login item on macOS, Linux and Windows
 docs                        user guide (Word and PDF), release notes, design notes
 .github                     build workflow (GitHub Actions), Dependabot, instructions for Copilot
 AGENTS.md, CLAUDE.md        how to change this code base (rules for people and AI coding assistants)

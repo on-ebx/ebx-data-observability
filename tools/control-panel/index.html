@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EBX Observability · Control</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231B2A4A'/%3E%3Cpath d='M6 17h5l3-7 4 13 3-6h5' fill='none' stroke='%232BC4A0' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<header>
+  <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#2A3B61"/><path d="M6 17h5l3-7 4 13 3-6h5" fill="none" stroke="#2BC4A0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <h1 id="appName">EBX Observability</h1><span class="sub">Control panel</span>
+  <span class="right" id="clock"></span>
+</header>
+
+<main>
+  <div class="banner hidden" id="banner"></div>
+
+  <section class="card hero">
+    <div class="state">
+      <span class="dot" id="dot"></span>
+      <div>
+        <div class="title" id="stateTitle">Checking…</div>
+        <div class="detail" id="stateDetail">&nbsp;</div>
+      </div>
+    </div>
+    <div class="buttons" id="buttons"></div>
+  </section>
+
+  <section class="card hidden" id="outCard">
+    <div class="outhead">
+      <h2 id="outTitle">Output</h2>
+      <span class="muted" id="outMeta"></span>
+    </div>
+    <pre id="out"></pre>
+  </section>
+
+  <section class="card">
+    <h2>Details</h2>
+    <div class="grid">
+      <div><div class="k">Dashboard</div><div class="v" id="dUrl">–</div></div>
+      <div><div class="k">Health</div><div class="v" id="dHealth">–</div></div>
+      <div><div class="k">Up for</div><div class="v" id="dUptime">–</div></div>
+      <div><div class="k">Process ID</div><div class="v mono" id="dPid">–</div></div>
+      <div><div class="k">Edition</div><div class="v" id="dEdition">–</div></div>
+      <div><div class="k">Version (git)</div><div class="v" id="dVersion">–</div></div>
+      <div><div class="k">Settings file</div><div class="v mono" id="dSettings">–</div></div>
+      <div><div class="k">Data folder</div><div class="v mono" id="dData">–</div></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Updates from GitHub</h2>
+    <div class="updates">
+      <div class="grow">
+        <div class="v" id="uTitle">Checking…</div>
+        <div class="muted" id="uMeta"></div>
+        <ul id="uList"></ul>
+      </div>
+      <div class="buttons">
+        <button class="violet hidden" id="uUpdate">Update and restart</button>
+        <button class="ghost" id="uCheck">Check now</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <details id="logBox">
+      <summary>Recent service log (console.log)</summary>
+      <pre id="log"></pre>
+    </details>
+  </section>
+</main>
+
+<footer>
+  This page is served by a small control service on this machine (<span class="mono">localhost:<span id="pport">48099</span></span>). It starts when you log in, so the page is always here, whether or not EBX Observability runs.
+</footer>
+
+<script type="module" src="panel.js"></script>
+</body>
+</html>

@@ -2,6 +2,12 @@
 
 The version is the one in `pom.xml`, the name of the release zip (`ebx-data-observability-<version>.zip`) and the release tag (`v<version>`). Every change adds its line here, under the next version, in the same words as the screens.
 
+## 1.3.0
+
+**New**
+
+- **Control panel:** an always-on page at `http://localhost:48099/`, from `tools/control-panel`, to start, stop, restart and update the service: **Start** while it is stopped; **Stop**, **Restart** and **Open dashboard** while it runs; health, uptime, version, the live output of each button and the end of the log; **Update and restart** when `main` has new commits. It starts at login (launchd on macOS, a systemd user service on Linux, the Startup folder on Windows), answers only to this machine and runs the same scripts as the double-click files. See [Start, stop, restart](../README.md#start-stop-restart).
+
 ## 1.2.0
 
 **New**

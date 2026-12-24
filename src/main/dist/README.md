@@ -125,6 +125,10 @@ history stay: they are in `ebx-data-observability.properties` and `observability
 
 ## Release notes
 
+### 1.3.0
+
+- **Control panel** (from the project folder, not in this package): an always-on page at `http://localhost:48099/` with Start, Stop, Restart and Update and restart; see `tools/control-panel` in the repository.
+
 ### 1.2.0
 
 - **Improved:** a database password found by **Use this EBX** is never sent to the browser nor shown; a typed one can be.

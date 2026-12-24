@@ -22,6 +22,9 @@ import java.nio.file.Path;
  */
 public final class TestEnv implements AutoCloseable {
 
+    /** Tests never read the machine they run on (its disks would raise alerts): HostProbeTest reads it on purpose. */
+    private static final String HOST_OFF = "obs.host.enabled=false\n";
+
     public final Path dir;
     public final Path file;
     public final ObjectMapper mapper = new ObjectMapper();
@@ -36,7 +39,7 @@ public final class TestEnv implements AutoCloseable {
         this.dir = dir;
         Files.writeString(dir.resolve("ebx-password.txt"), FakeEbx.PASSWORD, StandardCharsets.UTF_8);
         this.file = dir.resolve("ebx-data-observability.properties");
-        Files.writeString(file, "obs.home=" + dir.toString().replace('\\', '/') + "/home\n" + properties, StandardCharsets.UTF_8);
+        Files.writeString(file, "obs.home=" + dir.toString().replace('\\', '/') + "/home\n" + HOST_OFF + properties, StandardCharsets.UTF_8);
         this.config = new ConfigService(new MockEnvironment().withProperty("obs.config", file.toString()));
         this.secrets.attach(config);
         this.store = new ObsStore(config);
@@ -63,7 +66,7 @@ public final class TestEnv implements AutoCloseable {
     }
 
     public void rewrite(String properties) throws IOException {
-        Files.writeString(file, "obs.home=" + dir.toString().replace('\\', '/') + "/home\n" + properties, StandardCharsets.UTF_8);
+        Files.writeString(file, "obs.home=" + dir.toString().replace('\\', '/') + "/home\n" + HOST_OFF + properties, StandardCharsets.UTF_8);
         config.reload();
     }
 

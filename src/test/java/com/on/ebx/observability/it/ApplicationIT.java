@@ -79,6 +79,7 @@ class ApplicationIT {
                 "# integration test configuration",
                 "obs.edition=full",
                 "obs.home=" + d + "/home",
+                "obs.host.enabled=false",
                 "obs.interval=1h",
                 // at the root of the port (the default is /ebx-observability: ContextPathIT)
                 "obs.server.context-path=/",

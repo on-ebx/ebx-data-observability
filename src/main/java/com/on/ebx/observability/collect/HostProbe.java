@@ -44,6 +44,9 @@ import java.util.concurrent.TimeoutException;
  * them ({@link ProcessTable}). Every command and disk read has a time limit. Other machines come from what each
  * environment's check already read (EBX's JVM over JMX, and the disks of its folders): nothing more is asked of them.
  *
+ * <p>Read-only volumes (disk images, CDs, the sealed macOS system volume) are left out: they are always full or
+ * never fill, so they would only raise false alarms. {@code obs.host.enabled=false} switches all of this off.
+ *
  * <p>Alerts: a disk of this machine almost full raises a warning, then a critical alert, with the disk limits of
  * Configuration → Monitoring. They belong to one environment running on this machine (the first by id), so the usual
  * notifications, hiding and switching off apply, and are raised once whatever the number of environments. A disk
@@ -96,6 +99,12 @@ public class HostProbe {
      * read again in the background when its last reading is older than {@link #EVERY}.
      */
     public void refresh(ObsConfig cfg, Map<String, Snapshot> latest) {
+        if (!cfg.getHost().isEnabled()) {
+            local = null;   // switched off (obs.host.enabled=false): no reading, no card, no disk alert
+            others = List.of();
+            ownerId = null;
+            return;
+        }
         List<ObsConfig.Instance> mine = new ArrayList<>();
         Map<String, List<ObsConfig.Instance>> elsewhere = new TreeMap<>();
         for (ObsConfig.Instance in : cfg.getInstances()) {
@@ -241,9 +250,9 @@ public class HostProbe {
         List<HostInfo.Disk> failed = new ArrayList<>();
         for (FileStore fs : FileSystems.getDefault().getFileStores()) {
             String mount = HostDisks.mount(fs);
-            if (!HostDisks.shown(mount, fs.type(), 1)) {
-                continue;   // decided on its name and type alone: a share or pseudo file system is never read
-            }
+            if (!HostDisks.shown(mount, fs.type(), 1) || fs.isReadOnly()) {
+                continue;   // name and type alone (a share or pseudo file system is never read), or read-only:
+            }               // a disk image or CD is always full, and the sealed macOS system volume never fills
             long[] space = timed(() -> new long[] {fs.getTotalSpace(), fs.getUsableSpace()});
             if (space == null) {
                 failed.add(new HostInfo.Disk(mount, fs.type(), null, null, null, List.of(), "Does not answer within " + DISK_LIMIT.toSeconds() + " s"));

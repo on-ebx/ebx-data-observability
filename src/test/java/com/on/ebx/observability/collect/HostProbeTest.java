@@ -102,6 +102,23 @@ class HostProbeTest {
     }
 
     @Test
+    void switchedOffItReadsNothingAndRaisesNoAlert() throws InterruptedException {
+        HostProbe probe = new HostProbe();
+        try {
+            ObsConfig cfg = new ObsConfig();
+            cfg.getHost().setEnabled(false);
+            ObsConfig.Instance local = instance("local", "http://localhost:1");
+            cfg.getInstances().add(local);
+            probe.refresh(cfg, Map.of());
+            Thread.sleep(500);
+            assertThat(probe.machines(true)).isEmpty();
+            assertThat(probe.candidates(cfg, local)).isEmpty();
+        } finally {
+            probe.stop();
+        }
+    }
+
+    @Test
     void readsTheMachineTheTestsRunOn() throws InterruptedException {
         HostProbe probe = new HostProbe();
         try {

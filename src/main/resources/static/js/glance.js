@@ -5,6 +5,7 @@ import { patch } from './layout.js';
 import { statusChip, why } from './fleet.js';
 import { COL, donut, hbars, legend, stackbar } from './minicharts.js';
 import { busyThreads, renderDetail, srvVersion } from './detail.js';
+import { serverCards } from './servers.js';
 import { tipAttr } from './tips.js';
 
 // ------------------------------------------------------------------ at a glance (overview charts)
@@ -50,6 +51,8 @@ export function renderGlance(f) {
     return { label: nm(s.id), value: v, color: level(v) === 'crit' ? COL.CRITICAL : level(v) === 'warn' ? COL.WARNING : 'var(--ok)', text: '<span title="of ' + gb(j.heapMaxMb) + '">' + pct(v) + '</span>' };
   });
   card('g-memory', 'mem', 'Memory after GC', memRows.length ? hbars(memRows, 100, [[85, 'Warning at 85 %'], [95, 'Critical at 95 %']]) : '<div class="muted">JMX not configured</div>');
+  // 4b. the machines: memory, CPU, disks and the applications using them (servers.js)
+  serverCards(f).forEach(function (c) { card(c.key, 'monitor', 'Server', c.body, true); });
   // 5. business data (Full)
   if (f.edition === 'full') {
     var ok = 0, att = 0, err = 0;

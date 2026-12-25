@@ -117,6 +117,8 @@ echo   history: %OBS_HOME%\data      logs: %OBS_HOME%\logs
 if defined DOWN_NOTE echo   %DOWN_NOTE%
 if "%FIRST%"=="yes" call "%APP_HOME%\bin\common.cmd" :print_setup
 if "%BROWSER%"=="yes" start "" "%URL%"
+rem the browser is not kept waiting for it
+if "%FIRST%"=="yes" call "%APP_HOME%\bin\common.cmd" :show_ebx_search
 exit /b 0
 
 :follow

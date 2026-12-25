@@ -203,6 +203,15 @@ echo   from another machine: %RURL%startup?token=%OBS_SETUP_TOKEN%
 echo   ^(the token works only until the setup is saved^)
 exit /b 0
 
+rem ---- first start: what the service found when it looked for EBX on this machine (setup\FirstStartCheck writes one
+rem line starting with "First start: " in console.log a few seconds after the start), shown under the setup address
+:show_ebx_search
+set "OBS_CONSOLE_LOG=%OBS_HOME%\logs\console.log"
+echo.
+echo EBX on this machine ^(what the guided setup can pick^):
+powershell -NoProfile -Command "$f=$env:OBS_CONSOLE_LOG; $l=$null; for($i=0;$i -lt 15;$i++){ $l=Select-String -LiteralPath $f -Pattern 'First start: ' -SimpleMatch -ErrorAction SilentlyContinue | Select-Object -Last 1; if($l){break}; Start-Sleep -Seconds 1 }; if(-not $l){ '  still looking; the result will be in ' + $f; exit 0 }; $t=$l.Line.Substring($l.Line.IndexOf('First start: ') + 13); if($l.Line -match 'WARN'){ $t='WARNING: ' + $t }; $o='  '; foreach($w in ($t -split ' ')){ if(($o + $w).Length -gt 100 -and $o.Trim()){ $o.TrimEnd(); $o='  ' }; $o += $w + ' ' }; $o.TrimEnd()"
+exit /b 0
+
 rem ---- start the service in the background, hidden; sets PID -----------------------
 :launch
 rem out of memory: exit (the service manager restarts it) rather than run on half-broken

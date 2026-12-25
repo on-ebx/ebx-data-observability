@@ -785,6 +785,9 @@ The defaults suit dozens of environments checked every 5 s with many people watc
 
 No settings file and no data folder yet? Double-click **Start EBX Observability.cmd** in the `launch` folder: it creates `observability-data` and the browser opens a four-step setup at `http://localhost:48090/ebx-observability/startup` instead of the dashboard:
 
+
+At that first start the service also looks once for an EBX running on this machine under its own OS user, the way the setup does. The start window shows the result under the setup address (the start script waits up to 15 seconds for it, after opening the browser; with `--logs` it is in the live log). When there is none it is a warning that names the OS user the service runs as, the accounts that run other Java processes, and what to do; it is also in `console.log`, and in the service log when that keeps warnings. The setup can only find an EBX that runs under the same OS user (and group on Linux): start EBX first, run EBX Observability under the account that runs EBX, or add the environment by hand (its address, and JMX through a port).
+
 1. **Welcome**: choose the admin password (and, if you like, a read-only one) and what to watch: EBX health, or EBX health and business data.
 2. **Your EBX**: the EBX servers running on this machine are found and filled in (address, log folders, ebx.properties, memory monitoring, whether the database can be checked). Type the EBX user and password, then click **Test** on each server, or add a server by hand. **Next** waits until every server has been tested; each card says **Not tested**, **Works** or **Did not answer**, and changing its address, user, password, folders or memory settings asks for a new test. A server that did not answer can still be kept: it shows as down until it answers.
 3. **Alerts** (optional): who gets email, and the mail server.

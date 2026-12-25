@@ -125,6 +125,11 @@ history stay: they are in `ebx-data-observability.properties` and `observability
 
 ## Release notes
 
+### 1.3.0
+
+- **Improved:** at the first start, the start window says whether an EBX runs on this machine under the service's OS
+  user (the guided setup would find none otherwise), with what to do.
+
 ### 1.2.0
 
 - **Improved:** a database password found by **Use this EBX** is never sent to the browser nor shown; a typed one can be.

@@ -185,12 +185,18 @@ public class HostProbe {
         List<HostInfo.Disk> disks = disks(mine, problems);
         Map<Long, List<String>> ebxPids = new HashMap<>();
         List<String> envIds = new ArrayList<>();
+        Map<Integer, Long> listening = null;
         for (ObsConfig.Instance in : mine) {
             envIds.add(in.getId());
             Snapshot s = latest.get(in.getId());
             String pid = s == null || s.getPlatform() == null ? null : s.getPlatform().pid();
-            if (pid != null && pid.matches("\\d+")) {
-                ebxPids.computeIfAbsent(Long.parseLong(pid), p -> new ArrayList<>()).add(in.displayName());
+            Long ebx = pid != null && pid.matches("\\d+") ? Long.valueOf(pid) : null;
+            if (ebx == null) {   // no JMX: the process listening on the environment's port is its EBX
+                listening = listening != null ? listening : listening(problems);
+                ebx = listening.get(port(in.getBaseUrl()));
+            }
+            if (ebx != null) {
+                ebxPids.computeIfAbsent(ebx, p -> new ArrayList<>()).add(in.displayName());
             }
         }
         List<HostInfo.App> apps = apps(ebxPids, problems);
@@ -297,6 +303,34 @@ public class HostProbe {
         lastCpu = now;
         lastCpuAt = at;
         return ProcessTable.group(procs, share, ebxPids, ProcessHandle.current().pid(), TOP_APPS);
+    }
+
+    /** The listening TCP ports of this machine and their processes (empty when no command answers). */
+    private static Map<Integer, Long> listening(List<String> problems) {
+        if (WINDOWS) {
+            Result r = run(ListenPorts.netstatCommand());
+            return r.exit() == 0 ? ListenPorts.fromNetstat(r.out()) : Map.of();
+        }
+        Result r = run(ListenPorts.lsofCommand());
+        Map<Integer, Long> ports = r.exit() == -1 ? Map.of() : ListenPorts.fromLsof(r.out());
+        if (ports.isEmpty() && !MAC) {
+            Result ss = run(ListenPorts.ssCommand());
+            ports = ss.exit() == 0 ? ListenPorts.fromSs(ss.out()) : Map.of();
+        }
+        if (ports.isEmpty()) {
+            problems.add("listening ports: " + r.problem());
+        }
+        return ports;
+    }
+
+    /** The port of an address: its own, else 443 for https and 80 for http; -1 when it cannot be read. */
+    static int port(String url) {
+        try {
+            URI u = URI.create(url == null ? "" : url.trim());
+            return u.getPort() > 0 ? u.getPort() : "https".equalsIgnoreCase(u.getScheme()) ? 443 : 80;
+        } catch (IllegalArgumentException e) {
+            return -1;
+        }
     }
 
     // ---------------------------------------------------------------- other machines

@@ -1104,3 +1104,5 @@ dialog.aiwiz .ailist { max-height: 220px; }
 }
 .mrow.srvebx { background: rgba(127, 23, 255, .05); border-radius: 6px; padding-left: 6px; padding-right: 6px; }
 .chip.srvtag { background: rgba(127, 23, 255, .10); color: var(--main); }
+/* a Server card holds rows of figures: two chart columns wide where there is room for at least three columns */
+@media (min-width: 1100px) { #view-overview #glance > .gcard.wide { grid-column: span 2; } }

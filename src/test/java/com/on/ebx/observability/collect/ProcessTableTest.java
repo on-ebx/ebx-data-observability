@@ -62,6 +62,18 @@ class ProcessTableTest {
     }
 
     @Test
+    void macOsServicesGetAName() {
+        assertThat(ProcessTable.appName("/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/"
+                + "com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent")).isEqualTo("WebKit (web pages inside apps)");
+        assertThat(ProcessTable.appName("/System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/"
+                + "com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine"))
+                .isEqualTo("Virtual machines (macOS Virtualization)");
+        assertThat(ProcessTable.readable("com.apple.CloudDocs.MobileDocumentsFileProvider")).isEqualTo("CloudDocs MobileDocumentsFileProvider");
+        assertThat(ProcessTable.readable("python3.12")).isEqualTo("python3.12");
+        assertThat(ProcessTable.readable("java")).isEqualTo("java");
+    }
+
+    @Test
     void cpuTimeOfPs() {
         assertThat(ProcessTable.cpuSeconds("12:34.56")).isCloseTo(754.56, within(1e-9));
         assertThat(ProcessTable.cpuSeconds("02:03:04")).isEqualTo(7384.0);

@@ -1,6 +1,7 @@
 package com.on.ebx.observability.collect;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -21,6 +22,14 @@ final class ProcessTable {
 
     private static final Pattern PS_LINE = Pattern.compile("^\\s*(\\d+)\\s+(\\d+)\\s+(\\S+)\\s+(.+?)\\s*$");
     private static final Pattern CSV_FIELD = Pattern.compile("\"([^\"]*)\"");
+    private static final Pattern REVERSE_DNS = Pattern.compile("(com|org|net|io)\\.[A-Za-z0-9-]+\\.[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*");
+    /** Service families of macOS shown as one application under a name a person knows. */
+    private static final Map<String, String> KNOWN_FAMILIES = Map.of(
+            "com.apple.WebKit", "WebKit (web pages inside apps)",
+            "com.apple.Virtualization", "Virtual machines (macOS Virtualization)",
+            "com.apple.Safari", "Safari",
+            "com.apple.mail", "Mail",
+            "com.apple.Photos", "Photos");
 
     private ProcessTable() {
     }
@@ -109,7 +118,21 @@ final class ProcessTable {
         if (c.startsWith("/") || c.contains("\\")) {
             c = c.substring(Math.max(c.lastIndexOf('/'), c.lastIndexOf('\\')) + 1);
         }
-        return c.toLowerCase(Locale.ROOT).endsWith(".exe") ? c.substring(0, c.length() - 4) : c;
+        return readable(c.toLowerCase(Locale.ROOT).endsWith(".exe") ? c.substring(0, c.length() - 4) : c);
+    }
+
+    /**
+     * A macOS service is named by its reverse-DNS id (com.apple.WebKit.WebContent): shown by what it is, its
+     * family grouped as one application where it is well known (every WebKit helper is WebKit), else the part
+     * after the vendor (com.apple.Safari.History is "Safari History"). Other names are kept as they are.
+     */
+    static String readable(String name) {
+        if (!REVERSE_DNS.matcher(name).matches()) {
+            return name;
+        }
+        String[] p = name.split("\\.");
+        String known = KNOWN_FAMILIES.get(p[0] + "." + p[1] + "." + p[2]);
+        return known != null ? known : String.join(" ", Arrays.copyOfRange(p, 2, p.length));
     }
 
     /**

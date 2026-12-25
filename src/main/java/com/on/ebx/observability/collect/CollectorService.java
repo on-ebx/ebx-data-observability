@@ -88,11 +88,14 @@ public class CollectorService {
     private final ConnectionWatch connections;
     private final FileReads files;
     private final HeapForecast heapForecast;
+    /** The machines of the Server card, and the disk alerts of this machine */
+    private final HostProbe host;
 
     public CollectorService(ConfigService config, Probes probes, LogTailer logs, ObsStore store,
                             IgnoreRuleService ignore, AlertEngine alerts, ObsMetrics metrics, JmxProbe jmx,
                             FullEdition full, FailoverService failover, DiskProbe disks, EbxKernelLog kernel, HeapForecast heapForecast,
-                            ConnectionWatch connections, FileReads files) {
+                            ConnectionWatch connections, FileReads files, HostProbe host) {
+        this.host = host;
         this.connections = connections;
         this.files = files;
         this.failover = failover;
@@ -126,6 +129,11 @@ public class CollectorService {
     void stop() {
         loop.shutdownNow();
         workers.shutdownNow();
+    }
+
+    /** The machines of the Server card, this machine first; viewers get them without disk paths. */
+    public List<HostInfo.Machine> machines(boolean admin) {
+        return host.machines(admin);
     }
 
     public Map<String, Snapshot> latest() {
@@ -251,6 +259,7 @@ public class CollectorService {
             full.afterCycle(cfg, latest());
         }
         alerts.retire(ids);
+        host.refresh(cfg, latest());
         lastCycle = Instant.now();
         if (lastPurge.plus(Duration.ofHours(1)).isBefore(lastCycle)) {
             store.purge(cfg.getStore().getRetention(), cfg.getStore().getAuditRetention());
@@ -543,6 +552,7 @@ public class CollectorService {
         }
         s.setCollectedAt(Instant.now());
         s.setCycleMs(System.currentTimeMillis() - t0);
+        extra.addAll(host.candidates(cfg, in));
         alerts.evaluate(cfg, in, s, extra);
         s.setAdvice(Advisor.advise(cfg, in, s));
         latest.put(in.getId(), s);

@@ -1083,3 +1083,26 @@ dialog.aiwiz { width: min(600px, calc(100vw - 32px)); }
 dialog.aiwiz h3 .aisteps { margin-left: auto; font-size: 12px; font-weight: 600; }
 dialog.aiwiz .aihint { margin-bottom: 10px; }
 dialog.aiwiz .ailist { max-height: 220px; }
+
+/* Server cards of the Overview (servers.js): one per machine */
+.srvhead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 2px; }
+.srvhead .muted { font-size: 12px; }
+.srvenvs { margin: 0 0 6px; }
+.srvsub { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--label); font-weight: 600; margin: 12px 0 0; }
+.srvsec .mrow { grid-template-columns: minmax(0, 1fr) minmax(40px, 110px) 40px auto; }
+.srvsec .mrow .mval { font-weight: 600; }
+.srvsec .mrow .mname .i { color: var(--main); }
+.srvsec { container-type: inline-size; }
+.srvsec .mrow .mname .hint { white-space: normal; }
+/* a narrow card (a phone, or a narrow column): name and value on one line, the bar and percent under them */
+@container (max-width: 520px) {
+  .srvsec .mrow { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; }
+  .srvsec .mrow .mname { grid-column: 1; grid-row: 1; }
+  .srvsec .mrow .mval { grid-column: 2; grid-row: 1; }
+  .srvsec .mrow .meter, .srvsec .mrow > span:nth-child(2):empty { grid-column: 1; grid-row: 2; }
+  .srvsec .mrow .mpct { grid-column: 2; grid-row: 2; }
+}
+.mrow.srvebx { background: rgba(127, 23, 255, .05); border-radius: 6px; padding-left: 6px; padding-right: 6px; }
+.chip.srvtag { background: rgba(127, 23, 255, .10); color: var(--main); }
+/* a Server card holds rows of figures: two chart columns wide where there is room for at least three columns */
+@media (min-width: 1100px) { #view-overview #glance > .gcard.wide { grid-column: span 2; } }

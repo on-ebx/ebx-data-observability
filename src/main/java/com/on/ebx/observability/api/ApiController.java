@@ -66,7 +66,7 @@ public class ApiController {
     }
 
     @GetMapping("/fleet")
-    public Map<String, Object> fleet() {
+    public Map<String, Object> fleet(Authentication who) {
         ObsConfig cfg = config.get();
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("edition", cfg.isFullEdition() ? "full" : "lite");
@@ -76,6 +76,7 @@ public class ApiController {
         out.put("slowCheckMs", cfg.thresholdsInUse().getSlowCheck() == null ? 10000 : cfg.thresholdsInUse().getSlowCheck().toMillis());
         out.put("interval", cfg.getInterval() == null ? null : cfg.getInterval().getSeconds());
         out.put("instances", collector.latest().values());
+        out.put("servers", collector.machines(ConfigController.isAdmin(who)));
         out.put("openAlerts", alerts.open());
         out.put("warnings", validator.validateCached(cfg, config.loadError()));
         out.put("serverTime", Instant.now());

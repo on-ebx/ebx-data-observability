@@ -2,6 +2,12 @@
 
 The version is the one in `pom.xml`, the name of the release zip (`ebx-data-observability-<version>.zip`) and the release tag (`v<version>`). Every change adds its line here, under the next version, in the same words as the screens.
 
+## 1.3.0
+
+**New**
+
+- **Server cards:** one card per machine in the Overview charts, because a machine rarely runs EBX alone. This machine: memory used, total and available (counted as each system counts it, not Java's free memory), swap, CPU and load, every local disk, and the applications using the most memory and CPU, with each environment's EBX and this service marked. Other machines: memory and load from EBX's JMX, and the disks of their EBX folders. A disk of this machine almost full raises a warning, then a critical alert (`disk-machine:<mount>`), with the disk limits of **Configuration → Monitoring**, once per machine; disks holding an EBX folder keep their own disk alerts, and read-only volumes (disk images) are left out. `obs.host.enabled=false` switches it all off. See [Servers: memory, CPU, disks and applications](../README.md#servers-memory-cpu-disks-and-applications).
+
 ## 1.2.0
 
 **New**

@@ -87,6 +87,7 @@ Every secret is a reference: `env:`, `vault:` or `file:`. The Configuration scre
 - KPI tiles: environments up, critical alerts, warnings, and business data health (Full) or JVMs monitored (Lite).
 - Environment cards: the name opens EBX in a new tab; the ⓘ next to a status explains why it is not OK and how to fix it.
 - Click a card to drill down: EBX, application server and Java versions, max heap, machine RAM, live charts (5 min by default; 1 h, 2 h, 5 h, 12 h, 1 day, 7 days, 1 month), and how long each check took. Click a chart to enlarge it. A-/A+ zoom the page.
+- **Server** cards, one per machine: memory, CPU, disks and the applications using them. See [Servers: memory, CPU, disks and applications](#servers-memory-cpu-disks-and-applications).
 - A card added a moment ago (by the first-run setup or **Add environment**) is highlighted on the Overview, the first one with a note saying that a click shows its details and a second click hides them. The highlight goes when the card is clicked or with **Got it**; it is remembered in the browser only.
 
 ### Alerts and Notifications: email, Teams, Slack and webhooks
@@ -494,6 +495,23 @@ Every `obs.thresholds.disk-interval` (default 1 min), each environment's EBX rep
 Alerts: `disk-full:<kind>`, `disk-slow:<kind>` and `disk-unreadable:<kind>` (`kind` is `repository` or `logs`); the advice says what to do. Each check has a 10 s limit: a folder that does not answer (a network share that is gone) is not asked again until it answers, so the other checks are never held up.
 
 The figures are what this service sees. When it runs on another machine and the folders are network shares, they measure the share and the network, not the EBX server's own disk: run the service on the EBX server for the server's figures. The folders are shown to administrators only; the screens of viewers show the figures without paths.
+
+### Servers: memory, CPU, disks and applications
+
+A machine rarely runs EBX alone. The **Server** cards of the Overview (in **Charts**) show the whole machine, one card per machine:
+
+- **This machine** (the one EBX Observability runs on), read every 30 s:
+  - **Memory:** used, total and available, plus swap. Available is what applications can still get without swapping, counted the way each system counts it (macOS: free, inactive and speculative pages of `vm_stat`; Linux: `MemAvailable` of `/proc/meminfo`; Windows: available physical memory). Java's own "free memory" leaves out the file cache and would make any busy machine look full.
+  - **CPU:** the use of the whole machine, and the load average (not on Windows).
+  - **Disks:** every local disk, with used and free space. Pseudo file systems, network shares, read-only volumes (disk images, CDs and the sealed macOS system volume, which are always full or never fill) and the hidden volumes of macOS are left out; volumes that share one space are shown once. On macOS the system disk shows as `/System/Volumes/Data`, where your files are.
+  - **Applications:** the applications using the most memory, with their processes added up (the helpers of a browser count as the browser), the CPU each used since the last reading (macOS and Linux) and their share of the machine's memory. The EBX of each environment on this machine is marked with the environment's name: found by its JMX, or, without JMX, as the process listening on the environment's port (`lsof`, `ss` or `netstat`). This service is marked as **This service**. macOS services named by an id (`com.apple.WebKit.WebContent`) are shown by what they are (WebKit, Virtual machines). The rest is one **Other** line.
+- **Other machines** (environments on another host): memory and load as EBX's own Java reports them over JMX, and the disks of their repository and log folders. Their applications cannot be seen from here: nothing is installed on those machines.
+
+`obs.host.enabled=false` switches the Server cards off: this machine is not read, and none of its disks alerts (default `true`; no restart needed).
+
+Everything is read in one thread of its own, with a time limit on each command (`ps`, `tasklist`, `vm_stat`: 10 s) and each disk (5 s), so no check waits for it. Viewers see the disks of this machine as Disk 1, Disk 2... without their paths.
+
+**Alerts:** a disk of this machine almost full raises a warning, then a critical alert, with the same limits as the EBX disks (`obs.thresholds.disk-warning-percent` / `disk-critical-percent`, 85 % and 95 % used, in **Configuration → Monitoring**). Rule key `disk-machine:<mount>`, for example `disk-machine:/` or `disk-machine:C:\`. Each alert is raised once, whatever the number of environments on the machine: it belongs to the first environment running on it (by id), whose notifications, hiding and switching off apply. A disk that holds an EBX repository or log folder is left out, because that environment's own disk check alerts for it already. An environment counts as running on this machine when its address is `localhost`, a loopback address or this machine's name.
 
 ### License and start-up time of EBX
 

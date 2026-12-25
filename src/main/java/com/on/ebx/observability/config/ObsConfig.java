@@ -30,6 +30,11 @@ public class ObsConfig {
     private Duration dataInterval = Duration.ofSeconds(300);
     /** starts a standby EBX when the main one stays down (both editions) */
     private Failover failover = new Failover();
+    /**
+     * Server cards of the Overview (obs.host.enabled, default true): memory, CPU, disks and applications of this
+     * machine, and the alerts on its disks. Off: this machine is not read and none of its disks alerts.
+     */
+    private Toggle host = new Toggle(true);
     private List<Instance> instances = new ArrayList<>();
     private List<Check> checks = new ArrayList<>();
     private Map<String, EnvironmentPolicy> environments = new LinkedHashMap<>();
@@ -1712,6 +1717,8 @@ public class ObsConfig {
     }
     public void setDataInterval(Duration dataInterval) { this.dataInterval = dataInterval; }
     public Failover getFailover() { return failover; }
+    public Toggle getHost() { return host; }
+    public void setHost(Toggle host) { this.host = host; }
     public void setFailover(Failover failover) { this.failover = failover; }
     public void setInterval(Duration interval) { this.interval = interval; }
     public List<Instance> getInstances() { return instances; }

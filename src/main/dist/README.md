@@ -125,6 +125,10 @@ history stay: they are in `ebx-data-observability.properties` and `observability
 
 ## Release notes
 
+### 1.3.0
+
+- **New:** **Server** cards on the Overview: memory, CPU, disks and the applications using them, for this machine and the machines of the environments; a disk of this machine almost full raises an alert (`disk-machine:<mount>`).
+
 ### 1.2.0
 
 - **Improved:** a database password found by **Use this EBX** is never sent to the browser nor shown; a typed one can be.

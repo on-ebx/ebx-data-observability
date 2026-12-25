@@ -7,6 +7,7 @@ import com.on.ebx.observability.collect.EbxKernelLog;
 import com.on.ebx.observability.collect.ConnectionWatch;
 import com.on.ebx.observability.collect.FileReads;
 import com.on.ebx.observability.collect.HeapForecast;
+import com.on.ebx.observability.collect.HostProbe;
 import com.on.ebx.observability.collect.JmxProbe;
 import com.on.ebx.observability.collect.LocalJvmLocator;
 import com.on.ebx.observability.collect.LogTailer;
@@ -81,7 +82,7 @@ class CollectorIT {
         collector = new CollectorService(env.config, probes, new LogTailer(), env.store, env.ignore, env.alerts,
                 new ObsMetrics(registry), jmx, full, new FailoverService(env.store, env.notifier, new StandbyClient(client, env.secrets),
                         new RepositoryOwnership(probes)), new DiskProbe(env.store), new EbxKernelLog(), new HeapForecast(),
-                new ConnectionWatch(probes, jmx, env.store), new FileReads());
+                new ConnectionWatch(probes, jmx, env.store), new FileReads(), new HostProbe());
     }
 
     private Snapshot prod() {

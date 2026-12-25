@@ -79,6 +79,7 @@ class ApplicationIT {
                 "# integration test configuration",
                 "obs.edition=full",
                 "obs.home=" + d + "/home",
+                "obs.host.enabled=false",
                 "obs.interval=1h",
                 // at the root of the port (the default is /ebx-observability: ContextPathIT)
                 "obs.server.context-path=/",
@@ -459,6 +460,13 @@ class ApplicationIT {
         JsonNode fleet = mapper.readTree(viewer().getForObject("/api/v1/fleet"));
         JsonNode it = fleet.path("instances").get(0);
         assertThat(it.path("id").asString()).isEqualTo("it");
+        // the machines of the Server card come with the fleet; a viewer never gets the paths of this machine's disks
+        assertThat(fleet.path("servers").isArray()).isTrue();
+        fleet.path("servers").forEach(m -> {
+            if (m.path("thisMachine").asBoolean()) {
+                m.path("disks").forEach(d -> assertThat(d.path("name").asString()).matches("Disk \\d+"));
+            }
+        });
         assertThat(it.path("health").path("status").asString()).isEqualTo("UP");
         assertThat(it.path("checks").get(0).path("rows").asLong()).isEqualTo(1250L);
         assertThat(it.path("overall").asString()).isEqualTo("OK");

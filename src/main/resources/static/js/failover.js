@@ -51,7 +51,7 @@ export function renderStandbys(insts) {
             '<button class="secondary small" type="button" data-copycurl>' + ic('copy', 'sm') + 'Copy</button></div>' +
             '<div class="hint">Set EBX_ACTIVATION_KEY first. Line 1 reads the state (S waiting and ready, O owns the repository: up); line 2 activates.</div></details>' : '') +
           '<div class="sbfoot">' +
-            (admin ? '<button class="secondary small" type="button" data-sbtest>' + ic('zap', 'sm') + 'Test</button>' +
+            (state.me.operator ? '<button class="secondary small" type="button" data-sbtest>' + ic('zap', 'sm') + 'Test</button>' +
               '<button class="danger small" type="button" data-sbactivate>' + ic('swap', 'sm') + 'Activate now</button>' : '') + '</div>' +
           '<div class="sbres"></div>' +
         '</div>' +

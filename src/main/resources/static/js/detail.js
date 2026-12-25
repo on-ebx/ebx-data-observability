@@ -225,7 +225,7 @@ function advRow(a, i) {
   var panel = !open ? '' : '<div class="hidepanel"><span class="muted">Remind me in</span>' +
     [[1, '1 day'], [3, '3 days'], [7, '7 days'], [0, 'Never']].map(function (d) { return '<button class="secondary small" data-hide-days="' + d[0] + '" data-hide-i="' + i + '">' + esc(d[1]) + '</button>'; }).join('') +
     '<select data-hide-scope><option value="env"' + (hideScope === 'env' ? ' selected' : '') + '>This environment</option><option value="all"' + (hideScope === 'all' ? ' selected' : '') + '>All environments</option></select>' +
-    (state.me.admin ? '<select data-hide-who><option value="team"' + (hideWho === 'team' ? ' selected' : '') + '>For everyone</option><option value="me"' + (hideWho === 'me' ? ' selected' : '') + '>Only for me</option></select>' : '') +
+    (state.me.operator ? '<select data-hide-who><option value="team"' + (hideWho === 'team' ? ' selected' : '') + '>For everyone</option><option value="me"' + (hideWho === 'me' ? ' selected' : '') + '>Only for me</option></select>' : '') +
     '<button class="link" data-hide-cancel>Cancel</button><div class="hint">It comes back early if it gets worse.</div></div>';
   return '<div class="adv"><span class="ic ' + esc(a.level) + '">' + ic(a.level === 'INFO' ? 'info' : 'alert') + '</span><div class="advbody"><b>' + esc(a.reason) + '</b>' +
     (a.fix ? '<div class="fix">' + ic('check', 'sm') + ' ' + esc(a.fix) + '</div>' : '') + panel + '</div>' +
@@ -243,7 +243,7 @@ function attentionBody(s, adv) {
   adv.forEach(function (a) { present[adviceKey(a)] = a; });
   return body + '<details class="hiddenadv"' + (hiddenFoldOpen ? ' open' : '') + '><summary>' + esc('Hidden (' + list.length + ')') + '</summary>' + list.map(function (x) {
     var h = x.h, a = present[h.key], back = a && gotWorse(h, a);
-    var can = x.who === 'mine' || state.me.admin;
+    var can = x.who === 'mine' || state.me.operator;
     return '<div class="hrow"><div><span>' + esc(a ? a.reason : h.text) + '</span><div class="hint">' +
       (h.until ? '<span>until</span> <span translate="no">' + esc(new Date(h.until).toLocaleDateString(document.documentElement.lang || undefined)) + '</span>' : '<span>never reminded</span>') +
       (h.instance === '*' ? '<span> · </span><span>all environments</span>' : '') +
@@ -263,7 +263,7 @@ function wireHides(s) {
   box.querySelectorAll('[data-hide-days]').forEach(function (b) {
     b.onclick = function () {
       var a = adv[Number(b.dataset.hideI)];
-      var team = state.me.admin && hideWho === 'team';
+      var team = state.me.operator && hideWho === 'team';
       api('POST', team ? 'api/v1/admin/hidden-advice' : 'api/v1/me/hidden-advice', { key: adviceKey(a), instance: hideScope === 'all' ? '*' : s.id,
         text: a.reason, level: a.level, value: firstNumber(a.reason), days: Number(b.dataset.hideDays) }).then(function () {
         hideOpen = null;
@@ -391,7 +391,7 @@ export function renderDetail(id, scroll) {
     return '<span class="k"' + tipAttr(k) + '>' + (slow ? ic('warn', 'sm') + ' ' : '') + esc(k) + '</span><span class="bar' + (slow ? ' slow' : '') + '"><i style="width:' + Math.max(2, 100 * ms / maxMs).toFixed(1) + '%"></i></span><span class="v' + (slow ? ' slow' : '') + '">' + timingText(ms) + '</span>';
   }).join('') + '</div><div class="hint" style="margin-top:8px">Every call has a time limit, so EBX is never kept busy. Anything slower than ' + Math.round(slowMs / 1000) + ' s raises a warning.</div>');
 
-  if (state.me.admin) sec('diag', 12, 'cpu', 'Diagnostics', diagBody(s));
+  if (state.me.operator) sec('diag', 12, 'cpu', 'Diagnostics', diagBody(s));
   if (s.logs && s.logs.lastError) sec('lasterror', 6, 'file', 'Last error in the EBX logs', '<div class="mono logline">' + esc(s.logs.lastError) + '</div>');
   // frame refresh: the panel is built once per environment; afterwards only the sections that changed are replaced,
   // and never one being worked in (a date being picked in Log files, a list open, text selected)
@@ -415,7 +415,7 @@ export function renderDetail(id, scroll) {
   // handlers: plain assignments, so wiring again after a refresh never doubles them
   $('aiOne').onclick = function () { aiSummary(s.id, $('aiOneOut')); };
   wireAlerting(box, function () { loadFleet(); });
-  if (state.me.admin) wireDiag(s);
+  if (state.me.operator) wireDiag(s);
   wireHides(s);
   $('closeDetail').onclick = function () { state.selected = null; renderEnvs(state.fleet.instances); renderDetail(null); };
   box.querySelectorAll('.charttools [data-range]').forEach(function (b) { b.onclick = function () { state.range = Number(b.dataset.range); renderDetail(s.id, false); }; });

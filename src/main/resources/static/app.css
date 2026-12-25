@@ -1083,3 +1083,11 @@ dialog.aiwiz { width: min(600px, calc(100vw - 32px)); }
 dialog.aiwiz h3 .aisteps { margin-left: auto; font-size: 12px; font-weight: 600; }
 dialog.aiwiz .aihint { margin-bottom: 10px; }
 dialog.aiwiz .ailist { max-height: 220px; }
+
+/* Users (users.js) and My account (account.js) */
+.facts.two { grid-template-columns: auto minmax(0, 1fr); margin: 4px 0 14px; }
+.chip.role-admin { background: rgba(127, 23, 255, .12); color: var(--main); }
+.chip.role-operator { background: var(--warn-bg); color: var(--warn); }
+.chip.role-viewer { background: var(--off-bg); color: var(--off); }
+#user[role=button] { cursor: pointer; border-radius: 4px; padding: 2px 4px; }
+#user[role=button]:hover, #user[role=button]:focus-visible { background: rgba(127, 23, 255, .08); }

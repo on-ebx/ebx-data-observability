@@ -101,6 +101,7 @@ public class ConfigValidator {
                     + "': use off (errors only), info or debug. Errors only until it is fixed."));
         }
         embed(c, w);
+        UserChecks.check(c, w);
         if (!"lite".equalsIgnoreCase(c.getEdition()) && !"full".equalsIgnoreCase(c.getEdition())) {
             w.add(new Warning(Level.WARNING, "obs.edition", "Unknown edition '" + c.getEdition() + "'; use lite or full."));
         }
@@ -480,8 +481,9 @@ public class ConfigValidator {
                     "No single sign-on login id is mapped to the admin role (admin-users, or admin-groups)"
                             + (direct ? ": only the built-in admin account can change settings." : ", and direct sign-in is off: nobody could change settings.")));
         }
-        if (blank(s.getViewerUsers()) && blank(s.getViewerGroups()) && blank(s.getAdminUsers()) && blank(s.getAdminGroups())) {
-            w.add(new Warning(Level.WARNING, p + ".viewer-users", "No login id is mapped to the admin or viewer role: everyone who signs in "
+        if (blank(s.getViewerUsers()) && blank(s.getViewerGroups()) && blank(s.getAdminUsers()) && blank(s.getAdminGroups())
+                && blank(s.getOperatorUsers()) && blank(s.getOperatorGroups())) {
+            w.add(new Warning(Level.WARNING, p + ".viewer-users", "No login id is mapped to the admin, operator or viewer role: everyone who signs in "
                     + "with single sign-on is told they are not authorized. List login ids in admin-users or viewer-users (* = everyone may view)."));
         }
         if (!sso.loaded(s)) {

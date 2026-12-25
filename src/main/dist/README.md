@@ -125,6 +125,11 @@ history stay: they are in `ebx-data-observability.properties` and `observability
 
 ## Release notes
 
+### 1.3.0
+
+- **New:** Configuration > Users: named users with the viewer, operator or administrator role, one-time passwords and
+  My account to change one's own password; the operator role for single sign-on too.
+
 ### 1.2.0
 
 - **Improved:** a database password found by **Use this EBX** is never sent to the browser nor shown; a typed one can be.

@@ -30,7 +30,7 @@ export function wouldRaiseText(off) {
 
 /** The button (administrators only): turns alerts off (opens the dialog) or back on. */
 export function alertingButton(id, name, off, small) {
-  if (!state.me || !state.me.admin) return '';
+  if (!state.me || !state.me.operator) return '';
   return '<button type="button" class="secondary' + (small ? ' small' : '') + '" data-alerting="' + esc(id) + '" data-alerting-name="' + esc(name || id) + '" data-alerting-off="' + (off ? '1' : '') + '"' +
     ' title="' + (off ? 'Alerts are off: turn them back on' : 'Stop alerts for this environment for a while (it is still checked)') + '">' +
     ic(off ? 'bell' : 'mute', 'sm') + (off ? 'Turn alerts on' : 'Turn alerts off') + '</button>';

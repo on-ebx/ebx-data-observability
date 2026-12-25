@@ -951,6 +951,8 @@ public class ObsConfig {
         private Sso sso = new Sso();
         /** Sites allowed to show the dashboard in a frame (obs.security.embed.*). */
         private Embed embed = new Embed();
+        /** People with a user name and password of this service (obs.security.users[n].*), managed on Configuration → Users. */
+        private List<UserAccount> users = new ArrayList<>();
 
         public Account getAdmin() { return admin; }
         public void setAdmin(Account admin) { this.admin = admin; }
@@ -960,6 +962,8 @@ public class ObsConfig {
         public void setSso(Sso sso) { this.sso = sso; }
         public Embed getEmbed() { return embed; }
         public void setEmbed(Embed embed) { this.embed = embed; }
+        public List<UserAccount> getUsers() { return users; }
+        public void setUsers(List<UserAccount> users) { this.users = users; }
     }
 
     /**
@@ -1039,6 +1043,10 @@ public class ObsConfig {
         private String adminUsers;
         /** login ids that may view, comma separated; * = everyone who signs in. Nobody else gets in. */
         private String viewerUsers;
+        /** groups whose members are operators (handle alerts, Check now, diagnostics, known issues, the standby) */
+        private String operatorGroups;
+        /** login ids (user name or e-mail) that are operators */
+        private String operatorUsers;
         /** single sign-on is in use (after a successful test sign-in); false = loaded for testing only */
         private boolean enabled;
         /**
@@ -1095,6 +1103,10 @@ public class ObsConfig {
         public void setViewerUsers(String viewerUsers) { this.viewerUsers = viewerUsers; }
         public String getAdminUsers() { return adminUsers; }
         public void setAdminUsers(String adminUsers) { this.adminUsers = adminUsers; }
+        public String getOperatorGroups() { return operatorGroups; }
+        public void setOperatorGroups(String operatorGroups) { this.operatorGroups = operatorGroups; }
+        public String getOperatorUsers() { return operatorUsers; }
+        public void setOperatorUsers(String operatorUsers) { this.operatorUsers = operatorUsers; }
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
         public String getDirectAccess() { return directAccess; }

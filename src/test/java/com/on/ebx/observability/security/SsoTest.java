@@ -30,14 +30,14 @@ class SsoTest {
     void onlyLoginIdsMappedToARoleGetIn() {
         SsoRoles r = roles("jane.doe@company.com, ops", "joe, ann@company.com", null, null);
         // by user name or e-mail, ignoring case
-        assertThat(r.decide("jdoe", Map.of("email", "Jane.Doe@company.com")).roles()).containsExactly("ADMIN", "VIEWER");
-        assertThat(r.decide("OPS", Map.of()).roles()).containsExactly("ADMIN", "VIEWER");
+        assertThat(r.decide("jdoe", Map.of("email", "Jane.Doe@company.com")).roles()).containsExactly("ADMIN", "OPERATOR", "VIEWER");
+        assertThat(r.decide("OPS", Map.of()).roles()).containsExactly("ADMIN", "OPERATOR", "VIEWER");
         assertThat(r.decide("joe", Map.of()).roles()).containsExactly("VIEWER");
         assertThat(r.decide("a.s", Map.of("email", "ann@company.com")).roles()).containsExactly("VIEWER");
         // anyone else: not authorized, and told their login id needs a role
         SsoRoles.Decision no = r.decide("bob", Map.of("email", "bob@company.com"));
         assertThat(no.roles()).isEmpty();
-        assertThat(no.reason()).contains("login id bob (bob@company.com) is not mapped to the admin or viewer role");
+        assertThat(no.reason()).contains("login id bob (bob@company.com) is not mapped to the admin, operator or viewer role");
         // nothing mapped at all: nobody gets in
         assertThat(roles(null, null, null, null).decide("anyone", Map.of()).roles()).isEmpty();
     }
@@ -46,13 +46,13 @@ class SsoTest {
     void starLetsEveryoneView() {
         SsoRoles r = roles("ops", "*", null, null);
         assertThat(r.decide("someone", Map.of()).roles()).containsExactly("VIEWER");
-        assertThat(r.decide("ops", Map.of()).roles()).containsExactly("ADMIN", "VIEWER");
+        assertThat(r.decide("ops", Map.of()).roles()).containsExactly("ADMIN", "OPERATOR", "VIEWER");
     }
 
     @Test
     void groupsWorkToo() {
         SsoRoles r = roles(null, null, "EBX-Obs-Admins", "EBX-Obs-Viewers");
-        assertThat(r.decide("jane", Map.of("groups", List.of("Finance", "ebx-obs-admins"))).roles()).containsExactly("ADMIN", "VIEWER");
+        assertThat(r.decide("jane", Map.of("groups", List.of("Finance", "ebx-obs-admins"))).roles()).containsExactly("ADMIN", "OPERATOR", "VIEWER");
         assertThat(r.decide("ann", Map.of("roles", List.of("EBX-Obs-Viewers"))).roles()).containsExactly("VIEWER");
         SsoRoles.Decision no = r.decide("bob", Map.of("groups", List.of("Finance")));
         assertThat(no.roles()).isEmpty();
@@ -61,9 +61,22 @@ class SsoTest {
         // SAML attribute lists, Entra ID ids under its own claim name, LDAP distinguished names
         SsoRoles ids = roles(null, null, "ebx admins, 3f2a-11ee", null);
         assertThat(ids.decide("u1", Map.of("http://schemas.microsoft.com/ws/2008/06/identity/claims/groups", List.of("3F2A-11EE"))).roles())
-                .containsExactly("ADMIN", "VIEWER");
+                .containsExactly("ADMIN", "OPERATOR", "VIEWER");
         assertThat(ids.decide("u2", Map.of("memberOf", List.of("CN=EBX Admins,OU=Groups,DC=company,DC=com"))).roles())
-                .containsExactly("ADMIN", "VIEWER");
+                .containsExactly("ADMIN", "OPERATOR", "VIEWER");
+    }
+
+    @Test
+    void operatorsByLoginIdOrGroupAndAdminsComeFirst() {
+        ObsConfig.Sso s = sso("ops-lead", null, "ebx-admins", "ebx-viewers");
+        s.setOperatorUsers("night.shift@company.com");
+        s.setOperatorGroups("EBX-Operators");
+        SsoRoles r = new SsoRoles(s, e -> { });
+        assertThat(r.decide("ns", Map.of("email", "Night.Shift@company.com")).roles()).containsExactly("OPERATOR", "VIEWER");
+        assertThat(r.decide("tom", Map.of("groups", List.of("ebx-operators"))).roles()).containsExactly("OPERATOR", "VIEWER");
+        // in the operator and the admin groups: the higher role
+        assertThat(r.decide("amy", Map.of("groups", List.of("ebx-operators", "ebx-admins"))).roles()).containsExactly("ADMIN", "OPERATOR", "VIEWER");
+        assertThat(r.decide("vic", Map.of("groups", List.of("ebx-viewers"))).roles()).containsExactly("VIEWER");
     }
 
     @Test

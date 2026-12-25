@@ -222,6 +222,26 @@ print_setup() {
   echo "  (the token works only until the setup is saved)"
 }
 
+# first start: what the service found when it looked for EBX on this machine (setup/FirstStartCheck writes one line
+# starting with "First start: " in console.log a few seconds after the start), shown under the setup address
+show_ebx_search() {
+  i=0; line=""
+  while [ "$i" -lt 15 ]; do
+    line="$(grep -h 'First start: ' "$OBS_HOME/logs/console.log" 2>/dev/null | tail -1)"
+    [ -n "$line" ] && break
+    is_running || return 0
+    sleep 1; i=$((i + 1))
+  done
+  echo
+  echo "EBX on this machine (what the guided setup can pick):"
+  if [ -z "$line" ]; then
+    echo "  still looking; the result will be in $OBS_HOME/logs/console.log"
+    return 0
+  fi
+  case "$line" in *WARN*) tag="WARNING: " ;; *) tag="" ;; esac
+  printf '%s%s\n' "$tag" "${line#*First start: }" | fold -s -w 100 | sed 's/ *$//; s/^/  /'
+}
+
 # runs a browser launcher; it counts when it is still running after 3 s, or ended without an error
 try_launcher() {
   "$@" >/dev/null 2>&1 &

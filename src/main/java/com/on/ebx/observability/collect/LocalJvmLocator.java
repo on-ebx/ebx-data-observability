@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import javax.management.remote.JMXConnector;
@@ -331,6 +333,24 @@ public class LocalJvmLocator {
      * hsperfdata folder of this machine's /tmp, such as an EBX whose service has a private /tmp (systemd PrivateTmp),
      * runs with -XX:-UsePerfData, or another temporary folder. The JDK, and the Byte Buddy fallback, still reach them through /proc/&lt;pid&gt;/root/tmp.
      */
+    /**
+     * The OS users other than this service's that run Java processes on this machine (EBX may be one of them), as far as
+     * the system tells: on Windows the owner of another account's process is often not readable, and then not listed.
+     */
+    public static Set<String> otherJavaUsers() {
+        String me = System.getProperty("user.name", "");
+        Set<String> out = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        ProcessHandle.allProcesses().forEach(h -> {
+            ProcessHandle.Info info = h.info();
+            String user = info.user().orElse("");
+            boolean mine = user.isEmpty() || user.equalsIgnoreCase(me) || user.toLowerCase(Locale.ROOT).endsWith("\\" + me.toLowerCase(Locale.ROOT));
+            if (!mine && ByteBuddyAttacher.isJavaLauncher(info.command().orElse(""))) {
+                out.add(user);
+            }
+        });
+        return out;
+    }
+
     static Map<String, String> javaProcesses() {
         Map<String, String> out = new LinkedHashMap<>();
         String me = System.getProperty("user.name", "");

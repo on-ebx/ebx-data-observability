@@ -110,6 +110,8 @@ if wait_healthy 120; then
   [ -n "${DOWN_NOTE:-}" ] && echo "  $DOWN_NOTE"
   [ "${FIRST:-}" = yes ] && print_setup
   open_browser "$URL"
+  # the browser is not kept waiting for it
+  [ "${FIRST:-}" = yes ] && [ "$LOGS" != yes ] && show_ebx_search
   [ "$LOGS" = yes ] && keep_following
   exit 0
 fi

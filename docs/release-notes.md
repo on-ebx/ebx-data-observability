@@ -2,6 +2,12 @@
 
 The version is the one in `pom.xml`, the name of the release zip (`ebx-data-observability-<version>.zip`) and the release tag (`v<version>`). Every change adds its line here, under the next version, in the same words as the screens.
 
+## 1.3.0
+
+**Improved**
+
+- **First start:** the service looks once for an EBX running on this machine under its own OS user, as the guided setup does, and the start window shows the result under the setup address; when there is none it warns, naming the OS user, the accounts that run other Java processes, and what to do (start EBX first, run the service under EBX's account, or add the environment by hand). See [First start: guided setup](../README.md#first-start-guided-setup).
+
 ## 1.2.0
 
 **New**

@@ -11,13 +11,13 @@ export function loadKnown() {
       return '<tr data-rule="' + esc(k.id) + '"' + (knownHits.indexOf(k.id) >= 0 ? ' class="hit"' : '') + '><td>' + chip(k.state) + '</td><td class="msg">' + esc(k.text) + '<div class="hint">' + esc(k.type) + ' · ' + esc(k.id) + '</div></td>' +
         '<td>' + esc(k.scope) + '<div class="hint">' + esc(k.source || 'any source') + '</div></td><td>' + esc(k.action) + '</td>' +
         '<td>' + esc(k.owner) + '<div class="hint">' + esc(k.reason) + '</div></td><td>' + esc(k.expires) + '</td><td class="right">' + esc(counts[k.id] || 0) + '</td>' +
-        '<td>' + (state.me.admin ? '<button class="danger small" data-rm="' + esc(k.id) + '">' + ic('trash', 'sm') + '</button>' : '') + '</td></tr>';
+        '<td>' + (state.me.operator ? '<button class="danger small" data-rm="' + esc(k.id) + '">' + ic('trash', 'sm') + '</button>' : '') + '</td></tr>';
     }).join('') : '<tr><td colspan="8" class="empty">No known-issue rules</td></tr>';
     document.querySelectorAll('[data-rm]').forEach(function (b) {
       b.onclick = function () { api('DELETE', 'api/v1/ignore-rules/' + encodeURIComponent(b.dataset.rm)).then(function () { toast('Rule removed'); loadKnown(); }).catch(function (e) { toast(e.message, true); }); };
     });
   }).catch(function (e) { toast(e.message, true); });
-  if (state.me.admin) loadProposals();
+  if (state.me.operator) loadProposals();
 }
 function ruleForm() {
   return { text: $('kText').value, type: $('kType').value, action: $('kAction').value, scope: $('kScope').value,

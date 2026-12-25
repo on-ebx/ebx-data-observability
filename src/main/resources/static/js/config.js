@@ -8,6 +8,7 @@ import { renderSso } from './sso.js';
 import { aiLoaded, aiPresetShow } from './aisetup.js';
 import { loadServer } from './server.js';
 import { loadSecrets } from './secrets.js';
+import { loadUsers } from './users.js';
 import { openWizard } from './wizard.js';
 import { alertingButton, alertsOffText, wireAlerting } from './alerting.js';
 import { loadNotify } from './notify.js';
@@ -21,6 +22,7 @@ function cfgPane(name) {
   if (name === 'data' && state.cfg && state.cfg.edition === 'full') pickerInit();
   if (name === 'file' && !$('raw').value) $('rawLoad').click();
   if (name === 'secrets') loadSecrets();
+  if (name === 'users') loadUsers();
   if (name === 'server') loadServer();
 }
 export function val(id) { return $(id).value.trim(); }

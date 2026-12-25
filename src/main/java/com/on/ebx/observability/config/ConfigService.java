@@ -255,6 +255,18 @@ public class ConfigService {
         edit("obs.ignore[", block, "Known issues: ignore rules (counted, never alerted)");
     }
 
+    /** Writes the user list (obs.security.users[n]) in one block, in place of the old one; the rest of the file is kept. */
+    public synchronized void saveUsers(List<UserAccount> users) throws IOException {
+        List<String> block = new ArrayList<>();
+        for (int i = 0; i < users.size(); i++) {
+            block.addAll(userLines(i, users.get(i)));
+            if (i < users.size() - 1) {
+                block.add("");
+            }
+        }
+        edit("obs.security.users[", block, "Users: managed on Configuration → Users (passwords as hashes only)");
+    }
+
     /** Sets several keys in one write; a null or blank value removes the key. Validates before saving. */
     public synchronized void setValues(Map<String, String> values) throws IOException {
         List<String> lines = new ArrayList<>(List.of(readRaw().split("\\R", -1)));
@@ -456,6 +468,21 @@ public class ConfigService {
         add(l, p + "min-rows", c.getMinRows() == null ? null : String.valueOf(c.getMinRows()));
         add(l, p + "date-field", c.getDateField());
         add(l, p + "label", c.getLabel());
+        return l;
+    }
+
+    static List<String> userLines(int i, UserAccount u) {
+        String p = "obs.security.users[" + i + "].";
+        List<String> l = new ArrayList<>();
+        add(l, p + "name", u.getName());
+        add(l, p + "display-name", u.getDisplayName());
+        add(l, p + "email", u.getEmail());
+        add(l, p + "role", u.roleOrViewer().name().toLowerCase(Locale.ROOT));
+        add(l, p + "password-hash", u.getPasswordHash());
+        l.add(p + "enabled=" + u.isEnabled());
+        if (u.isMustChangePassword()) {
+            l.add(p + "must-change-password=true");
+        }
         return l;
     }
 

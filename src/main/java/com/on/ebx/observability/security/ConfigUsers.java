@@ -4,6 +4,7 @@ import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
 import com.on.ebx.observability.config.SecureFiles;
+import com.on.ebx.observability.config.UserAccount;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.core.userdetails.User;
@@ -20,7 +21,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * The admin and viewer accounts, read from the settings at every sign-in, so a password set
+ * The admin and viewer accounts, and the users of Configuration → Users ({@link UserDirectory}), read from the settings at every sign-in, so a password set
  * by the first-run setup or changed in the file works at once, without a restart.
  */
 public class ConfigUsers implements UserDetailsService {
@@ -54,12 +55,19 @@ public class ConfigUsers implements UserDetailsService {
             } else if (oneTime != null) {
                 forgetOneTimePassword();
             }
-            return User.withUsername(adminUser).password(encode(pwd)).roles("ADMIN", "VIEWER").build();
+            return User.withUsername(adminUser).password(encode(pwd)).roles(Roles.ADMIN, Roles.OPERATOR, Roles.VIEWER).build();
         }
         String viewerUser = sec.getViewer().getUser() == null ? "viewer" : sec.getViewer().getUser();
         String viewerPwd = secrets.resolve(sec.getViewer().getPassword());
         if (viewerUser.equals(name) && viewerPwd != null && !viewerPwd.isBlank()) {
             return User.withUsername(viewerUser).password(encode(viewerPwd)).roles("VIEWER").build();
+        }
+        for (UserAccount u : sec.getUsers()) {
+            if (u.getName() != null && u.getName().equalsIgnoreCase(name) && u.getPasswordHash() != null) {
+                // the hash as written ({bcrypt}...): the delegating encoder checks it; a switched-off user is refused
+                return User.withUsername(u.getName()).password(u.getPasswordHash()).disabled(!u.isEnabled())
+                        .roles(Roles.of(u.roleOrViewer()).toArray(String[]::new)).build();
+            }
         }
         throw new UsernameNotFoundException("Unknown user");
     }

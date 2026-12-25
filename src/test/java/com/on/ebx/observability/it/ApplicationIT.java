@@ -180,6 +180,51 @@ class ApplicationIT {
     }
 
     /**
+     * Users of Configuration → Users and the operator role: only admins manage users; a one-time password lets the
+     * user only choose their own; an operator runs Check now and handles alerts but changes no settings, manages no
+     * users and does not see this service's diagnostics; a viewer cannot do what an operator does; a switched-off user
+     * cannot sign in. No answer holds a password hash or the one-time password again.
+     */
+    @Test
+    void usersAndTheOperatorRole() throws Exception {
+        assertThat(viewer().getForEntity("/api/v1/admin/users").status().value()).isEqualTo(403);
+        JsonNode made = mapper.readTree(admin().postForEntity("/api/v1/admin/users", Map.of("name", "it-operator", "role", "operator")).body());
+        String once = made.path("oneTimePassword").asString();
+        assertThat(once).hasSize(16);
+        assertThat(admin().getForObject("/api/v1/admin/users")).contains("it-operator").doesNotContain("bcrypt").doesNotContain(once);
+        try {
+            As first = new As(h -> h.setBasicAuth("it-operator", once));
+            assertThat(mapper.readTree(first.getForObject("/api/v1/me")).path("mustChangePassword").asBoolean()).isTrue();
+            Res held = first.getForEntity("/api/v1/fleet");
+            assertThat(held.status().value()).isEqualTo(403);
+            assertThat(held.body()).contains("mustChangePassword");
+            assertThat(first.postForEntity("/api/v1/me/password", Map.of("current", once, "next", "short")).status().value()).isEqualTo(400);
+            assertThat(first.postForEntity("/api/v1/me/password", Map.of("current", once, "next", "night shift passphrase")).status().value()).isEqualTo(200);
+            As op = new As(h -> h.setBasicAuth("it-operator", "night shift passphrase"));
+            JsonNode me = mapper.readTree(op.getForObject("/api/v1/me"));
+            assertThat(me.path("role").asString()).isEqualTo("operator");
+            assertThat(me.path("operator").asBoolean()).isTrue();
+            assertThat(me.path("admin").asBoolean()).isFalse();
+            // what an operator may do
+            assertThat(op.postForEntity("/api/v1/collect", null).status().value()).isBetween(200, 299);
+            assertThat(op.postForEntity("/api/v1/admin/alerts/none/dismiss", null).status().value()).isNotEqualTo(403);
+            assertThat(op.getForEntity("/api/v1/fleet").status().value()).isEqualTo(200);
+            // and may not
+            assertThat(op.put("/api/v1/config/values", Map.of("obs.interval", "10s")).status().value()).isEqualTo(403);
+            assertThat(op.getForEntity("/api/v1/admin/users").status().value()).isEqualTo(403);
+            assertThat(op.getForEntity("/api/v1/admin/service/anything").status().value()).isEqualTo(403);
+            // a viewer may read known issues but not run Check now
+            assertThat(viewer().postForEntity("/api/v1/collect", null).status().value()).isEqualTo(403);
+            assertThat(viewer().getForEntity("/api/v1/ignore-rules").status().value()).isEqualTo(200);
+            // switched off: refused at once
+            assertThat(admin().put("/api/v1/admin/users/it-operator", Map.of("role", "operator", "enabled", false)).status().value()).isEqualTo(200);
+            assertThat(op.getForEntity("/api/v1/me").status().value()).isEqualTo(401);
+        } finally {
+            admin().delete("/api/v1/admin/users/it-operator");
+        }
+    }
+
+    /**
      * People sign in on the sign-in page (not the browser's password box), so the sign-in is a session that Sign out
      * ends; scripts calling the API still use HTTP basic, and get no Sign out (the browser would send it again).
      */

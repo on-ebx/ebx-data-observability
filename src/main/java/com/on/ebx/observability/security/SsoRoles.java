@@ -103,7 +103,7 @@ public class SsoRoles implements AuthenticationSuccessHandler, AuthenticationFai
             state.record(new SsoState.Test(Instant.now(), true, d.user(), email(attrs), List.copyOf(d.groups()), d.roles(), d.reason(),
                     printable(attrs), null, state.runningFingerprint(), sso.effectiveType()));
             events.accept("INFO|test sign-in with " + via + ": " + d.user() + " came back"
-                    + (d.roles().isEmpty() ? ", and would be refused (" + d.reason() + ")" : " and would be " + (d.roles().contains("ADMIN") ? "an administrator" : "a viewer")));
+                    + (d.roles().isEmpty() ? ", and would be refused (" + d.reason() + ")" : " and would be " + (Roles.describe(d.roles()).equals("viewer") ? "a viewer" : "an " + Roles.describe(d.roles()))));
             endTest(request, response, session);
             return;
         }
@@ -128,7 +128,7 @@ public class SsoRoles implements AuthenticationSuccessHandler, AuthenticationFai
         ctx.setAuthentication(mapped);
         SecurityContextHolder.setContext(ctx);
         contexts.saveContext(ctx, request, response);
-        events.accept("INFO|" + d.user() + " signed in with " + via + " as " + (d.roles().contains("ADMIN") ? "administrator" : "viewer")
+        events.accept("INFO|" + d.user() + " signed in with " + via + " as " + Roles.describe(d.roles())
                 + (d.reason() == null ? "" : " (" + d.reason() + ")"));
         next.onAuthenticationSuccess(request, response, mapped);
     }
@@ -187,7 +187,7 @@ public class SsoRoles implements AuthenticationSuccessHandler, AuthenticationFai
 
     /**
      * The role of a person: administrator when their login id (user name or e-mail) is in admin-users or one of
-     * their groups is in admin-groups; viewer when their login id is in viewer-users (* = everyone) or one of their
+     * their groups is in admin-groups; operator when it is in operator-users or a group in operator-groups; viewer when their login id is in viewer-users (* = everyone) or one of their
      * groups is in viewer-groups. Nobody else gets in: their login id has to be mapped to a role first.
      */
     Decision decide(String user, Map<String, Object> attrs) {
@@ -200,11 +200,21 @@ public class SsoRoles implements AuthenticationSuccessHandler, AuthenticationFai
         Set<String> viewerGroups = list(sso.getViewerGroups());
         String id = listed(adminUsers, user, email);
         if (id != null) {
-            return new Decision(user, List.of("ADMIN", "VIEWER"), groups, "login id " + id + " is mapped to the admin role");
+            return new Decision(user, List.of(Roles.ADMIN, Roles.OPERATOR, Roles.VIEWER), groups, "login id " + id + " is mapped to the admin role");
         }
         String adminGroup = match(groups, adminGroups);
         if (adminGroup != null) {
-            return new Decision(user, List.of("ADMIN", "VIEWER"), groups, "member of " + adminGroup);
+            return new Decision(user, List.of(Roles.ADMIN, Roles.OPERATOR, Roles.VIEWER), groups, "member of " + adminGroup);
+        }
+        Set<String> operatorUsers = list(sso.getOperatorUsers());
+        Set<String> operatorGroups = list(sso.getOperatorGroups());
+        id = listed(operatorUsers, user, email);
+        if (id != null) {
+            return new Decision(user, List.of(Roles.OPERATOR, Roles.VIEWER), groups, "login id " + id + " is mapped to the operator role");
+        }
+        String operatorGroup = match(groups, operatorGroups);
+        if (operatorGroup != null) {
+            return new Decision(user, List.of(Roles.OPERATOR, Roles.VIEWER), groups, "member of " + operatorGroup);
         }
         id = listed(viewerUsers, user, email);
         if (id != null || viewerUsers.contains("*")) {
@@ -215,8 +225,8 @@ public class SsoRoles implements AuthenticationSuccessHandler, AuthenticationFai
             return new Decision(user, List.of("VIEWER"), groups, "member of " + viewerGroup);
         }
         String ids = user + (email != null && !email.equalsIgnoreCase(user) ? " (" + email + ")" : "");
-        return new Decision(user, List.of(), groups, "login id " + ids + " is not mapped to the admin or viewer role"
-                + (adminGroups.isEmpty() && viewerGroups.isEmpty() ? "" : groups.isEmpty()
+        return new Decision(user, List.of(), groups, "login id " + ids + " is not mapped to the admin, operator or viewer role"
+                + (adminGroups.isEmpty() && operatorGroups.isEmpty() && viewerGroups.isEmpty() ? "" : groups.isEmpty()
                         ? ", and the identity provider sent no groups (looked for under " + String.join(", ", attributeNames()) + ")"
                         : ", and none of their groups is (" + String.join(", ", groups) + ")"));
     }

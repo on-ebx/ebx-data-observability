@@ -31,6 +31,7 @@ import { init as init_rawfile } from './rawfile.js';
 import { init as init_tips } from './tips.js';
 import { init as init_aisetup } from './aisetup.js';
 import { loadAbout, init as init_about } from './about.js';
+import { initAccount } from './account.js';
 import './minicharts.js';
 import './diagnostics.js';
 
@@ -77,16 +78,18 @@ loadLayoutFromServer().then(function () {
 });
 api('GET', 'api/v1/me').then(function (me) {
   state.me = me;
-  $('user').textContent = me.user + (me.admin ? ' · admin' : ' · viewer');
+  $('user').textContent = (me.displayName || me.user) + ' · ' + me.role;
   if (me.signOut) {
     var out = document.createElement('a');
     out.href = 'logout'; out.className = 'signout'; out.title = 'Sign out'; out.setAttribute('aria-label', 'Sign out');
     out.innerHTML = ic('signout');
     $('user').after(out);
   }
-  $('checkNow').classList.toggle('hidden', !me.admin);
+  $('checkNow').classList.toggle('hidden', !me.operator);
   showBell(me);
   document.querySelectorAll('.admin-only').forEach(function (el) { el.classList.toggle('hidden', !me.admin); });
+  document.querySelectorAll('.operator-only').forEach(function (el) { el.classList.toggle('hidden', !me.operator); });
+  initAccount(me);
   loadAbout();
 }).catch(function () { }).then(function () {
   loadFleet().then(function () {

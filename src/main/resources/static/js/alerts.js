@@ -16,9 +16,9 @@ export function loadAlerts() {
         '<td>' + time(a.firstSeen) + '</td><td>' + ago(a.lastSeen) + '</td><td>' + esc(a.occurrences) + '</td>' +
         '<td><div class="acts"><button class="secondary small" data-explain="' + esc(a.id) + '">' + ic('spark', 'sm') + 'Explain</button>' +
         (a.status === 'OPEN' && !a.ackBy ? '<button class="secondary small" data-ack="' + esc(a.id) + '" title="I am on it: no more repeats or escalation">' + ic('check', 'sm') + 'Acknowledge</button>' : '') +
-        (state.me.admin && a.status === 'OPEN' && a.severity === 'WARNING' ? '<button class="secondary small" data-dismiss="' + esc(a.id) + '"' +
+        (state.me.operator && a.status === 'OPEN' && a.severity === 'WARNING' ? '<button class="secondary small" data-dismiss="' + esc(a.id) + '"' +
           ' title="Hides this warning until its problem clears; it opens again if it turns critical">' + ic('check', 'sm') + 'Dismiss</button>' : '') +
-        (state.me.admin && a.status === 'DISMISSED' ? '<button class="secondary small" data-reopen="' + esc(a.id) + '">' + ic('refresh', 'sm') + 'Open again</button>' : '') +
+        (state.me.operator && a.status === 'DISMISSED' ? '<button class="secondary small" data-reopen="' + esc(a.id) + '">' + ic('refresh', 'sm') + 'Open again</button>' : '') +
         '</div></td></tr>';
     }).join('') : '<tr><td colspan="7" class="empty">' + ic('check') + ' No alerts</td></tr>';
     document.querySelectorAll('[data-dismiss], [data-reopen]').forEach(function (b) {

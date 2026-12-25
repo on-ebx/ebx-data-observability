@@ -8,6 +8,7 @@ import com.on.ebx.observability.collect.Snapshot;
 import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.config.ConfigValidator;
 import com.on.ebx.observability.config.ObsConfig;
+import com.on.ebx.observability.config.UserAccount;
 import com.on.ebx.observability.notify.NotificationService;
 import com.on.ebx.observability.security.SsoState;
 import com.on.ebx.observability.store.ObsStore;
@@ -317,7 +318,16 @@ public class ApiController {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("user", auth.getName());
         out.put("admin", roles.contains("ROLE_ADMIN"));
+        // operators handle alerts, run Check now and diagnostics, manage known issues and the standby (admins too)
+        out.put("operator", roles.contains("ROLE_ADMIN") || roles.contains("ROLE_OPERATOR"));
+        out.put("role", roles.contains("ROLE_ADMIN") ? "admin" : roles.contains("ROLE_OPERATOR") ? "operator" : "viewer");
         out.put("roles", roles);
+        // a user of Configuration → Users: their name shown, whether they change their password here, and must do it now
+        UserAccount mine = config.get().getSecurity().getUsers().stream()
+                .filter(u -> auth.getName().equalsIgnoreCase(u.getName())).findFirst().orElse(null);
+        out.put("displayName", mine == null ? null : mine.getDisplayName());
+        out.put("ownPassword", mine != null);
+        out.put("mustChangePassword", mine != null && mine.isMustChangePassword());
         boolean ssoOn = sso.active(saved);
         out.put("sso", ssoOn ? saved.effectiveType() : null);
         out.put("signOut", canSignOut(req));

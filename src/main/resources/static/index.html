@@ -149,7 +149,7 @@
         <div class="row"><div><input id="kSearch" placeholder="Search rules by text, scope, owner or reason"></div></div>
         <div class="scrollx"><table style="margin-top:12px"><thead><tr><th>State</th><th>Match</th><th>Scope / source</th><th>Action</th><th>Owner / reason</th><th>Expires</th><th>Absorbed 24 h</th><th></th></tr></thead><tbody id="kRows"></tbody></table></div>
       </div>
-      <div class="panel admin-only">
+      <div class="panel operator-only">
         <h3>Add a known issue</h3>
         <div class="row">
           <div style="flex:3 1 320px" class="field"><label>Text to match</label><input id="kText" placeholder="Perspective action is badly configured"></div>
@@ -170,7 +170,7 @@
         </div>
         <div id="kMsg" class="hint"></div>
       </div>
-      <div class="panel admin-only">
+      <div class="panel operator-only">
         <h3><svg class="i sm"><use href="#i-spark"/></svg>Proposed by AI assistants</h3>
         <div class="scrollx"><table><thead><tr><th>When</th><th>Client</th><th>Proposal</th><th></th></tr></thead><tbody id="pRows"></tbody></table></div>
       </div>
@@ -187,6 +187,7 @@
         <button data-cfg="ai"><svg class="i sm"><use href="#i-spark"/></svg>AI</button>
         <button data-cfg="server" class="admin-only"><svg class="i sm"><use href="#i-db"/></svg>Server and storage</button>
         <button data-cfg="secrets" class="admin-only"><svg class="i sm"><use href="#i-lock"/></svg>Passwords</button>
+        <button data-cfg="users" class="admin-only"><svg class="i sm"><use href="#i-users"/></svg>Users</button>
         <button data-cfg="signin" class="admin-only"><svg class="i sm"><use href="#i-key"/></svg>Sign-in</button>
         <button data-cfg="file" class="admin-only"><svg class="i sm"><use href="#i-file"/></svg>Properties file</button>
       </div>
@@ -632,10 +633,11 @@
         </div>
       </div>
 
+      <div data-cfgpane="users" class="hidden"><div id="usersPane"></div></div>
       <div data-cfgpane="signin" class="hidden">
         <div class="panel">
           <h2><svg class="i"><use href="#i-key"/></svg>How people sign in</h2>
-          <p class="hint" style="margin-top:-8px">With single sign-on, people use their company account (Microsoft Entra ID, Okta, Ping, ADFS, Keycloak, Google...). Only login ids mapped to the admin or viewer role below get in. Set it up step by step: nothing changes for anyone until you switch it on, and the built-in accounts can stay as a direct way in.</p>
+          <p class="hint" style="margin-top:-8px">With single sign-on, people use their company account (Microsoft Entra ID, Okta, Ping, ADFS, Keycloak, Google...). Only login ids mapped to the admin, operator or viewer role below get in. Set it up step by step: nothing changes for anyone until you switch it on, and the built-in accounts can stay as a direct way in.</p>
           <ol class="ssosteps" id="ssoSteps"></ol>
           <div class="modes" id="ssoModes">
             <label class="mode"><input type="radio" name="ssoType" value="none"><span><b>Built-in accounts only</b><small>The admin and viewer accounts of the properties file.</small></span></label>
@@ -672,12 +674,14 @@
         </div>
         <div class="panel sso-on">
           <h3><svg class="i sm"><use href="#i-shield"/></svg>3. Who may do what</h3>
-          <p class="hint" style="margin-top:-4px">Only these get in. A login id is the user name (the name id in SAML) or the e-mail address, ignoring case; separate several with commas. Groups (names or ids; Entra ID sends ids unless set to send names) work too. Everyone else is told they are not authorized and need their login id mapped to the admin or viewer role. These apply at once, without a restart.</p>
+          <p class="hint" style="margin-top:-4px">Only these get in. A login id is the user name (the name id in SAML) or the e-mail address, ignoring case; separate several with commas. Groups (names or ids; Entra ID sends ids unless set to send names) work too. Everyone else is told they are not authorized and need their login id mapped to the admin, operator or viewer role. These apply at once, without a restart.</p>
           <div class="grid3">
             <div class="field"><label>Administrator login ids</label><input id="ssoAdminUsers" placeholder="jane.doe@company.com, jdoe"></div>
+            <div class="field"><label>Operator login ids</label><input id="ssoOperatorUsers" placeholder="night.shift@company.com"></div>
             <div class="field"><label>Viewer login ids</label><input id="ssoViewerUsers" placeholder="ops1@company.com, ops2 (* = everyone)"></div>
             <div class="field"><label>Claims or attributes holding the groups</label><input id="ssoGroupsAttr"></div>
             <div class="field"><label>Administrator groups (optional)</label><input id="ssoAdminGroups" placeholder="EBX-Observability-Admins"></div>
+            <div class="field"><label>Operator groups (optional)</label><input id="ssoOperatorGroups" placeholder="EBX-Observability-Operators"></div>
             <div class="field"><label>Viewer groups (optional)</label><input id="ssoViewerGroups" placeholder="EBX-Observability-Viewers"></div>
             <div class="field full"><label>Sign-out address of the identity provider (optional)</label><input id="ssoLogout" placeholder="https://login.microsoftonline.com/<tenant id>/oauth2/v2.0/logout?post_logout_redirect_uri={return}"></div>
             <div class="field"><label>Direct sign-in with the built-in accounts</label><select id="ssoDirect">

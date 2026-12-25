@@ -615,9 +615,31 @@ People sign in on the service's own sign-in page, with the built-in **admin** or
 - **A password the browser still remembers** for an account that no longer works (after a reset or a new settings file) does not bring the browser's password box back: it is not checked on the pages and files that need no sign-in, on the setup page's own calls while the setup is needed, or once someone is signed in on the sign-in page. Elsewhere it leads to the sign-in page.
 - **Show or hide a password:** the eye at the right end of every password box shows what was typed, and hides it again. Tab goes from one box to the next; the eye and the **?** help buttons are used with the mouse.
 
+### Users and roles
+
+Besides the built-in **admin** and **viewer** accounts, administrators add named users in **Configuration → Users**, each with one of three roles:
+
+| Role | May |
+|---|---|
+| **Viewer** | See every screen; change nothing |
+| **Operator** | What a viewer may, and handle alerts (dismiss, reopen, quiet hours and hidden advice), run **Check now** and diagnostics on EBX, manage known issues and proposals, test and activate the standby. No settings, users or passwords |
+| **Administrator** | Everything |
+
+- **Add user:** a name (letters, digits, `.`, `_`, `@`, `-`), an optional display name and e-mail, and the role. The service makes a one-time password, shown once: give it to the person. At the first sign-in they must choose their own password before anything else works.
+- **Passwords** are at least 12 characters, at most 128, not the user name, with at least 4 different characters. Only their hash is kept in the settings file; no screen or API answer shows it.
+- **Reset password** makes a new one-time password. **Switch off** keeps the user but refuses their sign-in at once. An administrator cannot lower, switch off or remove their own account.
+- **My account** (click your name at the top right): your role, and **Change password** for users of this list.
+
+| Setting | Meaning |
+|---|---|
+| `obs.security.users[n].name` / `display-name` / `email` | The user |
+| `obs.security.users[n].role` | `viewer`, `operator` or `admin` |
+| `obs.security.users[n].password-hash` | The password's hash (`{bcrypt}…`); set by the screens |
+| `obs.security.users[n].enabled` / `must-change-password` | Switched on; must choose a password at the next sign-in |
+
 ### Single sign-on: OIDC and SAML 2.0
 
-By default people sign in with the built-in **admin** and **viewer** accounts. With single sign-on they use their company account instead: Microsoft Entra ID, Okta, Ping, ADFS, Keycloak, Google or any other OIDC or SAML 2.0 identity provider. **Only login IDs mapped to the admin or viewer role get in.** The built-in accounts can stay as a direct way in.
+By default people sign in with the built-in **admin** and **viewer** accounts. With single sign-on they use their company account instead: Microsoft Entra ID, Okta, Ping, ADFS, Keycloak, Google or any other OIDC or SAML 2.0 identity provider. **Only login IDs mapped to the admin, operator or viewer role get in.** The built-in accounts can stay as a direct way in.
 
 Set it up in **Configuration → Sign-in**, one step at a time. Nothing changes for anyone until the last step.
 
@@ -631,7 +653,7 @@ Set it up in **Configuration → Sign-in**, one step at a time. Nothing changes 
 4. **Check settings** (optional, before saving). This server reads the identity provider with the values as typed; nobody signs in.
    - **OIDC:** the discovery document; the issuer, which must match exactly; whether a groups claim is offered; and whether the client ID and secret are accepted.
    - **SAML:** the metadata; the sign-on addresses; the signing certificates and when they expire; whether signed requests are required; and HTTPS.
-5. **Map login IDs to roles:** administrator and viewer login IDs (user names or e-mails, comma separated, ignoring case; `*` as a viewer means everyone). Administrator and viewer groups are an optional extra. Anyone else is told they are not authorized and that their login ID must be mapped to the admin or viewer role. Role changes apply at once.
+5. **Map login IDs to roles:** administrator, operator and viewer login IDs (user names or e-mails, comma separated, ignoring case; `*` as a viewer means everyone). Groups for each role are an optional extra. Anyone else is told they are not authorized and that their login ID must be mapped to the admin, operator or viewer role. Role changes apply at once.
 6. **Save, then restart** (`scripts\restart.cmd`). Identity provider settings are loaded at start; the tab says when a restart is needed.
 7. **Test sign-in:** your identity provider opens in a new window; sign in with the account to try. You stay signed in as yourself in the dashboard. The tab shows the login ID, e-mail and groups that came back, the role they get or why they are refused, and everything the identity provider sent.
 8. **Switch single sign-on on.** This is possible only after a test sign-in went through with the settings loaded now. It applies at once, and **Switch off** applies at once too. Saving changed identity-provider settings switches it off again until they are tested.
@@ -650,8 +672,8 @@ While single sign-on is off, the built-in accounts always work, so nobody is loc
 |---|---|---|
 | `obs.security.sso.type` | `none` | `none`, `oidc` or `saml2`: the identity provider loaded at start |
 | `obs.security.sso.enabled` | `false` | Single sign-on in use. Set with **Switch on** after a test sign-in; the Configuration screens refuse to set it otherwise |
-| `obs.security.sso.admin-users` / `viewer-users` | | Login IDs mapped to each role (comma separated; `*` = every viewer) |
-| `obs.security.sso.admin-groups` / `viewer-groups` | | Optional: groups mapped to each role |
+| `obs.security.sso.admin-users` / `operator-users` / `viewer-users` | | Login IDs mapped to each role (comma separated; `*` = every viewer) |
+| `obs.security.sso.admin-groups` / `operator-groups` / `viewer-groups` | | Optional: groups mapped to each role |
 | `obs.security.sso.groups-attribute` | groups, roles, memberOf, Entra ID and ADFS group and role claims | Claims or attributes holding the groups |
 | `obs.security.sso.direct-access` | `any` | Direct sign-in with the built-in accounts: `any`, `local` or `off` |
 | `obs.security.sso.label` | | Text of the single sign-on button |
@@ -864,6 +886,9 @@ Other settings file: `set OBS_CONFIG=C:\path\my.properties` before starting. To 
 | `POST /api/v1/admin/ai/models`, `POST /api/v1/admin/ai/test` | admin | The chat models of the provider as typed, newest first; a test of the settings as typed (or of the saved ones without a body) |
 | `GET /api/v1/instances/{id}/data-series?minutes=` | viewer | The record count of every checked table of one environment over time, in one request and one history query (Business data health) |
 | `GET /api/v1/instances/{id}/charts?metrics=&minutes=` | viewer | Up to 40 measures of one environment in one request and one history query (the charts of its details) |
+| `GET /api/v1/admin/users`, `POST /api/v1/admin/users` | admin | Users of Configuration → Users (never a password hash); add one: `name`, `displayName`, `email`, `role`. The answer holds the one-time password, once |
+| `PUT`, `DELETE /api/v1/admin/users/{name}`, `POST /api/v1/admin/users/{name}/reset-password` | admin | Change a user (display name, e-mail, role, `enabled`), remove one, or make a new one-time password. Not for one's own role, switch or removal (409) |
+| `POST /api/v1/me/password` | viewer (their own) | Change one's own password: `current`, `next` (400 when the new one breaks the rules, 403 when the current one is wrong). Until done, a user with a one-time password gets 403 with `mustChangePassword` on every other call |
 | `/api/v1/me/layout`, `/api/v1/me/views` | viewer (their own) | The signed-in user's Overview layout and views: `GET`, `PUT` (a JSON object under 64 KB), `DELETE` |
 | `/actuator/prometheus` | metrics token or viewer (`obs.metrics.prometheus.public=true` opens it) | Prometheus scrape; metrics start with `ebx_obs_` |
 | `/actuator/health` | open | Liveness of the module itself |

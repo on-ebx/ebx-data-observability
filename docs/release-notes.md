@@ -2,6 +2,16 @@
 
 The version is the one in `pom.xml`, the name of the release zip (`ebx-data-observability-<version>.zip`) and the release tag (`v<version>`). Every change adds its line here, under the next version, in the same words as the screens.
 
+## 1.3.0
+
+**New**
+
+- **Users and roles:** administrators add named users in **Configuration → Users**, with the new **operator** role between viewer and administrator: operators handle alerts, run **Check now** and diagnostics on EBX, manage known issues and test or activate the standby, but change no settings or users. A new user gets a one-time password and chooses their own at the first sign-in; passwords are kept as hashes only. **My account** (click your name) shows your role and changes your password. Single sign-on maps login IDs and groups to the operator role too. See [Users and roles](../README.md#users-and-roles).
+
+**Upgrading**
+
+- Nothing to do: the built-in **admin** and **viewer** accounts work as before. Single sign-on users mapped to the admin role also get the operator rights; a script that called the operator calls as **viewer** was refused before and still is.
+
 ## 1.2.0
 
 **New**

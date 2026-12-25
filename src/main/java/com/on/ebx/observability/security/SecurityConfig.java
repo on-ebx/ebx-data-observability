@@ -26,6 +26,7 @@ import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.authentication.www.BasicAuthenticationEntryPoint;
 import org.springframework.security.web.access.ExceptionTranslationFilter;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
@@ -40,9 +41,10 @@ import java.util.function.Supplier;
 
 
 /**
- * Two roles: VIEWER (dashboard, alerts, events) and ADMIN (configuration,
- * known-issue rules, approvals). The MCP endpoint uses its own per-client
- * bearer tokens; Prometheus scraping and the health probe are open.
+ * Three roles ({@link Roles}): VIEWER (dashboard, alerts, events), OPERATOR (also handles alerts, runs Check now and
+ * the diagnostics of EBX, manages known issues and starts the standby: {@link #OPERATOR_CALLS}) and ADMIN (everything,
+ * the configuration included). The MCP endpoint uses its own per-client bearer tokens; Prometheus scraping and the
+ * health probe are open. A user signed in with a one-time password changes it first ({@link PasswordChangeFilter}).
  *
  * <p>People sign in with the built-in admin and viewer accounts (HTTP basic, or the sign-in page), or with single
  * sign-on (OIDC or SAML 2.0). The identity provider is loaded at start (obs.security.sso.type) so an administrator can
@@ -62,6 +64,16 @@ public class SecurityConfig {
     static final String[] OPEN_FILES = {"/favicon.ico", "/favicon.svg", "/images/**", "/app.css", "/startup", "/setup.html", "/setup.js", "/fields.js",
         "/i18n/**", "/signed-out.html", "/signin.html", "/signin.js", "/signin.css", "/signed-out.js", "/fonts/**", "/sso-test-done.html",
         "/sso-test-done.js", "/api/v1/theme", "/api/v1/signin-info"};
+
+    /**
+     * The changing calls an operator may make, besides everything a viewer may: handle alerts (dismiss, open again,
+     * switch an environment's alerts off and on, hide advice for everyone), Check now, the diagnostics of an EBX
+     * (thread dump, class histogram, garbage collection, recording, logs), known issues (rules and proposals), and the
+     * standby (test, activate). The diagnostics of this service itself stay with admins: they show its folders.
+     */
+    static final String[] OPERATOR_CALLS = {"/api/v1/admin/alerts/*/dismiss", "/api/v1/admin/alerts/*/reopen", "/api/v1/admin/alerting/*",
+        "/api/v1/admin/hidden-advice", "/api/v1/collect", "/api/v1/admin/diagnostics/**", "/api/v1/ignore-rules", "/api/v1/ignore-rules/**",
+        "/api/v1/proposals/**", "/api/v1/config/failover/activate", "/api/v1/config/failover/test"};
 
     /**
      * A GET of one of {@link #OPEN_FILES}, from the request's path without the context path. Used by
@@ -87,7 +99,8 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain filterChain(HttpSecurity http, Environment env, LoginThrottle throttle, ConfigService config, ObsStore store,
-                                    SsoState ssoState, SecretResolver secrets, AuditTrail audit, SetupService setup) throws Exception {
+                                    SsoState ssoState, SecretResolver secrets, AuditTrail audit, SetupService setup,
+                                    UserDirectory users) throws Exception {
         ObsConfig.Sso sso = config.get().getSecurity().getSso();
         ssoState.started(sso);
         Supplier<ObsConfig.Sso> live = () -> config.get().getSecurity().getSso();
@@ -113,6 +126,12 @@ public class SecurityConfig {
                     a.requestMatchers(HttpMethod.GET, OPEN_FILES).permitAll();
                     // first-run setup: the controller itself allows it only while needed, from this machine or for an admin
                     a.requestMatchers("/api/v1/setup/**").permitAll();
+                    // operators: the changing calls of OPERATOR_CALLS, and reading the diagnostics of an EBX (reading the
+                    // rest stays as below: known issues for viewers, the rest of /admin for admins)
+                    for (HttpMethod m : new HttpMethod[] {HttpMethod.POST, HttpMethod.PUT, HttpMethod.DELETE}) {
+                        a.requestMatchers(m, OPERATOR_CALLS).hasRole(Roles.OPERATOR);
+                    }
+                    a.requestMatchers(HttpMethod.GET, "/api/v1/admin/diagnostics/**").hasRole(Roles.OPERATOR);
                     a.requestMatchers("/api/v1/admin/**", "/sso/test").hasRole("ADMIN");
                     // the Java processes of this machine (the environment wizard): listing them attaches to each one
                     a.requestMatchers("/api/v1/jmx/**").hasRole("ADMIN");
@@ -136,6 +155,8 @@ public class SecurityConfig {
                 .addFilterBefore(new DirectAccessFilter(live, ssoState), BasicAuthenticationFilter.class)
                 // the audit trail: every change and download, with the account, after sign-in and before the role check
                 .addFilterBefore(audit.filter(), ExceptionTranslationFilter.class)
+                // a user signed in with a one-time password chooses their own before anything else
+                .addFilterBefore(new PasswordChangeFilter(users), AuthorizationFilter.class)
                 // direct sign-in: HTTP basic for scripts and tools, and the form of the sign-in page for people
                 // a wrong HTTP basic password is answered like no sign-in (the entry point below), not with the browser's
                 // password box: pages go to the sign-in page, the page's own calls get 401, scripts get 401 with HTTP basic.

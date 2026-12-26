@@ -24,7 +24,7 @@ import java.util.function.Supplier;
  */
 public final class SsoLogout implements LogoutSuccessHandler {
 
-    static final String SIGNED_OUT = "/signed-out.html";
+    static final String SIGNED_OUT = "/signed-out";
 
     private final Supplier<ObsConfig.Sso> sso;
 

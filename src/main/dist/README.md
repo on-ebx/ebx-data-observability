@@ -67,8 +67,8 @@ The first start prints two addresses:
 
 ```
 First start: open the guided setup
-  on this machine:      http://localhost:48090/ebx-observability/startup
-  from another machine: http://monitor-01:48090/ebx-observability/startup?token=3f9c...e1
+  on this machine:      http://localhost:48090/ebx-observability/setup
+  from another machine: http://monitor-01:48090/ebx-observability/setup?token=3f9c...e1
 ```
 
 No desktop in the terminal (SSH, a server): the script prints the address to open instead of opening a browser.
@@ -127,8 +127,17 @@ history stay: they are in `ebx-data-observability.properties` and `observability
 
 ### 1.3.0
 
+- **Improved:** the guided setup's address is `/ebx-observability/setup`; `/startup` and `setup.html` send you on to it.
+- **Improved:** the environment form shows the required part first; optional sections fold to one line each.
+- **Improved:** no page address has `.html`: sign-in is `/signin`, after sign-out `/signed-out`.
+- **Improved:** a failed Test line says in plain words what it means and what to do.
+- **Improved:** guided setup: a single EBX found is added and tested at once, tests run on their own, and the EBX user
+  and password are asked only for business data.
 - **Improved:** at the first start, the start window says whether an EBX runs on this machine under the service's OS
   user (the guided setup would find none otherwise), with what to do.
+- **Improved:** the guided setup looks like the wizards of Configuration and takes three steps; the mail server is
+  asked only when an email address is typed.
+- **Fixed:** after an upgrade, the browser could keep showing the screens of the older version; the new ones now show at once.
 
 ### 1.2.0
 

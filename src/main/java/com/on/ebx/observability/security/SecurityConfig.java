@@ -59,8 +59,8 @@ public class SecurityConfig {
      * The pages and files anyone may load (GET) without signing in: the sign-in, signed-out and setup pages and what
      * they need. A name ending in /** stands for everything under that folder.
      */
-    static final String[] OPEN_FILES = {"/favicon.ico", "/favicon.svg", "/images/**", "/app.css", "/startup", "/setup.html", "/setup.js", "/fields.js",
-        "/i18n/**", "/signed-out.html", "/signin.html", "/signin.js", "/signin.css", "/signed-out.js", "/fonts/**", "/sso-test-done.html",
+    static final String[] OPEN_FILES = {"/favicon.ico", "/favicon.svg", "/images/**", "/app.css", "/setup", "/startup", "/setup.html", "/setup.js", "/fields.js",
+        "/i18n/**", "/signin", "/signed-out", "/sso-test-done", "/signed-out.html", "/signin.html", "/signin.js", "/signin.css", "/signed-out.js", "/fonts/**", "/sso-test-done.html",
         "/sso-test-done.js", "/api/v1/theme", "/api/v1/signin-info"};
 
     /**
@@ -141,7 +141,7 @@ public class SecurityConfig {
                 // password box: pages go to the sign-in page, the page's own calls get 401, scripts get 401 with HTTP basic.
                 // The wrong password still counts in LoginThrottle.
                 .httpBasic(b -> b.authenticationEntryPoint(signIn))
-                .formLogin(f -> f.loginPage("/signin.html").loginProcessingUrl("/login/direct").failureUrl("/signin.html?error=direct").permitAll())
+                .formLogin(f -> f.loginPage("/signin").loginProcessingUrl("/login/direct").failureUrl("/signin?error=direct").permitAll())
                 .logout(l -> l.logoutUrl("/logout").logoutSuccessHandler(new SsoLogout(live)).invalidateHttpSession(true).deleteCookies("JSESSIONID"))
                 .headers(h -> h
                         // who may show the dashboard in a frame (obs.security.embed.allowed-sites), and the content security policy
@@ -172,7 +172,7 @@ public class SecurityConfig {
         basic.setRealmName("EBX Observability");
         basic.afterPropertiesSet();
         AuthenticationEntryPoint status = new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED);
-        AuthenticationEntryPoint signinPage = new LoginUrlAuthenticationEntryPoint("/signin.html");
+        AuthenticationEntryPoint signinPage = new LoginUrlAuthenticationEntryPoint("/signin");
         return (req, res, ex) -> {
             ObsConfig.Sso sso = live.get();
             boolean xhr = "XMLHttpRequest".equals(req.getHeader("X-Requested-With"));
@@ -190,7 +190,7 @@ public class SecurityConfig {
                 // inside a frame (EBX): identity providers refuse to show their page there, so the sign-in page offers it in a
                 // new window, then comes back to the framed address
                 String back = req.getRequestURI().substring(req.getContextPath().length()) + (req.getQueryString() == null ? "" : "?" + req.getQueryString());
-                res.sendRedirect(req.getContextPath() + "/signin.html?then=" + URLEncoder.encode(back, StandardCharsets.UTF_8));
+                res.sendRedirect(req.getContextPath() + "/signin?then=" + URLEncoder.encode(back, StandardCharsets.UTF_8));
             } else if (!ssoOn || DirectAccessFilter.allowed(state, sso, req)) {
                 signinPage.commence(req, res, ex);
             } else {
@@ -232,13 +232,13 @@ public class SecurityConfig {
             if (!ClassUtils.isPresent("org.springframework.security.oauth2.client.registration.ClientRegistrationRepository", getClass().getClassLoader())) {
                 throw new IllegalStateException("obs.security.sso.type=oidc needs the OIDC libraries (spring-boot-starter-security-oauth2-client) in this build.");
             }
-            http.oauth2Login(o -> o.loginPage("/signin.html").successHandler(roles).failureHandler(roles));
+            http.oauth2Login(o -> o.loginPage("/signin").successHandler(roles).failureHandler(roles));
         } else {
             if (!ClassUtils.isPresent("org.springframework.security.saml2.provider.service.registration.RelyingPartyRegistrationRepository", getClass().getClassLoader())) {
                 throw new IllegalStateException("obs.security.sso.type=saml2 needs the SAML libraries (spring-boot-starter-security-saml2, built "
                         + "without -DskipSaml) in this build.");
             }
-            http.saml2Login(s -> s.loginPage("/signin.html").successHandler(roles).failureHandler(roles));
+            http.saml2Login(s -> s.loginPage("/signin").successHandler(roles).failureHandler(roles));
             // this service's SAML metadata, to give to the identity provider: /saml2/service-provider-metadata/sso
             http.saml2Metadata(Customizer.withDefaults());
         }

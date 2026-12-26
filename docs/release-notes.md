@@ -6,7 +6,32 @@ The version is the one in `pom.xml`, the name of the release zip (`ebx-data-obse
 
 **Improved**
 
+- **Setup address:** the guided setup is at `http://<host>:48090/ebx-observability/setup`, without `.html`; the start scripts print it. The older addresses (`/startup`, `setup.html`, also at the root of the port) send you on to it, with the setup token.
+- **Environment form, cleaner:** **Add environment** and **Edit** open with the one required section, **Environment**
+  (name and EBX URL, starred); the optional sections fold to one line each that says what is set in them, with a mark
+  (set, still to fill, or not used), and open with a
+  click or where **Find EBX on this machine** filled something in. One column, shorter texts, the id under the name,
+  **Sign-in** only for EBX health and business data, and the JMX port behind **Also a JMX port** with **This machine**. While the form is empty,
+  **Find EBX on this machine** stands out, to show where to start.
+- **Page addresses without .html:** the sign-in page is `/signin`, the page after **Sign out** `/signed-out` (register
+  `<address>/signed-out` as the sign-out return address with single sign-on) and the single sign-on test `/sso-test-done`;
+  `signin.html`, `signed-out.html`, `sso-test-done.html` and `index.html` send you on to them.
+- **Test results in plain words:** a failed line of the Test button (first-run setup and environment wizard) now says what it means and what to do: nothing answers at the address, a certificate not trusted, a user or password refused, a SQL Server database that uses Windows sign-in, EBX's Java process not found under this account, a folder this account cannot read, and more. The technical error is still shown next to it. In English, French and Spanish.
+- **Guided setup, Your EBX:** the search for EBX starts when the setup opens; a single EBX found is added and tested at once, and every EBX is tested on its own after a change (no Test button to remember; **Test again** repeats it). The EBX user and password are asked only for EBX health and business data. When nothing is found, the setup says an EBX under another account is not found here. See [First start: guided setup](../README.md#first-start-guided-setup).
 - **First start:** the service looks once for an EBX running on this machine under its own OS user, as the guided setup does, and the start window shows the result under the setup address; when there is none it warns, naming the OS user, the accounts that run other Java processes, and what to do (start EBX first, run the service under EBX's account, or add the environment by hand). See [First start: guided setup](../README.md#first-start-guided-setup).
+- **Guided setup, in the look of Configuration:** the setup has the step bar, boxed sections and test lines of the
+  wizards of Configuration, and each **Next** says what comes next. Three steps instead of four: alerts and the save are
+  on one page, with a short summary of what is saved above **Save and start monitoring**. The mail server is asked only
+  once an email address is typed, and an EBX once added is shown only as its box, not listed twice.
+
+**Fixed**
+
+- **New version in the browser:** after an upgrade, a browser that had opened the dashboard or the setup before could keep
+  showing the screens of the older version until its cache was cleared (every file of every build has the same date, which
+  the service compared). Files are now compared by their content, so the new screens show at once.
+- **Guided setup, Your EBX:** the test lines of an EBX no longer disappear when another EBX is added or removed.
+- **Package dates:** the files of the jar and the zip carry the time of the build (in UTC), not 1 Feb 1980, so an
+  installed copy shows when it was built.
 
 ## 1.2.0
 

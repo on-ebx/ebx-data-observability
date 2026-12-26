@@ -47,7 +47,7 @@ class RememberedPasswordFilterTest {
 
     @Test
     void openPagesAndFilesNeverSeeARememberedPassword() throws Exception {
-        for (String open : new String[] {"/setup.html", "/setup.js", "/fields.js", "/app.css", "/signin.html", "/signin.js",
+        for (String open : new String[] {"/setup.html", "/setup.js", "/fields.js", "/app.css", "/signin", "/signed-out", "/signin.html", "/signin.js",
                 "/i18n/messages_fr.properties", "/fonts/work-sans.woff2", "/images/on-ebx-logo-white.svg", "/api/v1/signin-info", "/api/v1/theme"}) {
             MockHttpServletRequest req = request("GET", open);
             assertThat(passedOn(req)).as(open).isNull();

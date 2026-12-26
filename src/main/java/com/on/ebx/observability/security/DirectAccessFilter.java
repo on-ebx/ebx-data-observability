@@ -54,7 +54,7 @@ public class DirectAccessFilter extends OncePerRequestFilter {
         ObsConfig.Sso sso = live.get();
         if (direct && !allowed(state, sso, req)) {
             if ("/login/direct".equals(req.getServletPath())) {
-                res.sendRedirect(req.getContextPath() + "/signin.html?error=direct-off");
+                res.sendRedirect(req.getContextPath() + "/signin?error=direct-off");
                 return;
             }
             res.setStatus(HttpServletResponse.SC_FORBIDDEN);

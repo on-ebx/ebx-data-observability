@@ -191,11 +191,11 @@ class ApplicationIT {
         HttpResponse<String> page = http.send(HttpRequest.newBuilder(URI.create(base + "/")).header("Accept", "text/html").build(),
                 HttpResponse.BodyHandlers.ofString());
         assertThat(page.statusCode()).isEqualTo(302);
-        assertThat(page.headers().firstValue("Location").orElse("")).endsWith("/signin.html");
+        assertThat(page.headers().firstValue("Location").orElse("")).endsWith("/signin");
         assertThat(page.headers().firstValue("WWW-Authenticate")).isEmpty();
         // what the sign-in and signed-out pages need loads without signing in
-        for (String open : new String[] {"/signin.html", "/signin.css", "/signin.js", "/fields.js", "/fonts/work-sans.woff2", "/fonts/bitter.woff2",
-                "/signed-out.html", "/signed-out.js", "/images/on-ebx-logo-white.svg", "/i18n/messages_fr.properties"}) {
+        for (String open : new String[] {"/signin", "/signin.css", "/signin.js", "/fields.js", "/fonts/work-sans.woff2", "/fonts/bitter.woff2",
+                "/signed-out", "/signed-out.js", "/images/on-ebx-logo-white.svg", "/i18n/messages_fr.properties"}) {
             assertThat(http.send(HttpRequest.newBuilder(URI.create(base + open)).build(), HttpResponse.BodyHandlers.discarding()).statusCode())
                     .as(open).isEqualTo(200);
         }
@@ -221,7 +221,7 @@ class ApplicationIT {
         HttpResponse<String> out = http.send(HttpRequest.newBuilder(URI.create(base + "/logout")).header("Cookie", cookie).header("Accept", "text/html").build(),
                 HttpResponse.BodyHandlers.ofString());
         assertThat(out.statusCode()).isEqualTo(302);
-        assertThat(out.headers().firstValue("Location").orElse("")).endsWith("/signed-out.html");
+        assertThat(out.headers().firstValue("Location").orElse("")).endsWith("/signed-out");
         assertThat(http.send(me, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(401);
 
         // HTTP basic: no Sign out offered
@@ -238,7 +238,7 @@ class ApplicationIT {
         HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
         String base = "http://localhost:" + port;
         String old = "Basic " + Base64.getEncoder().encodeToString("olduser:old-password".getBytes(StandardCharsets.UTF_8));
-        for (String open : new String[] {"/signin.html", "/startup", "/setup.html", "/setup.js", "/fields.js", "/i18n/messages.properties"}) {
+        for (String open : new String[] {"/signin", "/setup", "/setup.js", "/fields.js", "/i18n/messages.properties"}) {
             HttpResponse<String> r = http.send(HttpRequest.newBuilder(URI.create(base + open)).header("Authorization", old).build(),
                     HttpResponse.BodyHandlers.ofString());
             assertThat(r.statusCode()).as(open).isEqualTo(200);
@@ -247,7 +247,7 @@ class ApplicationIT {
         HttpResponse<String> page = http.send(HttpRequest.newBuilder(URI.create(base + "/")).header("Accept", "text/html").header("Authorization", old).build(),
                 HttpResponse.BodyHandlers.ofString());
         assertThat(page.statusCode()).isEqualTo(302);
-        assertThat(page.headers().firstValue("Location").orElse("")).endsWith("/signin.html");
+        assertThat(page.headers().firstValue("Location").orElse("")).endsWith("/signin");
         assertThat(page.headers().firstValue("WWW-Authenticate")).isEmpty();
         HttpResponse<String> script = http.send(HttpRequest.newBuilder(URI.create(base + "/api/v1/fleet")).header("Authorization", old).build(),
                 HttpResponse.BodyHandlers.ofString());
@@ -571,7 +571,7 @@ class ApplicationIT {
             assertThat(r.getStatus().value()).as(kept).isEqualTo(200);
             assertThat(r.getResponseHeaders().getCacheControl()).as(kept).contains("max-age=604800");
         }
-        var page = rest.get().uri("/signin.html").exchange().returnResult(byte[].class);
+        var page = rest.get().uri("/signin").exchange().returnResult(byte[].class);
         assertThat(page.getResponseHeaders().getCacheControl()).isEqualTo("no-cache");
         assertThat(page.getResponseHeaders().getFirst("Permissions-Policy")).contains("camera=()");
     }

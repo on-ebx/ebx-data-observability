@@ -423,23 +423,26 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select:
 .ssub { margin-left: 22px; border-left: 2px solid var(--line); padding-left: 12px; }
 @media (max-width: 760px) { .sline { grid-template-columns: 18px 1fr; } .sline code, .sline span { grid-column: 2; text-align: left; } }
 
-/* first-run setup */
+/* first-run setup: the look of the wizards of Configuration (step bar, boxed sections .fsec, Next saying what comes next) */
 .setup-main { max-width: 980px; }
-.steps { list-style: none; display: flex; gap: 8px; padding: 0; margin: 4px 0 16px; flex-wrap: wrap; }
-.steps li { display: flex; align-items: center; gap: 8px; color: var(--muted); font-weight: 600; padding: 6px 12px 6px 6px; border-radius: 20px; background: var(--panel); border: 1px solid var(--line); }
-.steps li span { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--off-bg); font-size: 12px; }
-.steps li.on { color: var(--text); border-color: var(--main); }
-.steps li.on span { background: var(--main); color: #fff; }
-.steps li.done span { background: var(--ok); color: #fff; }
-.lead { color: var(--muted); font-size: 15px; margin: -6px 0 16px; max-width: 760px; }
+.fsecs.one { grid-template-columns: minmax(0, 1fr); }
+.lead { color: var(--muted); font-size: 15px; margin: 0 0 14px; max-width: 760px; }
+.fsec-find .row { margin-bottom: 6px; }
+.fsec-find .found-list:empty { display: none; }
+/* setup test lines on a phone: the name on its own line, then the result and its detail */
+@media (max-width: 600px) {
+  .tres tr { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; }
+  .tres td { border: 0; overflow-wrap: anywhere; }
+  .tres td:first-child { grid-column: 1 / -1; font-weight: 600; padding-bottom: 0; }
+  .tres tr.tfix td:first-child { display: none; }
+  .tres tr.tfix td:last-child, .tres td[colspan] { grid-column: 1 / -1; }
+}
 .row.nav { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; }
 a.btn { text-decoration: none; }
-.found { display: grid; gap: 8px; margin-bottom: 14px; }
 .fcard { display: flex; align-items: center; gap: 12px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #FAFAFC; }
-.fcard.used { opacity: .7; }
 .fcard .fi { width: 36px; height: 36px; border-radius: 10px; background: var(--main-soft); color: var(--main); display: grid; place-items: center; }
 .fcard > div:nth-child(2) { flex: 1; min-width: 0; }
-.ecard { border: 1px solid var(--line); border-left: 4px solid var(--main); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+.ecard > legend span { overflow-wrap: anywhere; }
 .ehead { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .ehead b { display: inline-flex; gap: 6px; align-items: center; }
 .ehead .tstate { display: inline-flex; }
@@ -452,6 +455,10 @@ a.btn { text-decoration: none; }
 .ecard details summary { cursor: pointer; color: var(--main); font-weight: 600; font-size: 13px; }
 .tres { margin-top: 8px; }
 .trow { display: grid; grid-template-columns: 18px 180px 1fr; gap: 8px; align-items: center; font-size: 13px; padding: 2px 0; }
+/* a failed test line: what it means and what to do, in plain words */
+.tfix { margin: 0 0 6px 26px; padding: 4px 8px; border-left: 3px solid var(--warn); background: var(--warn-bg); font-size: 13px; border-radius: 4px; }
+tr.tfix td { padding-top: 0; font-size: 13px; }
+tr.tfix td:last-child { border-left: 3px solid var(--warn); background: var(--warn-bg); padding: 4px 8px; border-radius: 4px; }
 .trow.ok svg { color: var(--ok); } .trow.bad svg { color: var(--crit); } .trow.skip svg { color: var(--off); }
 .spin { width: 22px; height: 22px; border: 3px solid var(--main-soft); border-top-color: var(--main); border-radius: 50%; animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -475,14 +482,12 @@ a.btn { text-decoration: none; }
 .lrow label.same input { width: auto; min-height: 0; margin: 0; }
 .setup input:disabled { background: #F6F6F9; color: var(--muted); }
 .setup input.invalid { border-color: var(--crit); box-shadow: 0 0 0 3px var(--crit-bg); }
-.mailbox { margin-top: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px 4px; background: linear-gradient(180deg, #FAFAFC, var(--panel) 70%); }
 .mailbox.needed { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
 .mailbox.needed #mailNeed { color: var(--warn); }
 .mlhead { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
 .mlhead b { font-size: 15px; }
 .mlhead .hint { margin-top: 1px; }
-.mic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: color-mix(in srgb, var(--c-net, #0284C7) 12%, #fff); color: var(--c-net, #0284C7); flex: 0 0 auto; }
-.presets { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px 48px; }
+.presets { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
 .presets button.on { border-color: var(--main); color: var(--main); background: var(--main-soft); }
 .mtest { align-self: end; }
 .sgrid3 > .field.mtest > button { grid-row: 2; }
@@ -491,7 +496,6 @@ a.btn { text-decoration: none; }
 #presetHint { margin: -4px 0 10px; }
 #mailRes { margin: 0 0 12px; }
 #mailRes .pathok, #mailRes .pathbad { font-size: 13px; align-items: flex-start; }
-@media (max-width: 760px) { .presets { margin-left: 0; } }
 a.btn.secondary-link { background: #fff; border-color: var(--input-border); color: var(--text); text-decoration: none; }
 
 /* field help ("?" next to a label) and its tooltip */
@@ -612,12 +616,49 @@ select.lang { width: auto; padding: 4px 26px 4px 9px; font-size: 13px; font-weig
 .fsec { border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px 6px; margin: 0; min-width: 0; background: var(--panel); }
 .fsec > legend { display: inline-flex; align-items: center; gap: 6px; padding: 0 6px; margin-left: -6px; font-weight: 700; font-size: 14px; color: var(--text); }
 .fsec > legend .i { color: var(--main); }
+/* environment form: the required section is open; each optional one folds to one line saying what is set in it */
+.fsecs.one { gap: 10px; }
+.fsec .tag { margin-left: 8px; padding: 2px 8px; border-radius: 10px; background: var(--off-bg); color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
+.fsec .tag.req { background: var(--main-soft); color: var(--main); }
+.reqmark { color: var(--crit); font-weight: 700; }
+.idline { display: flex; align-items: center; gap: 8px; margin: -4px 0 12px; font-size: 12px; color: var(--muted); }
+.fsec.req .fgrid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+@media (max-width: 600px) { .fsec.req .fgrid { grid-template-columns: minmax(0, 1fr); } }
+#wJmxAlso { margin: 4px 16px 12px; }
+.idline input.autoid { flex: 0 1 240px; width: auto; min-height: 0; padding: 2px 6px; font-size: 12px; }
+.idline .hint { margin: 0; }
+details.fsec.opt { padding: 0; }
+details.fsec.opt > summary { list-style: none; display: flex; align-items: center; gap: 8px; padding: 11px 16px; cursor: pointer; border-radius: 10px; }
+details.fsec.opt > summary::-webkit-details-marker { display: none; }
+details.fsec.opt > summary:hover { background: var(--workspace); }
+details.fsec.opt > summary .i { color: var(--main); flex: none; }
+details.fsec.opt > summary .tag { margin-left: 2px; }
+details.fsec.opt > summary .sstate { margin-left: auto; min-width: 0; display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+details.fsec.opt > summary .sstate > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the mark of a section: set (green tick), to fill (amber warning, its note in amber too), not used (grey dot) */
+.sstate .smark { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; }
+.sstate .smark .i { width: 13px; height: 13px; }
+.sstate.ok .smark { background: var(--ok-bg); color: var(--ok); }
+.sstate.ok .smark .i { color: var(--ok); }
+.sstate.todo { color: var(--warn); font-weight: 600; }
+.sstate.todo .smark { background: var(--warn-bg); color: var(--warn); }
+.sstate.todo .smark .i { color: var(--warn); }
+.sstate.off .smark::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--line); box-shadow: 0 0 0 1px var(--off-bg); }
+details.fsec.opt:has(.sstate.todo) { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+details.fsec.opt > summary::after { content: ""; flex: none; width: 7px; height: 7px; margin: 0 4px 0 6px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); transition: transform .15s; }
+details.fsec.opt[open] > summary { border-bottom: 1px solid var(--line); border-radius: 10px 10px 0 0; margin-bottom: 12px; }
+details.fsec.opt[open] > summary::after { transform: rotate(45deg); }
+details.fsec.opt[open] { padding-bottom: 6px; }
+details.fsec.opt > :not(summary) { margin-left: 16px; margin-right: 16px; }
+@media (max-width: 520px) { details.fsec.opt > summary .tag { display: none; } }
 .fdesc { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
 .fgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 0 14px; align-items: start; }
 .fgrid > .wide { grid-column: span 2; }
 .fgrid > .full, .grid3 > .full { grid-column: 1 / -1; }
 .fgrid > .hint { margin: -6px 0 12px; }
 .fgrid > .fbtn { align-self: end; margin-bottom: 12px; }
+/* beside fields that span three rows (label, box, hint): the button lines up with the boxes */
+@supports (grid-template-rows: subgrid) { .fgrid > .fbtn { grid-row: span 3; align-self: center; margin: 14px 0 0; } }
 @media (max-width: 520px) { .fgrid > .wide { grid-column: 1 / -1; } }
 .segmented { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 12px; }
 .segmented label { margin: 0; text-transform: none; letter-spacing: 0; font-weight: 600; font-size: 13px; color: var(--text); }
@@ -857,6 +898,9 @@ body.is-resizing, body.is-resizing * { cursor: nwse-resize !important; user-sele
 
 /* environment wizard: find EBX on this machine, and what it filled in */
 .fsec-find { grid-column: 1 / -1; background: linear-gradient(0deg, var(--panel), var(--main-soft) 260%); border-color: #D9C4FF; }
+.find-bar #wFindBtn.due { background: var(--main); border-color: var(--main); color: #fff; animation: testdue 1.6s ease-in-out infinite; }
+.find-bar #wFindBtn.due .i { color: #fff; }
+@media (prefers-reduced-motion: reduce) { .find-bar #wFindBtn.due { animation: none; box-shadow: 0 0 0 3px var(--main-soft); } }
 .find-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-bottom: 10px; }
 .find-bar label.plain { margin: 0; display: inline-flex; align-items: center; gap: 6px; text-transform: none; letter-spacing: 0; font-weight: 400; }
 .found-list { display: grid; gap: 8px; margin-bottom: 10px; }

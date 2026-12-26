@@ -217,8 +217,8 @@ print_setup() {
   host="$(hostname 2>/dev/null || echo this-server)"
   echo
   echo "First start: open the guided setup"
-  echo "  on this machine:      ${URL}startup"
-  echo "  from another machine: $(echo "$URL" | sed "s#localhost#$host#")startup?token=$OBS_SETUP_TOKEN"
+  echo "  on this machine:      ${URL}setup"
+  echo "  from another machine: $(echo "$URL" | sed "s#localhost#$host#")setup?token=$OBS_SETUP_TOKEN"
   echo "  (the token works only until the setup is saved)"
 }
 

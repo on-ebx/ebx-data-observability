@@ -1,4 +1,4 @@
-/* First-run setup: four steps, then the settings file is written by the service. */
+/* First-run setup: three steps (the same look as the wizards of Configuration), then the settings file is written by the service. */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -8,7 +8,7 @@
   function esc(v) { return v === null || v === undefined ? '' : String(v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function ic(n) { return '<svg class="i sm"><use href="#i-' + n + '"/></svg>'; }
   function toast(m, err) { var t = $('toast'); t.textContent = m; t.className = 'toast' + (err ? ' err' : ''); clearTimeout(toast.h); toast.h = setTimeout(function () { t.className = 'toast hidden'; }, err ? 7000 : 3500); }
-  // a one-time setup token from the start script (setup.html?token=...), for a server set up from another machine
+  // a one-time setup token from the start script (setup?token=...), for a server set up from another machine
   var setupToken = (location.search.match(/[?&]token=([A-Za-z0-9_-]{16,128})/) || [])[1] || '';
   function api(method, url, body) {
     var o = { method: method, credentials: 'same-origin', headers: { 'Accept': 'application/json', 'X-Obs-Setup': '1' } };
@@ -19,9 +19,11 @@
     });
   }
 
+  /** EBX health only (lite), or with business data (full): only business data signs in to EBX */
+  function edition() { var r = document.querySelector('input[name="sEd"]:checked'); return r ? r.value : 'lite'; }
   function step(n) {
     document.querySelectorAll('.sstep').forEach(function (s) { s.classList.toggle('hidden', Number(s.dataset.step) !== n); });
-    document.querySelectorAll('#steps li').forEach(function (l) { var k = Number(l.dataset.s); l.className = k === n ? 'on' : k < n ? 'done' : ''; });
+    document.querySelectorAll('#steps .step').forEach(function (l) { var k = Number(l.dataset.s); l.className = 'step' + (k === n ? ' active' : k < n ? ' done' : ''); });
     window.scrollTo(0, 0);
   }
   document.querySelectorAll('[data-back]').forEach(function (b) { b.onclick = function () { step(Number(b.dataset.back)); }; });
@@ -31,6 +33,8 @@
       // the product name follows the chosen edition
       var name = r.value === 'full' && r.checked ? 'EBX Data Observability' : 'EBX Observability';
       if (r.checked) { $('setupName').textContent = name; document.title = 'Set up ' + name; }
+      // the EBX user and password are asked only for business data
+      if (r.checked && st.envs.length) { readEnvs(); renderEnvs(); }
     };
   });
 
@@ -42,8 +46,7 @@
       $('blocked').innerHTML = s.needed
         ? '<h2>' + ic('warn') + 'Open the setup on the server</h2><p>For safety, the first setup only works in a browser on the machine where the service runs: open <code>http://localhost:' + esc(location.port || '80') + esc(location.pathname.replace(/\/[^\/]*$/, '')) + '/</code> there.</p>'
         : '<h2>Already set up</h2><p><a href="./">Open the dashboard</a>. To add environments, sign in to the dashboard as admin first, then come back here.</p>';
-      document.querySelectorAll('.sstep').forEach(function (x) { x.classList.add('hidden'); });
-      $('steps').classList.add('hidden');
+      $('setupWizard').classList.add('hidden');
       return;
     }
     if (s.adminConfigured) {
@@ -55,6 +58,8 @@
       $('adminBox2').classList.add('hidden');
     }
     step(1);
+    // the search starts now, while step 1 is filled in: its result is ready on step 2
+    discover();
   }).catch(function (e) { toast(e.message, true); });
 
   $('go2').onclick = function () {
@@ -65,49 +70,74 @@
       if (p !== $('sAdmin2').value) { toast('The two passwords differ', true); return; }
     }
     step(2);
-    if (!st.found.length && !st.envs.length) discover();
+    if (!st.found.length && !st.envs.length && !st.searching) discover();
+    else focusTodo();
   };
 
   // ---------------------------------------------------------------- step 2: find and test EBX
   function discover() {
     $('findMsg').textContent = 'Looking for EBX running on this machine...';
     $('found').innerHTML = '<div class="spin"></div>';
+    st.searching = true;
     api('GET', 'api/v1/setup/discover').then(function (list) {
+      st.searching = false;
       st.found = list;
       if (!list.length) {
-        $('findMsg').innerHTML = 'No running EBX was found on this machine' + (st.status.canDiscover ? '' : ' (the service runs on a Java without the attach module)') + '. Add yours by hand: you only need its address, an EBX user and its password.';
+        $('findMsg').innerHTML = '<span>' + (st.status.canDiscover ? 'No running EBX was found on this machine' : 'No running EBX was found on this machine (the service runs on a Java without the attach module)') +
+          '.</span> <span>' + (edition() === 'full' ? 'Add yours by hand: you only need its address, an EBX user and its password.' : 'Add yours by hand: you only need its address.') +
+          '</span> <span>An EBX that runs under another account than this service is not found here.</span>';
         $('found').innerHTML = '';
         if (!st.envs.length) addEnv({});
         return;
       }
-      $('findMsg').textContent = 'Found ' + list.length + ' EBX on this machine. Pick the ones to watch, then type the EBX user and password for each.';
       renderFound();
-    }).catch(function (e) { $('found').innerHTML = ''; $('findMsg').textContent = 'Could not look for EBX (' + e.message + '). Add yours by hand.'; if (!st.envs.length) addEnv({}); });
+      // one EBX, nothing added yet: it is the one to watch, so it is added and tested at once
+      var fresh = list.filter(function (f) { return !foundUsed(f); });
+      if (list.length === 1 && fresh.length === 1 && !st.envs.length) {
+        useFound(0);
+        $('findMsg').textContent = 'Found your EBX on this machine and added it below: it is being tested for you.';
+      } else if (!fresh.length) {
+        $('findMsg').textContent = 'Every EBX found on this machine is added below.';
+      } else {
+        $('findMsg').textContent = 'Found ' + list.length + ' EBX on this machine. Click Watch this on each one to watch: it is tested for you.';
+      }
+    }).catch(function (e) {
+      st.searching = false;
+      $('found').innerHTML = ''; $('findMsg').textContent = 'Could not look for EBX (' + e.message + '). Add yours by hand.'; if (!st.envs.length) addEnv({});
+    });
   }
+  function foundUsed(f) {
+    var addrs = f.addresses && f.addresses.length ? f.addresses : [f.baseUrl];
+    return st.envs.some(function (e) { return addrs.indexOf(e.baseUrl) >= 0; });
+  }
+  /** Watch this: the EBX found is added with everything known about it, then tested */
+  function useFound(i) {
+    var f = st.found[i];
+    var sel = document.querySelector('select[data-addr="' + i + '"]');
+    var url = sel && sel.value ? sel.value : f.baseUrl;
+    var m = /:(\d+)(?:\/|$)/.exec(url || '');
+    var port = url === f.baseUrl ? f.httpPort : (m ? Number(m[1]) : f.httpPort);
+    var e = addEnv({ id: f.id, label: f.id, environment: f.environment, baseUrl: url, user: 'admin', logDir: f.logDir, ebxProperties: f.ebxProperties,
+      serverLogDir: f.serverLogDir, serverType: f.serverType, jmxEnabled: true, jmxLocal: true, jmxLocalMatch: f.jmxLocalMatch, jmxLocalHttpPort: port,
+      databaseEnabled: !f.databaseEmbedded, embedded: f.databaseEmbedded });
+    renderFound();
+    if (e.baseUrl) test(e);
+  }
+  /** the EBX found and not added yet (an added one shows as its box below, not twice) */
   function renderFound() {
     $('found').innerHTML = st.found.map(function (f, i) {
+      if (foundUsed(f)) return '';
       var addrs = f.addresses && f.addresses.length ? f.addresses : [f.baseUrl];
-      var used = st.envs.some(function (e) { return addrs.indexOf(e.baseUrl) >= 0; });
       // HTTP and HTTPS: the address to watch is chosen on the card, HTTP first
-      var head = addrs.length > 1 && !used ? '<label class="plain addrpick">Address <select data-addr="' + i + '">' + addrs.map(function (a) {
+      var head = addrs.length > 1 ? '<label class="plain addrpick">Address <select data-addr="' + i + '">' + addrs.map(function (a) {
           return '<option value="' + esc(a) + '">' + esc(a) + (/^https:/i.test(a) ? ' (HTTPS)' : ' (HTTP)') + '</option>'; }).join('') + '</select></label>' :
         '<b>' + esc(f.baseUrl || 'EBX (port unknown)') + '</b>';
-      return '<div class="fcard' + (used ? ' used' : '') + '"><div class="fi">' + ic('server') + '</div><div>' + head + '<div class="hint">' + esc(f.folder || '') +
+      return '<div class="fcard"><div class="fi">' + ic('server') + '</div><div>' + head + '<div class="hint">' + esc(f.folder || '') +
         (f.serverType ? ' · ' + esc(SERVERS[f.serverType] || f.serverType) : '') + (f.javaVersion ? ' · Java ' + esc(f.javaVersion) : '') + '</div></div>' +
-        '<div class="auto">' + (used ? '<span class="chip OK">added</span>' : '<button class="small" data-use="' + i + '">' + ic('plus') + 'Watch this</button>') + '</div></div>';
+        '<div class="auto"><button class="small" data-use="' + i + '">' + ic('plus') + 'Watch this</button></div></div>';
     }).join('');
     document.querySelectorAll('[data-use]').forEach(function (b) {
-      b.onclick = function () {
-        var f = st.found[Number(b.dataset.use)];
-        var sel = document.querySelector('select[data-addr="' + b.dataset.use + '"]');
-        var url = sel && sel.value ? sel.value : f.baseUrl;
-        var m = /:(\d+)(?:\/|$)/.exec(url || '');
-        var port = url === f.baseUrl ? f.httpPort : (m ? Number(m[1]) : f.httpPort);
-        addEnv({ id: f.id, label: f.id, environment: f.environment, baseUrl: url, user: 'admin', logDir: f.logDir, ebxProperties: f.ebxProperties,
-          serverLogDir: f.serverLogDir, serverType: f.serverType, jmxEnabled: true, jmxLocal: true, jmxLocalMatch: f.jmxLocalMatch, jmxLocalHttpPort: port,
-          databaseEnabled: !f.databaseEmbedded, embedded: f.databaseEmbedded });
-        renderFound();
-      };
+      b.onclick = function () { useFound(Number(b.dataset.use)); };
     });
   }
   $('refind').onclick = discover;
@@ -121,8 +151,14 @@
     if (!e.user) e.user = 'admin';
     st.envs.push(e);
     renderEnvs();
-    var last = document.querySelector('#envList .ecard:last-child [data-f="password"]');
-    if (last) last.focus();
+    focusTodo();
+    return e;
+  }
+  /** the cursor goes where something is still to type: an empty address, else an empty EBX password (business data) */
+  function focusTodo() {
+    var todo = Array.prototype.filter.call(document.querySelectorAll('#envList [data-f="baseUrl"], #envList [data-f="password"]'),
+      function (x) { return !x.value && x.offsetParent !== null; })[0];
+    if (todo) todo.focus();
   }
   function readEnvs() {
     document.querySelectorAll('#envList .ecard').forEach(function (card) {
@@ -133,15 +169,15 @@
   function renderEnvs() {
     $('envList').innerHTML = st.envs.map(function (e) {
       var f = function (name, label, val, extra) { return '<div class="field"><label>' + label + '</label><input data-f="' + name + '" value="' + esc(val || '') + '"' + (extra || '') + '></div>'; };
-      return '<div class="ecard" data-key="' + e.key + '"><div class="ehead"><b>' + ic('server') + esc(e.baseUrl || 'New EBX') + '</b><span style="flex:1"></span>' +
-        '<span class="tstate" id="s-' + e.key + '">' + stateChip(e) + '</span>' +
-        '<button class="test' + (e.tested === undefined ? ' due' : '') + '" data-test="' + e.key + '">' + ic('zap') + 'Test</button> <button class="danger small" data-rm="' + e.key + '">' + ic('trash') + '</button></div>' +
+      return '<fieldset class="fsec ecard" data-key="' + e.key + '"><legend>' + ic('server') + (e.baseUrl ? '<span translate="no">' + esc(e.baseUrl) + '</span>' : '<span>New EBX</span>') + '</legend>' +
+        '<div class="ehead"><span class="tstate" id="s-' + e.key + '">' + stateChip(e) + '</span><span style="flex:1"></span>' +
+        '<button class="secondary small" data-test="' + e.key + '">' + ic('zap') + 'Test again</button> <button class="danger small" data-rm="' + e.key + '" title="Remove">' + ic('trash') + '</button></div>' +
         '<div class="grid3">' +
         f('label', 'Name (shown in alerts)', e.label, ' placeholder="Production EU" maxlength="80" translate="no"') +
         '<div class="field"><label>Type</label><input data-f="environment" list="envTypes" value="' + esc(e.environment) + '"></div>' +
         f('baseUrl', 'EBX address', e.baseUrl, ' placeholder="http://localhost:8080"') +
-        f('user', 'EBX user', e.user, '') +
-        f('password', 'EBX password', e.password, ' type="password" autocomplete="new-password"') +
+        (edition() === 'full' ? f('user', 'EBX user', e.user, '') +
+          f('password', 'EBX password', e.password, ' type="password" autocomplete="new-password"') : '') +
         '<div class="field"><label class="plain"><input type="checkbox" data-f="databaseEnabled"' + (e.databaseEnabled === false ? '' : ' checked') + '> Check its database</label>' +
         (e.embedded ? '<div class="hint">Off: EBX keeps its embedded H2 file locked.</div>' : '') + '</div>' +
         '</div><details><summary>Folders and memory monitoring' + (e.logDir || e.jmxLocalMatch ? ' <span class="muted">(filled in for you)</span>' : '') + '</summary><div class="grid3" style="margin-top:8px">' +
@@ -151,7 +187,7 @@
         '<div class="field"><label class="plain"><input type="checkbox" data-f="jmxEnabled"' + (e.jmxEnabled ? ' checked' : '') + '> Memory and threads (JMX, this machine)</label></div>' +
         f('jmxLocalMatch', 'Its project folder (optional)', e.jmxLocalMatch, '') +
         f('jmxLocalHttpPort', 'Its HTTP or HTTPS port (optional)', e.jmxLocalHttpPort, ' inputmode="numeric"') +
-        '</div></details><div class="tres" id="t-' + e.key + '"></div></div>';
+        '</div></details><div class="tres" id="t-' + e.key + '">' + (e.res || '') + '</div></fieldset>';
     }).join('') + '<datalist id="envTypes"><option>dev</option><option>test</option><option>stage</option><option>uat</option><option>prod</option><option>dr</option></datalist>';
     if (window.OBSF) OBSF.enhance($('envList'));
     document.querySelectorAll('[data-rm]').forEach(function (b) {
@@ -166,7 +202,10 @@
         var f = ev.target.dataset && ev.target.dataset.f;
         if (!f || f === 'label' || f === 'environment') return;
         var e = st.envs.filter(function (x) { return x.key === card.dataset.key; })[0];
-        if (e && e.tested !== undefined) { e.tested = undefined; showState(e); }
+        if (!e) return;
+        e.rev = (e.rev || 0) + 1;
+        if (e.tested !== undefined) { e.tested = undefined; showState(e); }
+        autoTest(e);
       };
       card.addEventListener('input', again);
       card.addEventListener('change', again);
@@ -174,6 +213,14 @@
     gate();
   }
   // ---------------------------------------------------------------- testing each EBX before going on
+  /** a test of its own, once typing has paused, when the address looks complete */
+  function autoTest(e) {
+    clearTimeout(e.autoT);
+    e.autoT = setTimeout(function () {
+      readEnvs();
+      if (st.envs.indexOf(e) >= 0 && /^https?:\/\/[^\/\s:]+/i.test(e.baseUrl || '')) test(e);
+    }, 1200);
+  }
   function stateChip(e) {
     if (e.testing) return '<span class="chip INFO">Testing...</span>';
     if (e.tested === true) return '<span class="chip OK">Works</span>';
@@ -184,7 +231,7 @@
   function showState(e) {
     var s = $('s-' + e.key), b = document.querySelector('[data-test="' + e.key + '"]');
     if (s) s.innerHTML = stateChip(e);
-    if (b) { b.classList.toggle('due', e.tested === undefined && !e.testing); b.disabled = !!e.testing; }
+    if (b) b.disabled = !!e.testing;
     gate();
   }
   /** Next only once every EBX has been tested since its connection settings last changed */
@@ -195,7 +242,8 @@
   }
   function form(e) {
     // the id is made by the service from the name (spaces and dots are fine in the name)
-    return { id: e.id || null, label: e.label, environment: e.environment, baseUrl: e.baseUrl, user: e.user, password: e.password, logDir: e.logDir || null,
+    return { id: e.id || null, label: e.label, environment: e.environment, baseUrl: e.baseUrl,
+      user: edition() === 'full' ? e.user : null, password: edition() === 'full' ? e.password : null, logDir: e.logDir || null,
       ebxProperties: e.ebxProperties || null, serverLogDir: e.serverLogDir || null, serverType: e.serverType || 'auto', databaseEnabled: e.databaseEnabled !== false,
       jmxEnabled: !!e.jmxEnabled, jmxLocal: !!e.jmxEnabled, jmxLocalMatch: e.jmxLocalMatch || null,
       jmxLocalHttpPort: e.jmxLocalHttpPort ? Number(e.jmxLocalHttpPort) : null, tlsCertificate: e.tlsCertificate || null };
@@ -216,41 +264,46 @@
       if (b) b.onclick = function () { readEnvs(); e.tlsCertificate = c.fingerprint; test(e); };
     }).catch(function (err) { div.innerHTML = '<span>' + esc(err.message) + '</span>'; });
   }
-  // the log folders line: a tick when the folders are found, a warning when one is not (with the folder looked for), the grey
-  // mark of a skipped check only when none is set; values in their own elements so each is translated whole
-  function folderState(v) { return !v || v === 'not configured' ? 'skip' : v === 'folder found' ? 'ok' : 'bad'; }
-  function logRow(r) {
-    var states = [folderState(r.logs), folderState(r.serverLogs)];
-    var cls = states.indexOf('bad') >= 0 ? 'bad' : states.indexOf('ok') >= 0 ? 'ok' : 'skip';
-    var part = function (name, v) { return '<span translate="no">' + esc(name) + '</span>: <span>' + esc(v || 'not configured') + '</span>'; };
-    return '<div class="trow ' + cls + '">' + ic(cls === 'ok' ? 'check' : cls === 'bad' ? 'warn' : 'chev') + '<span>Log folders</span><span class="muted">' +
-      part('EBX', r.logs) + ' · ' + part(r.serverName || 'Server', r.serverLogs) + '</span></div>';
+  /** what a failed line means and what to do (r.advice from the service), under that line, as in the environment wizard */
+  function fix(r, key) { var a = key && r.advice && r.advice[key]; return a ? '<tr class="tfix"><td></td><td colspan="2">' + esc(a) + '</td></tr>' : ''; }
+  function chip(v) { return '<span class="chip ' + esc(v) + '">' + esc(v) + '</span>'; }
+  function line(r, name, v, extra, key) {
+    return '<tr><td>' + esc(name) + '</td><td>' + (v ? chip(v.status) : chip('skipped')) + '</td><td>' + esc(extra || (v && v.error) || '') + '</td></tr>' + fix(r, key);
   }
   function test(e) {
     var box = $('t-' + e.key);
-    box.innerHTML = '<span class="muted">Testing ' + esc(e.baseUrl) + '...</span>';
+    box.innerHTML = e.res = '<span class="muted">Testing ' + esc(e.baseUrl) + '...</span>';
     e.testing = true; showState(e);
+    var rev = e.rev;
     return api('POST', 'api/v1/setup/test', form(e)).then(function (r) {
       e.testing = false;
-      var row = function (name, v, ok, extra) {
-        var good = v && ok(v);
-        return '<div class="trow ' + (v ? (good ? 'ok' : 'bad') : 'skip') + '">' + ic(v ? (good ? 'check' : 'warn') : 'chev') + '<span>' + name + '</span><span class="muted">' + esc(extra || (v && (v.error || v.status)) || 'skipped') + '</span></div>';
-      };
+      // the boxes may have been drawn again meanwhile: the result goes in the one on screen
+      box = $('t-' + e.key) || box;
+      // changed while it was tested: this result is for the old values (a new test follows)
+      if (e.rev !== rev) { showState(e); return false; }
       var up = r.health && r.health.status === 'UP';
       e.tested = up;
       showState(e);
-      box.innerHTML = row('EBX answers', r.health, function (v) { return v.status === 'UP'; }, up ? r.health.latencyMs + ' ms' : null) +
-        (r.signIn && r.signIn.status !== 'OFF' ? row('Sign-in with this user (for Data health)', r.signIn, function (v) { return v.status === 'OK'; }) : '') +
-        row('Database', r.database, function (v) { return v.status === 'UP' || v.status === 'OFF'; }, r.database && r.database.status === 'UP' ? r.database.product : null) +
-        row('Memory (JMX)', r.jmx, function (v) { return v.status === 'OK'; }, r.jmx && r.jmx.status === 'OK' ? Math.round(r.jmx.heapPercent) + ' % heap used' : null) +
-        logRow(r);
+      // the same lines as the Test step of Configuration > Environments
+      box.innerHTML = '<table><tbody>' +
+        line(r, 'EBX health check (no login needed)', r.health, up ? r.health.latencyMs + ' ms' : null, 'health') +
+        (r.signIn && r.signIn.status !== 'OFF' ? line(r, 'Sign-in with the EBX user (for Data health)', r.signIn, r.signIn.status === 'OK' ? r.signIn.latencyMs + ' ms' : null, 'signIn') : '') +
+        line(r, 'Repository database', r.database, r.database && r.database.status === 'UP' ? r.database.product + ', ' + r.database.latencyMs + ' ms' : null, 'database') +
+        line(r, 'JVM over JMX', r.jmx, r.jmx && r.jmx.status === 'OK' ? Math.round(r.jmx.heapPercent) + ' % heap used' : null, 'jmx') +
+        '<tr><td>EBX log folder</td><td colspan="2">' + esc(r.logs || 'not configured') + '</td></tr>' + fix(r, 'logs') +
+        '<tr><td>' + esc((r.serverName || 'Application server') + ' log folder') + '</td><td colspan="2">' + esc(r.serverLogs || 'not configured') + '</td></tr>' + fix(r, 'serverLogs') +
+        '</tbody></table>';
+      // kept, so the lines stay when the boxes are drawn again (another EBX added or removed, the edition changed)
+      e.res = box.innerHTML;
       if (/^https:/i.test(e.baseUrl || '') && r.health && /PKIX|certification path|SSLHandshake|CertificateException|not trusted/i.test(r.health.error || '')) certBox(e, box);
-      else if (e.tlsCertificate && up) box.insertAdjacentHTML('beforeend', '<div class="trow ok">' + ic('check') + '<span>HTTPS certificate</span><span class="muted">trusted for this EBX (SHA-256 ' + esc(e.tlsCertificate.slice(0, 17)) + '…)</span></div>');
+      else if (e.tlsCertificate && up) box.querySelector('tbody').insertAdjacentHTML('beforeend', '<tr><td>HTTPS certificate</td><td>' + chip('OK') + '</td><td>trusted for this EBX (SHA-256 ' + esc(e.tlsCertificate.slice(0, 17)) + '…)</td></tr>');
       return up;
     }).catch(function (err) {
       // not a test result (the form was refused): fix what it says, then test again
       e.testing = false; e.tested = undefined; showState(e);
+      box = $('t-' + e.key) || box;
       box.innerHTML = '<span class="pathbad">' + esc(err.message) + '</span>';
+      e.res = box.innerHTML;
       return false;
     });
   }
@@ -262,13 +315,13 @@
     if (bad) { toast('Give each EBX its address, starting with http:// or https://', true); return; }
     var untested = st.envs.filter(function (e) { return e.tested === undefined || e.testing; });
     if (untested.length) {
-      toast('Test each EBX first, with its Test button.', true);
-      var b = document.querySelector('[data-test="' + untested[0].key + '"]');
-      if (b) { b.scrollIntoView({ block: 'center' }); b.focus(); }
+      toast('Wait for the test of each EBX to finish.', true);
+      untested.forEach(function (e) { if (!e.testing) test(e); });
       return;
     }
     var down = st.envs.filter(function (e) { return e.tested === false; });
     if (down.length && !confirm(down.map(function (e) { return e.label; }).join(', ') + ' did not answer. Continue anyway? (It is watched from now on and shows as down until it answers.)')) return;
+    summary();
     step(3);
   };
 
@@ -306,10 +359,12 @@
   // what the mail server box says: not needed yet, needed, or ready to test
   function mailState() {
     var need = addresses().length > 0, host = $('sHost').value.trim();
+    // no address, no email: the mail server is not asked
+    $('mailBox').classList.toggle('hidden', !need);
     $('mailBox').classList.toggle('needed', need && !host);
-    $('mailNeed').textContent = !need ? 'Only needed to send email. Ask your IT team, or pick the service your company uses:'
-      : host ? 'Send a test email to check it before going on.' : 'Needed to send the emails above. Ask your IT team, or pick the service your company uses:';
+    $('mailNeed').textContent = host ? 'Send a test email to check it before going on.' : 'Needed to send the emails above. Ask your IT team, or pick the service your company uses:';
     $('mailTest').disabled = !need || !host;
+    summary();
   }
   $('sCrit').addEventListener('input', function () { if ($('sSame').checked) $('sWarn').value = $('sCrit').value; suggest(); mailState(); });
   $('sWarn').addEventListener('input', mailState);
@@ -345,22 +400,22 @@
   // the usual port is chosen until another one is (587, with STARTTLS)
   if (!$('sPort').value) $('sPort').value = '587';
 
-  // ---------------------------------------------------------------- steps 3 and 4
-  $('go4').onclick = function () {
+  // ---------------------------------------------------------------- step 3: what is saved, then save
+  /** what Save writes, above its button; follows what is typed */
+  function summary() {
+    if (!st.status) return;
+    var line = function (k, v, warn) { return '<span class="ic"' + (warn ? ' style="color:var(--warn)"' : '') + '>' + ic(warn ? 'warn' : 'check') + '</span><span class="k">' + k + '</span><span class="v">' + v + '</span>'; };
+    var mails = [$('sCrit').value.trim(), $('sWarn').value.trim()].filter(function (m, i, all) { return m && all.indexOf(m) === i; });
+    $('summary').innerHTML = line('Watching', edition() === 'full' ? 'EBX health and business data' : 'EBX health') +
+      st.envs.map(function (e) { return line('<span translate="no">' + esc(e.label) + '</span> <span class="muted">(' + esc(e.environment) + ')</span>', '<span translate="no">' + esc(e.baseUrl) + '</span>'); }).join('') +
+      line('Alerts', mails.length ? '<span translate="no">' + esc(mails.join(', ')) + '</span>' : '<span class="muted">on screen only</span>') +
+      (mails.length && !$('sHost').value.trim() ? line('Mail server', '<span class="pathbad">not set yet: email waits until it is</span>', true) : '') +
+      line('Sign in', st.status.adminConfigured ? 'unchanged' : '<span>' + esc($('sAdminUser').value.trim()) + ' + your password</span>' + ($('sViewer').value ? '<br><span>viewer (read-only)</span>' : ''));
+  }
+  $('finish').onclick = function () {
     syncSame();
     var bad = ['sCrit', 'sWarn', 'sFrom'].filter(function (id) { return !checkEmail($(id)); })[0];
     if (bad) { toast('Check the email address: name@company.com, several separated by commas.', true); $(bad).focus(); return; }
-    var ed = document.querySelector('input[name="sEd"]:checked').value;
-    var line = function (k, v) { return '<span class="ic">' + ic('check') + '</span><span class="k">' + k + '</span><span class="v">' + v + '</span>'; };
-    $('summary').innerHTML = line('Watching', ed === 'full' ? 'EBX health and business data' : 'EBX health') +
-      st.envs.map(function (e) { return line(esc(e.label) + ' <span class="muted">(' + esc(e.environment) + ')</span>', esc(e.baseUrl)); }).join('') +
-      line('Serious problems', $('sCrit').value ? esc($('sCrit').value) : '<span class="muted">on screen only</span>') +
-      line('Warnings', $('sWarn').value ? esc($('sWarn').value) : '<span class="muted">on screen only</span>') +
-      ($('sCrit').value || $('sWarn').value ? line('Mail server', $('sHost').value ? esc($('sHost').value) : '<span class="pathbad">not set yet: email waits until it is</span>') : '') +
-      line('Sign in', st.status.adminConfigured ? 'unchanged' : esc($('sAdminUser').value.trim()) + ' + your password' + ($('sViewer').value ? '; viewer (read-only)' : ''));
-    step(4);
-  };
-  $('finish').onclick = function () {
     $('finish').disabled = true;
     var body = {
       adminPassword: st.status.adminConfigured ? null : $('sAdmin').value,
@@ -378,8 +433,8 @@
       try { localStorage.setItem('obs.newEnvs', '["*"]'); } catch (e) { /* storage off: no highlight */ }
       $('doneFile').textContent = r.saved;
       $('doneUser').textContent = r.admin || 'admin';
-      step(5);
-      document.querySelectorAll('#steps li').forEach(function (l) { l.className = 'done'; });
+      step(4);
+      document.querySelectorAll('#steps .step').forEach(function (l) { l.className = 'step done'; });
     }).catch(function (e) { toast(e.message, true); $('finish').disabled = false; });
   };
 })();

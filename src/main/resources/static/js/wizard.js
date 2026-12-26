@@ -54,10 +54,11 @@ export function openWizard(i) {
   $('wServerLogs').value = i.serverLogDir || i.tomcatLogDir || '';
   $('wServerType').value = i.serverType || 'auto';
   $('wJmxClientJar').value = i.jmxClientJar || '';
-  setJmxMode(i.jmxEnabled ? (i.jmxLocal ? 'local' : 'remote') : 'off');
   $('wJmxMatch').value = i.jmxLocalMatch || '';
   $('wJmxHttpPort').value = i.jmxLocalHttpPort || '';
   $('wJmxHost').value = i.jmxHost || ''; $('wJmxPort').value = i.jmxPort || ''; $('wJmxUrl').value = i.jmxUrl || '';
+  jmxAlso = false;
+  setJmxMode(i.jmxEnabled ? (i.jmxLocal ? 'local' : 'remote') : 'off');
   $('wJmxUser').value = i.jmxUser || ''; $('wJmxPwd').value = '';
   $('wJmxList').innerHTML = '';
   clearFound();
@@ -66,6 +67,8 @@ export function openWizard(i) {
   $('wGaps').classList.add('hidden');
   $('wizard').classList.remove('hidden');
   step(1);
+  document.querySelectorAll('#wizard details.fsec').forEach(function (d) { d.open = false; });
+  secState();
   $('wizard').scrollIntoView({ behavior: 'smooth' });
   // a new environment: look for EBX on this machine at once, so it can be picked before typing anything
   if (!state.editingId) findEbx();
@@ -167,15 +170,18 @@ function runTest() {
   $('wTest').innerHTML = '<span class="muted">Testing ' + esc(val('wUrl')) + '...</span>';
   api('POST', 'api/v1/config/instances/test', instanceForm()).then(function (r) {
     if (mine !== testRun) return;
-    function line(name, v, extra) { return '<tr><td>' + esc(name) + '</td><td>' + (v ? chip(v.status) : chip('skipped')) + '</td><td>' + esc(extra || (v && v.error) || '') + '</td></tr>'; }
+    function line(name, v, extra, key) { return '<tr><td>' + esc(name) + '</td><td>' + (v ? chip(v.status) : chip('skipped')) + '</td><td>' + esc(extra || (v && v.error) || '') + '</td></tr>' + fix(key); }
+    // what a failed line means and what to do, in plain words (from the service), under that line
+    function fix(key) { var a = key && r.advice && r.advice[key]; return a ? '<tr class="tfix"><td></td><td colspan="2">' + esc(a) + '</td></tr>' : ''; }
     $('wTest').innerHTML = '<table><tbody>' +
-      line('EBX health check (no login needed)', r.health, r.health && r.health.status === 'UP' ? r.health.latencyMs + ' ms' : null) +
+      line('EBX health check (no login needed)', r.health, r.health && r.health.status === 'UP' ? r.health.latencyMs + ' ms' : null, 'health') +
       (r.ebx5 ? '<tr><td>Sign-in with the EBX user (for Data health)</td><td>' + chip('skipped') + '</td><td>' + esc('EBX 5 has no data health, so the EBX user is not needed') + '</td></tr>'
         : r.signIn && r.signIn.status === 'OFF' ? '<tr><td>Sign-in with the EBX user (for Data health)</td><td>' + chip('skipped') + '</td><td>' + esc('No user given: only the Data health checks (EBX Data Observability) need one') + '</td></tr>'
-        : line('Sign-in with the EBX user (for Data health)', r.signIn, r.signIn && r.signIn.status === 'OK' ? r.signIn.latencyMs + ' ms' : null)) +
-      line('Repository database', r.database, r.database && r.database.status === 'UP' ? r.database.product + ', ' + r.database.latencyMs + ' ms' : null) +
-      line('JVM over JMX', r.jmx, r.jmx && r.jmx.status === 'OK' ? 'heap ' + pct(r.jmx.heapPercent) + ' of ' + gb(r.jmx.heapMaxMb) + ', ' + r.jmx.threads + ' threads' : null) +
-      '<tr><td>EBX log folder</td><td colspan="2">' + esc(r.logs) + '</td></tr><tr><td>' + esc((r.serverName || 'Application server') + ' log folder') + '</td><td colspan="2">' + esc(r.serverLogs) + '</td></tr></tbody></table>';
+        : line('Sign-in with the EBX user (for Data health)', r.signIn, r.signIn && r.signIn.status === 'OK' ? r.signIn.latencyMs + ' ms' : null, 'signIn')) +
+      line('Repository database', r.database, r.database && r.database.status === 'UP' ? r.database.product + ', ' + r.database.latencyMs + ' ms' : null, 'database') +
+      line('JVM over JMX', r.jmx, r.jmx && r.jmx.status === 'OK' ? 'heap ' + pct(r.jmx.heapPercent) + ' of ' + gb(r.jmx.heapMaxMb) + ', ' + r.jmx.threads + ' threads' : null, 'jmx') +
+      '<tr><td>EBX log folder</td><td colspan="2">' + esc(r.logs) + '</td></tr>' + fix('logs') +
+      '<tr><td>' + esc((r.serverName || 'Application server') + ' log folder') + '</td><td colspan="2">' + esc(r.serverLogs) + '</td></tr>' + fix('serverLogs') + '</tbody></table>';
     showCert(r.health);
     testState(false, true);
   }).catch(function (e) {
@@ -186,11 +192,55 @@ function runTest() {
 }
 var SERVER_NAMES = { tomcat: 'Tomcat', jboss: 'JBoss', liberty: 'Liberty' };
 function jmxMode() { var r = document.querySelector('input[name="wJmx"]:checked'); return r ? r.value : 'off'; }
+// the optional sections are closed, each with what is set in it on the right; one opens by a click, or where Find
+// filled something in or something is still to fill
+// each folded section: a mark (ok: set and complete, todo: something to fill, off: not used, which is fine for an
+// optional part) and what is set in it
+var SEC_MARK = { ok: ['check', 'Set'], todo: ['warn', 'To fill'], off: ['', 'Not used'] };
+function secState() {
+  var put = function (id, v, mark) {
+    var e = $(id); if (!e) return;
+    // a field Find marked "to fill" makes its section one to fill, whatever else is set
+    var d = e.closest('details');
+    if (d && d.querySelector('.field.needs')) { mark = 'todo'; v = 'Fields marked to fill'; }
+    var m = SEC_MARK[mark];
+    e.className = 'sstate ' + mark;
+    e.innerHTML = '<span>' + esc(v) + '</span><span class="smark" title="' + m[1] + '" aria-label="' + m[1] + '">' + (m[0] ? ic(m[0], 'sm') : '') + '</span>';
+  };
+  var set = function (ids) { return ids.filter(function (id) { return val(id); }).length; };
+  // a password typed, kept from the settings ("keep ..."), or found on this machine
+  var pwd = function (id) { var e = $(id); return !!(e.value || /^keep /.test(e.placeholder || '') || (e.closest('.field') || e).classList.contains('found')); };
+  var full = state.cfg && state.cfg.edition === 'full';
+  put('sSignin', val('wUser') ? val('wUser') + (pwd('wPwd') ? '' : ' · no password') : 'Not set',
+    val('wUser') && pwd('wPwd') ? 'ok' : full ? 'todo' : 'off');
+  var files = set(['wLogDir', 'wProps', 'wRepoDir']);
+  put('sFiles', files ? files + ' of 3 set' : 'Not set', files ? 'ok' : 'off');
+  // the database: from a JDBC URL (with its user and password), or read from ebx.properties
+  var db = !$('wDbOn').checked ? ['Off', 'off']
+    : val('wDbUrl') ? (val('wDbUser') && pwd('wDbPwd') ? ['JDBC URL', 'ok'] : ['JDBC URL · user or password missing', 'todo'])
+    : val('wProps') ? ['From ebx.properties', 'ok'] : ['Needs ebx.properties or a JDBC URL', 'todo'];
+  put('sDb', db[0], db[1]);
+  var srv = $('wServerType'), type = srv.value === 'auto' ? 'Find out' : srv.options[srv.selectedIndex].text;
+  put('sServer', type + (val('wServerLogs') ? ' · log folder set' : ''), val('wServerLogs') ? 'ok' : 'off');
+  var m = jmxMode(), port = val('wJmxUrl') || (val('wJmxHost') && val('wJmxPort'));
+  put('sJmx', m === 'off' ? 'Off' : m === 'local' ? 'This machine' : port ? 'JMX port' : 'JMX port · host and port missing',
+    m === 'off' ? 'off' : m === 'remote' && !port ? 'todo' : 'ok');
+  put('sLic', set(['wLicW', 'wLicC', 'wLicTW', 'wLicTC']) ? 'Custom limits' : 'Default limits', 'ok');
+  // nothing filled in yet: Find EBX on this machine is the way to start, so it stands out
+  $('wFindBtn').classList.toggle('due', !val('wLabel') && !val('wUrl'));
+}
+function openMarked() {
+  document.querySelectorAll('#wizard details.fsec').forEach(function (d) { if (d.querySelector('.found, .needs, .segmented.found')) d.open = true; });
+}
 function setJmxMode(m) {
   document.querySelectorAll('input[name="wJmx"]').forEach(function (r) { r.checked = r.value === m; });
   $('wJmxLocal').classList.toggle('hidden', m !== 'local');
-  $('wJmxRemote').classList.toggle('hidden', m === 'off');
+  // with "This machine", a JMX port is an extra (tried first): folded behind a link unless one is already set
+  var port = m === 'remote' || (m === 'local' && (jmxAlso || ['wJmxHost', 'wJmxPort', 'wJmxUrl'].some(function (id) { return val(id); })));
+  $('wJmxRemote').classList.toggle('hidden', !port);
+  $('wJmxAlso').classList.toggle('hidden', m !== 'local' || port);
 }
+var jmxAlso = false;
 // ---- find EBX on this machine and fill the form from it
 var FIELD_NAMES = { wLabel: 'name', wUrl: 'EBX URL', wLogDir: 'EBX log folder', wProps: 'ebx.properties', wServerType: 'server',
   wServerLogs: 'server log folder', wJmxMatch: 'Java process', wJmxHttpPort: 'HTTP or HTTPS port', wDbOn: 'database monitoring', wJmx: 'JMX',
@@ -291,6 +341,7 @@ function applyFound(f, card) {
     '</span><span style="flex:1"></span><button class="link small" type="button" id="wClearFound">Clear highlights</button>';
   $('wFilled').classList.remove('hidden');
   $('wClearFound').onclick = function () { clearFound(); $('wFilled').classList.add('hidden'); };
+  openMarked(); secState();
   var first = document.querySelector('#wizard .field.needs input') || document.querySelector('#wizard .field.found input');
   if (first) { first.scrollIntoView({ behavior: 'smooth', block: 'center' }); if (first.closest('.field.needs')) setTimeout(function () { first.focus({ preventScroll: true }); }, 400); }
 }
@@ -309,6 +360,7 @@ function applyJvm(j, card) {
   $('wFilled').innerHTML = ic('check', 'sm') + '<span><b>' + filled.length + ' field' + (filled.length === 1 ? '' : 's') + ' filled in</b> from process ' + esc(j.pid) +
     ' (JVM only: it is not an EBX, so the EBX URL and folders are yours to give).</span>';
   $('wFilled').classList.remove('hidden');
+  openMarked(); secState();
 }
 // "HTTP 8080 · HTTPS 8443": the web ports of a Java process
 function portsText(j) {
@@ -420,6 +472,7 @@ function renderJmxList(list) {
     // the server type and log folder come with it, unless already filled in
     if (b.dataset.type && val('wServerType') === 'auto') $('wServerType').value = b.dataset.type;
     if (b.dataset.logs && !val('wServerLogs')) $('wServerLogs').value = b.dataset.logs;
+    secState();
   }; });
 }
 
@@ -428,6 +481,9 @@ export function init() {
   $('wLabel').addEventListener('input', function () { if (!state.editingId) $('wId').value = val('wLabel') ? slugId(val('wLabel')) : ''; });
   document.querySelectorAll('input[name="wJmx"]').forEach(function (r) { r.onchange = function () { setJmxMode(jmxMode()); }; });
   $('wDbOn').onchange = function () { $('wDbRow').classList.toggle('hidden', !$('wDbOn').checked); };
+  $('wJmxAlso').onclick = function () { jmxAlso = true; setJmxMode(jmxMode()); $('wJmxHost').focus(); };
+  // the line of each optional section follows what is typed in it
+  ['input', 'change'].forEach(function (ev) { document.querySelector('#wizard [data-pane="1"]').addEventListener(ev, secState); });
   // a highlight goes away as soon as the field is changed by hand
   ['wLabel', 'wUrl', 'wUser', 'wPwd', 'wLogDir', 'wProps', 'wServerType', 'wServerLogs', 'wJmxMatch', 'wJmxHttpPort', 'wDbOn', 'wDbUrl', 'wDbUser', 'wDbPwd'].forEach(function (id) {
     var e = $(id); if (!e) return;
@@ -458,7 +514,11 @@ export function init() {
   $('wCancel').onclick = function () { forgetFound(); $('wizard').classList.add('hidden'); };
   // typing a password replaces the found one; what is typed can be shown with the eye button
   $('wDbPwd').addEventListener('input', function () { if (foundDbPwd && $('wDbPwd').value) { forgetFound(); unmark(fieldOf('wDbPwd')); } });
-  $('wNext1').onclick = function () { if (!val('wLabel') || !val('wUrl')) { toast('Name and EBX URL are required', true); return; } step(2); runTest(); };
+  $('wNext1').onclick = function () {
+    var miss = !val('wLabel') ? 'wLabel' : !val('wUrl') ? 'wUrl' : null;
+    if (miss) { toast('Name and EBX URL are required', true); $(miss).focus(); return; }
+    step(2); runTest();
+  };
   $('wBack2').onclick = function () { step(1); };
   $('wRetest').onclick = runTest;
   $('wNext2').onclick = function () {

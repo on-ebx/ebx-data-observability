@@ -29,6 +29,11 @@
              Run them on purpose with: mvn verify -Pperformance -->
         <it.excludedGroups>performance</it.excludedGroups>
         <it.groups></it.groups>
+        <!-- Every file in the jar and in the zip carries the time of the build (UTC), so an installed copy shows when it
+             was built. Without it, a reproducible-build setting outside this project (Maven settings, the IDE) can stamp
+             every file 1 Feb 1980, which also hides which build is installed. -->
+        <maven.build.timestamp.format>yyyy-MM-dd'T'HH:mm:ss'Z'</maven.build.timestamp.format>
+        <project.build.outputTimestamp>${maven.build.timestamp}</project.build.outputTimestamp>
     </properties>
 
     <dependencies>

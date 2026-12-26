@@ -144,7 +144,7 @@ public class WebServerConfig {
     }
 
     /**
-     * The dashboard's addresses at the root of the port (/, /index.html, /startup, /setup.html), from bookmarks made
+     * The dashboard's addresses at the root of the port (/, /index.html, /setup, /startup, /setup.html), from bookmarks made
      * before it moved under its path: sent on to the same page under the path. Nothing else answers at the root.
      */
     static final class RootRedirect extends ValveBase {
@@ -160,7 +160,7 @@ public class WebServerConfig {
         String target(String uri) {
             return switch (uri) {
                 case "/", "/index.html" -> path + "/";
-                case "/startup", "/setup.html" -> path + uri;
+                case "/setup", "/startup", "/setup.html" -> path + "/setup";
                 default -> null;
             };
         }

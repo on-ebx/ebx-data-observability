@@ -17,7 +17,7 @@ function ssoShow() {
   document.querySelectorAll('.sso-oidc').forEach(function (el) { el.classList.toggle('hidden', t !== 'oidc'); });
   document.querySelectorAll('.sso-saml2').forEach(function (el) { el.classList.toggle('hidden', t !== 'saml2'); });
   var base = appBase();
-  var rows = t === 'oidc' ? [['Redirect URI (sign-in)', base + '/login/oauth2/code/sso'], ['Sign-out page', base + '/signed-out.html'],
+  var rows = t === 'oidc' ? [['Redirect URI (sign-in)', base + '/login/oauth2/code/sso'], ['Sign-out page', base + '/signed-out'],
       ['Application type', 'Web application, authorization code flow, with a client secret']]
     : t === 'saml2' ? [['Entity id (identifier)', val('ssoEntity') || base + '/saml2/service-provider-metadata/sso'],
       ['Reply URL (Assertion Consumer Service)', base + '/login/saml2/sso/sso'], ['Metadata of this service', base + '/saml2/service-provider-metadata/sso'],

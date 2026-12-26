@@ -95,8 +95,9 @@ class WebServerConfigTest {
         WebServerConfig.RootRedirect r = new WebServerConfig.RootRedirect("/ebx-observability");
         assertThat(r.target("/")).isEqualTo("/ebx-observability/");
         assertThat(r.target("/index.html")).isEqualTo("/ebx-observability/");
-        assertThat(r.target("/startup")).isEqualTo("/ebx-observability/startup");
-        assertThat(r.target("/setup.html")).isEqualTo("/ebx-observability/setup.html");
+        assertThat(r.target("/startup")).isEqualTo("/ebx-observability/setup");
+        assertThat(r.target("/setup")).isEqualTo("/ebx-observability/setup");
+        assertThat(r.target("/setup.html")).isEqualTo("/ebx-observability/setup");
         // nothing else: the API, health and files only answer under the path
         assertThat(r.target("/api/v1/fleet")).isNull();
         assertThat(r.target("/actuator/health")).isNull();

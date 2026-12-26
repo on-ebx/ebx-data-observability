@@ -42,7 +42,7 @@ class SsoLogoutTest {
     void singleSignOnGoesOnToTheIdentityProvidersSignOut() throws Exception {
         String url = "https://idp.example.com/logout?id_token_hint={id_token}&post_logout_redirect_uri={return}";
         assertThat(signOut(url, oidc()))
-                .isEqualTo("https://idp.example.com/logout?id_token_hint=eyJ.token.sig&post_logout_redirect_uri=https%3A%2F%2Fobs.example.com%2Fsigned-out.html");
+                .isEqualTo("https://idp.example.com/logout?id_token_hint=eyJ.token.sig&post_logout_redirect_uri=https%3A%2F%2Fobs.example.com%2Fsigned-out");
         // SAML (or any single sign-on without an ID token): the placeholder is left empty
         Authentication saml = new TestingAuthenticationToken("jane", null, "ROLE_VIEWER");
         assertThat(signOut(url, saml)).startsWith("https://idp.example.com/logout?id_token_hint=&post_logout_redirect_uri=https%3A");
@@ -51,8 +51,8 @@ class SsoLogoutTest {
     @Test
     void builtInAccountsAndNoAddressShowTheSignedOutPage() throws Exception {
         Authentication builtIn = UsernamePasswordAuthenticationToken.authenticated("admin", null, AuthorityUtils.createAuthorityList("ROLE_ADMIN"));
-        assertThat(signOut("https://idp.example.com/logout", builtIn)).isEqualTo("/signed-out.html");
-        assertThat(signOut(null, oidc())).isEqualTo("/signed-out.html");
-        assertThat(signOut("https://idp.example.com/logout", null)).isEqualTo("/signed-out.html");
+        assertThat(signOut("https://idp.example.com/logout", builtIn)).isEqualTo("/signed-out");
+        assertThat(signOut(null, oidc())).isEqualTo("/signed-out");
+        assertThat(signOut("https://idp.example.com/logout", null)).isEqualTo("/signed-out");
     }
 }

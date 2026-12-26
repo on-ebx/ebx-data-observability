@@ -197,9 +197,9 @@ exit /b 0
 :print_setup
 echo.
 echo First start: open the guided setup
-echo   on this machine:      %URL%startup
+echo   on this machine:      %URL%setup
 call set "RURL=%%URL:localhost=%COMPUTERNAME%%%"
-echo   from another machine: %RURL%startup?token=%OBS_SETUP_TOKEN%
+echo   from another machine: %RURL%setup?token=%OBS_SETUP_TOKEN%
 echo   ^(the token works only until the setup is saved^)
 exit /b 0
 

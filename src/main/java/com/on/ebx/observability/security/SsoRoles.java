@@ -49,7 +49,7 @@ public class SsoRoles implements AuthenticationSuccessHandler, AuthenticationFai
     /** session attributes of a test sign-in started from Configuration > Sign-in */
     static final String TEST = "obs.sso.test";
     static final String TESTER = "obs.sso.tester";
-    static final String TEST_DONE = "/sso-test-done.html";
+    static final String TEST_DONE = "/sso-test-done";
 
     private final Supplier<ObsConfig.Sso> live;
     private final SsoState state;
@@ -147,7 +147,7 @@ public class SsoRoles implements AuthenticationSuccessHandler, AuthenticationFai
             return;
         }
         events.accept("WARN|single sign-on failed: " + why);
-        response.sendRedirect(request.getContextPath() + "/signin.html?error=sso");
+        response.sendRedirect(request.getContextPath() + "/signin?error=sso");
     }
 
     /** Puts back the administrator who started the test, and shows the page that says the test is over. */

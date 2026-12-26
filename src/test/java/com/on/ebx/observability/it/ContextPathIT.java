@@ -99,8 +99,8 @@ class ContextPathIT {
     @Test
     void everythingAnswersUnderThePathAndNothingAtTheRoot() throws Exception {
         assertThat(get(CTX + "/actuator/health").statusCode()).isEqualTo(200);
-        for (String open : new String[] {"/signin.html", "/signin.js", "/signin.css", "/fields.js", "/fonts/work-sans.woff2", "/favicon.svg",
-                "/images/on-ebx-logo-white.svg", "/setup.html", "/setup.js", "/signed-out.html", "/i18n/messages_fr.properties"}) {
+        for (String open : new String[] {"/signin", "/signin.js", "/signin.css", "/fields.js", "/fonts/work-sans.woff2", "/favicon.svg",
+                "/images/on-ebx-logo-white.svg", "/setup", "/setup.js", "/signed-out", "/i18n/messages_fr.properties"}) {
             assertThat(get(CTX + open).statusCode()).as(open).isEqualTo(200);
         }
         // the page and its script, for a signed-in admin
@@ -116,19 +116,57 @@ class ContextPathIT {
         assertThat(bare.statusCode()).isBetween(301, 308);
         assertThat(location(bare)).endsWith(CTX + "/");
         // at the root of the port: the dashboard's pages send old bookmarks on to the path, nothing else answers
-        for (String[] page : new String[][] {{"/", CTX + "/"}, {"/index.html", CTX + "/"}, {"/startup?token=abc", CTX + "/startup?token=abc"},
-                {"/setup.html", CTX + "/setup.html"}}) {
+        for (String[] page : new String[][] {{"/", CTX + "/"}, {"/index.html", CTX + "/"}, {"/setup?token=abc", CTX + "/setup?token=abc"},
+                {"/startup", CTX + "/setup"}, {"/setup.html", CTX + "/setup"}}) {
             HttpResponse<String> r = get(page[0]);
             assertThat(r.statusCode()).as(page[0]).isEqualTo(302);
             assertThat(location(r)).as(page[0]).endsWith(page[1]);
         }
-        for (String root : new String[] {"/actuator/health", "/signin.html", "/api/v1/fleet", "/mcp", "/app.js"}) {
+        for (String root : new String[] {"/actuator/health", "/signin", "/api/v1/fleet", "/mcp", "/app.js"}) {
             assertThat(get(root, "Authorization", admin).statusCode()).as(root).isEqualTo(404);
         }
-        // the first-run setup also answers at startup, showing the setup page (its files load next to it)
-        HttpResponse<String> startup = get(CTX + "/startup");
-        assertThat(startup.statusCode()).isEqualTo(200);
-        assertThat(startup.body()).contains("src=\"setup.js\"");
+        // the first-run setup is at /setup, showing the setup page (its files load next to it); the older addresses send
+        // people on to it, with the setup token
+        HttpResponse<String> setup = get(CTX + "/setup");
+        assertThat(setup.statusCode()).isEqualTo(200);
+        assertThat(setup.body()).contains("src=\"setup.js\"");
+        // the pages have no ".html" in their address: asked for by their file name, they are sent on to it, query kept
+        for (String[] page : new String[][] {{"/signin", "signin.js"}, {"/signed-out", "signed-out.js"}, {"/sso-test-done", "sso-test-done.js"}}) {
+            HttpResponse<String> r = get(CTX + page[0]);
+            assertThat(r.statusCode()).as(page[0]).isEqualTo(200);
+            assertThat(r.body()).as(page[0]).contains("src=\"" + page[1] + "\"");
+        }
+        for (String[] old : new String[][] {{"/signin.html?error=direct", "/signin?error=direct"}, {"/signed-out.html", "/signed-out"},
+                {"/sso-test-done.html", "/sso-test-done"}, {"/index.html?view=ops", "/?view=ops"}}) {
+            HttpResponse<String> r = get(CTX + old[0]);
+            assertThat(r.statusCode()).as(old[0]).isEqualTo(302);
+            assertThat(location(r)).as(old[0]).endsWith(CTX + old[1]);
+        }
+        for (String old : new String[] {"/startup?token=abc", "/setup.html?token=abc"}) {
+            HttpResponse<String> r = get(CTX + old);
+            assertThat(r.statusCode()).as(old).isEqualTo(302);
+            assertThat(location(r)).as(old).endsWith(CTX + "/setup?token=abc");
+        }
+    }
+
+    /**
+     * Pages and their files are told unchanged by their content, not by the file date (1980 in every build): a browser
+     * that has the files of an older version gets the new ones.
+     */
+    @Test
+    void aNewVersionOfThePagesReachesTheBrowser() throws Exception {
+        // the setup page and the dashboard's address: no date, so sent each time
+        assertThat(get(CTX + "/setup").headers().firstValue("Last-Modified")).isEmpty();
+        assertThat(get(CTX + "/setup", "If-Modified-Since", "Fri, 01 Feb 1980 05:00:00 GMT").statusCode()).isEqualTo(200);
+        for (String f : new String[] {"/setup.js", "/fields.js", "/signin.css", "/i18n/messages_fr.properties"}) {
+            HttpResponse<String> r = get(CTX + f);
+            String etag = r.headers().firstValue("ETag").orElse("");
+            assertThat(etag).as(f).startsWith("W/\"");
+            assertThat(r.headers().firstValue("Last-Modified")).as(f).isEmpty();
+            assertThat(get(CTX + f, "If-None-Match", etag).statusCode()).as(f).isEqualTo(304);
+            assertThat(get(CTX + f, "If-None-Match", "W/\"older\"").statusCode()).as(f).isEqualTo(200);
+            assertThat(get(CTX + f, "If-Modified-Since", "Fri, 01 Feb 1980 05:00:00 GMT").statusCode()).as(f).isEqualTo(200);
+        }
     }
 
     @Test
@@ -150,11 +188,11 @@ class ContextPathIT {
         // a browser opening the dashboard: the sign-in page under the path
         HttpResponse<String> page = get(CTX + "/", "Accept", "text/html");
         assertThat(page.statusCode()).isEqualTo(302);
-        assertThat(URI.create(location(page)).getPath()).isEqualTo(CTX + "/signin.html");
+        assertThat(URI.create(location(page)).getPath()).isEqualTo(CTX + "/signin");
         // inside a frame (EBX): the sign-in page, told where to come back to, from the path of the service
         HttpResponse<String> framed = get(CTX + "/?view=ops", "Accept", "text/html", "Sec-Fetch-Dest", "iframe");
         assertThat(framed.statusCode()).isEqualTo(302);
-        assertThat(location(framed)).startsWith(CTX + "/signin.html?then=").endsWith(URLEncoder.encode("/?view=ops", StandardCharsets.UTF_8));
+        assertThat(location(framed)).startsWith(CTX + "/signin?then=").endsWith(URLEncoder.encode("/?view=ops", StandardCharsets.UTF_8));
 
         // the sign-in form: a session whose cookie belongs to the path
         String form = "username=admin&password=" + URLEncoder.encode(ADMIN_PWD, StandardCharsets.UTF_8);
@@ -173,7 +211,7 @@ class ContextPathIT {
         // sign out: back to the signed-out page under the path
         HttpResponse<String> out = get(CTX + "/logout", "Cookie", cookie, "Accept", "text/html");
         assertThat(out.statusCode()).isEqualTo(302);
-        assertThat(URI.create(location(out)).getPath()).isEqualTo(CTX + "/signed-out.html");
+        assertThat(URI.create(location(out)).getPath()).isEqualTo(CTX + "/signed-out");
     }
 
     @Test

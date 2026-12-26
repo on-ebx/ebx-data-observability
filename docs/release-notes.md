@@ -2,6 +2,30 @@
 
 The version is the one in `pom.xml`, the name of the release zip (`ebx-data-observability-<version>.zip`) and the release tag (`v<version>`). Every change adds its line here, under the next version, in the same words as the screens.
 
+## 2.0.0
+
+**New**
+
+- **Three roles and named users:** **Administrator** (settings, users, permissions), **Operator** (the control plane) and **Viewer** (looks); a person may hold several, and every role may view. Add a user per colleague in **Configuration → Users and permissions**, so the audit trail says who did what. Passwords are kept as bcrypt hashes in `obs.home/secrets/users.json`; one chosen by an administrator is changed at the first sign-in. At least one administrator always remains: the built-in `admin` account stays, and nobody can take the role away from themselves. The built-in `operator` account is on once `obs.security.operator.password` is set; single sign-on maps operators with `operator-users` and `operator-groups`. See [Users, roles and permissions](../README.md#users-roles-and-permissions).
+- **Permissions per screen:** for each role and each tab or Configuration pane, **Read-write**, **Read-only** or **Hidden**, checked by the server on every call (403), not only hidden on the screen. Viewers and operators stay at most read-only; secrets, server and sign-in panes stay administrator-only. See [Users, roles and permissions](../README.md#users-roles-and-permissions).
+- **Control plane:** operators start, stop or restart EBX (a command, SSH, a Windows service or a Kubernetes deployment) and run CI/CD pipelines (Azure DevOps by default, Jenkins, GitLab, GitHub Actions) from the new **Control** tab, with the actions an administrator defined in **Configuration → Control plane**. Every run asks why, runs one at a time per environment within a time limit, pauses the alerts of the environment and then waits for EBX to answer again ("EBX of prod answers again after 94 s"). Each run shows its terminal output, live, line by line; two resizable panes side by side under the actions follow the last 1000 lines of the environment's application-server console log (Tomcat, JBoss, Liberty) and of `kernel.log`, sending only the new lines; an action is duplicated, token included, with **Duplicate**; the action form fits one screen, with icon tiles for what it does and how it runs. On by default; `obs.control.enabled=false` hides and refuses it. See [Control plane](../README.md#control-plane-operators).
+- **Password rules:** administrators choose them in **Configuration → Passwords**: **Lite** (the default: any password), **Secure** (at least 12 characters with letters, digits and a special character, without the user name) or **Single sign-on** (named users sign in with their company account only; the built-in accounts keep their passwords). A password an administrator sets (a new user, a reset, a built-in account) may be simple: its owner replaces it at the next sign-in with one that follows the rules; the dialog ticks each rule green as it is met, marks the others red, and enables **Change** only when all are met. `obs.security.password-policy`. See [Users, roles and permissions](../README.md#users-roles-and-permissions).
+- **Roles add up:** a person has exactly the roles given and may do everything each allows; an operator is not also a viewer, so hiding an area from operators hides it from them.
+- **One save for users and permissions:** roles are icon toggles, users have an on/off switch, each permission is one click on an icon (read-write, read-only, hidden); every change waits in a bar that counts them, outlined in amber, and **Save changes** saves them all at once (none when one is refused); **Undo** puts them back. Adding a user is one row. See [Users, roles and permissions](../README.md#users-roles-and-permissions).
+- **Audit files:** besides **Events**, the audit trail is written to `logs/obs-audit-<date>.log`, one JSON object per line, for a security monitoring tool. It now also records expired sessions, addresses blocked after wrong passwords, changes of users, roles and permissions, and every control-plane run. See [Users, roles and permissions](../README.md#users-roles-and-permissions).
+
+**Improved**
+
+- **Faster forms:** the grey suggestion of an empty text box is taken with **Tab** (then on to the next box) or the right arrow; on Configuration, a field changed from its saved value is outlined in amber until it is saved; the Configuration tabs stay on one line, with only the open one named on narrower screens. See [Faster forms](../README.md#faster-forms).
+
+**Fixed**
+
+- **Alerts after a planned stop:** **Turn alerts on** did not end the pause of a control-plane stop, so the environment kept showing *Alerts off* for up to 24 hours. It now ends it at once; the pause also ends by itself as soon as EBX, seen stopped, answers again. See [Control plane](../README.md#control-plane-operators).
+
+**Upgrading**
+
+- Nothing to do: the `admin` and `viewer` accounts and their permissions stay as they were. The control plane is on but has no actions until an administrator adds them; to keep it off, set `obs.control.enabled=false`.
+
 ## 1.3.0
 
 **Improved**

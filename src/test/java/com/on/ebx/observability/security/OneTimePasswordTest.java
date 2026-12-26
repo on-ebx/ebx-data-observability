@@ -1,9 +1,11 @@
 package com.on.ebx.observability.security;
 
+import com.on.ebx.observability.access.UserStore;
 import com.on.ebx.observability.harness.TestEnv;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -19,7 +21,8 @@ class OneTimePasswordTest {
     @Test
     void writtenToAPrivateFileAndDeletedOnceAPasswordIsSet() throws Exception {
         try (TestEnv env = new TestEnv(dir, "obs.security.admin.user=admin\n")) {
-            ConfigUsers users = new ConfigUsers(env.config, env.secrets, PasswordEncoderFactories.createDelegatingPasswordEncoder());
+            PasswordEncoder encoder = PasswordEncoderFactories.createDelegatingPasswordEncoder();
+            ConfigUsers users = new ConfigUsers(env.config, env.secrets, encoder, new UserStore(env.config, encoder));
             Path f = users.oneTimeFile();
             assertThat(f).exists();
             String text = Files.readString(f);

@@ -125,6 +125,23 @@ history stay: they are in `ebx-data-observability.properties` and `observability
 
 ## Release notes
 
+### 2.0.0
+
+- **New:** three roles (administrator, operator, viewer), named users with hashed passwords, and per-screen permissions
+  (read-write, read-only, hidden) enforced by the server: **Configuration → Users and permissions**.
+- **New:** password rules (Configuration → Passwords): lite (default), secure or single sign-on only; a password an
+  administrator sets may be simple and is replaced at its owner's next sign-in. All changes of the Users and permissions
+  screen are saved at once, with changed values outlined. A person with several roles may do what each allows.
+- **Improved:** suggestions in text boxes are taken with Tab or the right arrow; changed fields are outlined until saved;
+  the Configuration tabs stay on one line.
+- **New:** the control plane: operators start, stop or restart EBX and run CI/CD pipelines (Azure DevOps, Jenkins,
+  GitLab, GitHub) from the **Control** tab, with a reason; alerts are paused and EBX's return is followed. On by default;
+  `obs.control.enabled=false` turns it off. Each run shows its terminal output live; the Control tab also tails the
+  application server's console log and kernel.log side by side, in resizable panes (last 1000 lines); actions can be duplicated.
+- **New:** sign-ins, sign-outs, expired sessions and every change also go to daily `logs/obs-audit-<date>.log` files.
+- **Upgrading:** nothing to do; the `admin` and `viewer` accounts keep working. Give operators a user, or set
+  `obs.security.operator.password`.
+
 ### 1.3.0
 
 - **Improved:** the guided setup's address is `/ebx-observability/setup`; `/startup` and `setup.html` send you on to it.

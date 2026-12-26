@@ -1,5 +1,11 @@
 package com.on.ebx.observability.api;
 
+import com.on.ebx.observability.access.BuiltInAccounts;
+import com.on.ebx.observability.access.LocalUser;
+import com.on.ebx.observability.access.PasswordRules;
+import com.on.ebx.observability.access.Permissions;
+import com.on.ebx.observability.access.Role;
+import com.on.ebx.observability.access.UserStore;
 import com.on.ebx.observability.ai.SummaryService;
 import com.on.ebx.observability.alert.Alert;
 import com.on.ebx.observability.alert.AlertEngine;
@@ -9,6 +15,7 @@ import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.config.ConfigValidator;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.notify.NotificationService;
+import com.on.ebx.observability.security.SsoRoles;
 import com.on.ebx.observability.security.SsoState;
 import com.on.ebx.observability.store.ObsStore;
 import com.on.ebx.observability.store.StoredEvent;
@@ -35,6 +42,8 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** Read API behind the live dashboard (viewer role), plus "check now". */
@@ -50,10 +59,17 @@ public class ApiController {
     private final SummaryService summary;
     private final NotificationService notifier;
     private final SsoState sso;
+    private final Permissions permissions;
+    private final UserStore users;
+    private final BuiltInAccounts builtIn;
     private final ObjectMapper mapper;
 
     public ApiController(ConfigService config, ConfigValidator validator, CollectorService collector, AlertEngine alerts,
-                         ObsStore store, SummaryService summary, NotificationService notifier, SsoState sso, ObjectMapper mapper) {
+                         ObsStore store, SummaryService summary, NotificationService notifier, SsoState sso, ObjectMapper mapper,
+                         Permissions permissions, UserStore users, BuiltInAccounts builtIn) {
+        this.builtIn = builtIn;
+        this.permissions = permissions;
+        this.users = users;
         this.sso = sso;
         this.mapper = mapper;
         this.config = config;
@@ -315,9 +331,23 @@ public class ApiController {
         List<String> roles = auth.getAuthorities().stream().map(GrantedAuthority::getAuthority).toList();
         ObsConfig.Sso saved = config.get().getSecurity().getSso();
         Map<String, Object> out = new LinkedHashMap<>();
+        Set<Role> held = Role.of(auth);
         out.put("user", auth.getName());
-        out.put("admin", roles.contains("ROLE_ADMIN"));
+        out.put("admin", held.contains(Role.ADMIN));
+        out.put("operator", held.contains(Role.OPERATOR));
         out.put("roles", roles);
+        // what the screen shows and lets this person change, per area (the server enforces the same: AreaFilter)
+        out.put("areas", permissions.areas(held));
+        out.put("control", config.get().getControl().isEnabled() && held.contains(Role.OPERATOR));
+        // a named user (their own password, changed in the screen), and whether an administrator chose it
+        Optional<LocalUser> named = users.find(auth.getName());
+        boolean withPassword = !(auth instanceof SsoRoles.SsoAuthentication);
+        boolean builtInAccount = withPassword && named.isEmpty() && builtIn.find(auth.getName()).isPresent();
+        out.put("localUser", withPassword && (builtInAccount || named.isPresent() && !PasswordRules.SSO.equals(users.policy())));
+        String rules = builtInAccount && PasswordRules.SSO.equals(users.policy()) ? PasswordRules.LITE : users.policy();
+        out.put("passwordRule", PasswordRules.describe(rules));
+        out.put("passwordPolicy", rules);
+        out.put("mustChangePassword", withPassword && (named.isPresent() ? named.get().mustChangePassword() : builtInAccount && builtIn.mustChange(auth.getName())));
         boolean ssoOn = sso.active(saved);
         out.put("sso", ssoOn ? saved.effectiveType() : null);
         out.put("signOut", canSignOut(req));

@@ -23,6 +23,14 @@ The dashboard and configuration screens are written as native ES modules, one fi
 | `uikit.js` | Building blocks of the sober screens (Data health, Alerts and Notifications): icon badges, avatars, the form dialog, toggle chips, sections that open one at a time; styles in `uikit.css` |
 | `datahealth.js` (Data health: choose data from EBX, watched tables as cards) · `settings.js` (Monitoring: Standard or Advanced, its sections and Save) · `notify.js` (Alerts and Notifications: load, save, destinations, section summaries) with `notifyroutes.js` (who gets what), `notifywizard.js` (the add-destination wizard), `notifyflow.js` (names and looks of kinds and destinations, its sections), `notifyplus.js` (people and on-call rotas), `notifytimes.js` (maintenance windows, delivery options) and `notifytools.js` (who would get this, preview, sample, delivery log, noise report) · `aisetup.js` (AI form) with `aipresets.js` (providers), `aimodels.js` (model picker), `aistatus.js` (status and budget) and `aiwizard.js` (step-by-step set-up) · `failover.js` · `sso.js` · `server.js` · `secrets.js` · `rawfile.js` | One Configuration tab each |
 | `wizard.js` | Environment wizard, including finding EBX on this machine |
+| `access.js` | What this person may see and change: the permission of each screen area (`/api/v1/me` `areas`) applied to the tabs, the Configuration panes and anything with `data-area`; read-only areas get a note and no change buttons (`area-ro`) |
+| `users.js` · `permissions.js` | Configuration → Users and permissions: users (role toggles, on/off) and built-in accounts, and the permission icons of each role per screen area, all saved at once with **Save changes** (`PUT /api/v1/admin/access`) |
+| `pwdrules.js` | Configuration → Passwords, first panel: the password rules (lite, secure, single sign-on) |
+| `fieldhints.js` | Every text box: Tab or the right arrow takes the grey suggestion; on Configuration and in dialogs, a field changed from its saved value is outlined until saved (`obs:saved`, sent by `core.js` after a save) |
+| `mypassword.js` | A named user's own password: the key in the top bar, and the dialog that opens by itself when an administrator chose the password |
+| `control.js` · `controlsetup.js` | The Control tab (operators: actions; runs with their terminal output shown and followed line by line); Configuration → Control plane (administrators: on or off, time limits, actions, Duplicate) |
+| `actionform.js` | Configuration → Control plane, the action form: icon tiles for what it does and how it runs, the chosen way's fields in three columns, More options folded; one screen, no scrolling |
+| `ctllogs.js` | The Control tab's EBX logs: application-server console and `kernel.log` side by side, resizable (bar between them, edge below, remembered); one request every 3 s for both, only the new lines appended, 1000 lines kept per pane |
 
 ## How the browser gets them
 

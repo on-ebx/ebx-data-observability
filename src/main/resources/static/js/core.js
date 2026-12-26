@@ -111,6 +111,10 @@ export function toast(msg, err) {
   clearTimeout(toast.h);
   toast.h = setTimeout(function () { t.className = 'toast hidden'; }, err ? 7000 : 3500);
 }
+/** A call that saves settings (not a test, a preview or a question): fields stop showing as changed after it. */
+function savedBy(method, url) {
+  return method === 'PUT' || method === 'DELETE' || (method === 'POST' && !/(test|check|sample|models|preview|summary|explain|collect|discover|encrypt|run)(\/|\?|$)/.test(url));
+}
 export function api(method, url, body) {
   var opts = { method: method, headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' };
   if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
@@ -121,6 +125,7 @@ export function api(method, url, body) {
       // single sign-on session ended: reload, which signs in again through the identity provider
       if (r.status === 401 && state.me && state.me.sso) { location.reload(); }
       if (!r.ok) throw new Error((data && data.error) || ('HTTP ' + r.status));
+      if (savedBy(method, url)) document.dispatchEvent(new CustomEvent('obs:saved'));
       return data;
     });
   });

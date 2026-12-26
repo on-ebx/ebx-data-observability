@@ -14,7 +14,13 @@ Keep them all up to date when a convention changes.
 - **Nothing fails silently:** every error, check and script says what happened and what to do.
 - **Small modules:** a new area is a new small module; no file over 800 lines, no method over 80.
 - **Works the same on Windows, Linux and macOS**, and builds without warnings in Maven and Eclipse.
-
+- **Act only when asked (2.0.0 and later):** watching never changes EBX. The control plane is the one place that
+  acts (start, stop, restart, CI/CD pipelines): only actions an administrator defined, run by an Operator who asked,
+  one at a time per environment, with a time limit, recorded in the audit trail. `obs.control.enabled=false` hides
+  and refuses it entirely.
+- **Least privilege:** every screen area and endpoint has a permission (read-write, read-only or hidden) checked by
+  the server; the screen only follows it. At least one administrator always remains.
+  
 ## What this is
 
 An ON EBX accelerator: a standalone Spring Boot service that watches one or many EBX environments from the outside

@@ -11,7 +11,9 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.Map;
+import java.util.NoSuchElementException;
 
 /**
  * One answer for every problem of the REST API: {"error": "what to do"} with the status that says whose problem it is.
@@ -21,7 +23,8 @@ import java.util.Map;
  *   <li>IllegalArgumentException: 400, the request (a value, a missing field) must change;</li>
  *   <li>SecurityException: 403;</li>
  *   <li>IllegalStateException: 409, not possible in the current state (try again, or change something first);</li>
- *   <li>IOException: 500, a file could not be read or written.</li>
+ *   <li>NoSuchElementException: 404, what was asked for does not exist (or is switched off);</li>
+ *   <li>IOException, UncheckedIOException: 500, a file could not be read or written.</li>
  * </ul>
  */
 @RestControllerAdvice(basePackages = "com.on.ebx.observability")
@@ -49,6 +52,17 @@ public class ApiErrors {
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<Map<String, Object>> conflict(IllegalStateException e) {
         return error(HttpStatus.CONFLICT, e.getMessage());
+    }
+
+    @ExceptionHandler(NoSuchElementException.class)
+    public ResponseEntity<Map<String, Object>> notFound(NoSuchElementException e) {
+        return error(HttpStatus.NOT_FOUND, e.getMessage());
+    }
+
+    @ExceptionHandler(UncheckedIOException.class)
+    public ResponseEntity<Map<String, Object>> uncheckedIo(UncheckedIOException e) {
+        LOG.warn("File problem: {}", e.toString());
+        return error(HttpStatus.INTERNAL_SERVER_ERROR, e.getMessage());
     }
 
     @ExceptionHandler(IOException.class)

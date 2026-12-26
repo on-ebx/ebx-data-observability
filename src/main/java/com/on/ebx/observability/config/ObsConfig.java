@@ -44,6 +44,8 @@ public class ObsConfig {
     private Metrics metrics = new Metrics();
     private Theme theme = new Theme();
     private Security security = new Security();
+    /** The control plane: start, stop, restart EBX and CI/CD pipelines, run by the Operator role (obs.control.*). */
+    private ControlOptions control = new ControlOptions();
     private Store store = new Store();
     /** How passwords are written in this file: plain (default, easy testing) or encrypted (ENC(...)). */
     private Secrets secrets = new Secrets();
@@ -945,8 +947,23 @@ public class ObsConfig {
     }
 
     public static class Security {
+        public static final List<String> PASSWORD_POLICIES = List.of("lite", "secure", "sso");
         private Account admin = new Account("admin");
         private Account viewer = new Account("viewer");
+        /** The built-in operator account (control plane); off while it has no password. */
+        private Account operator = new Account("operator");
+        /**
+         * Permissions per role and screen area that differ from the defaults: role id (admin, operator, viewer) to
+         * area id (overview, config-envs...) to rw, ro or hidden. See access/Permissions.
+         */
+        private Map<String, Map<String, String>> permissions = new LinkedHashMap<>();
+        /**
+         * The rules for the passwords people choose: lite (default: any password), secure (12 characters or more, with
+         * letters, digits and a special character, without the user name) or sso (named users sign in with single
+         * sign-on only; the built-in accounts keep their passwords). A password an administrator sets may be simple:
+         * the person replaces it with one that follows the rules at their next sign-in.
+         */
+        private String passwordPolicy = "lite";
         /** Single sign-on with OIDC or SAML 2.0 (obs.security.sso.*). Applied at start. */
         private Sso sso = new Sso();
         /** Sites allowed to show the dashboard in a frame (obs.security.embed.*). */
@@ -956,6 +973,17 @@ public class ObsConfig {
         public void setAdmin(Account admin) { this.admin = admin; }
         public Account getViewer() { return viewer; }
         public void setViewer(Account viewer) { this.viewer = viewer; }
+        public Account getOperator() { return operator; }
+        public void setOperator(Account operator) { this.operator = operator; }
+        public String getPasswordPolicy() { return passwordPolicy; }
+        public void setPasswordPolicy(String passwordPolicy) { this.passwordPolicy = passwordPolicy; }
+        /** lite, secure or sso (lower case); anything else is lite. */
+        public String effectivePasswordPolicy() {
+            String p = passwordPolicy == null ? "" : passwordPolicy.trim().toLowerCase(Locale.ROOT);
+            return PASSWORD_POLICIES.contains(p) ? p : "lite";
+        }
+        public Map<String, Map<String, String>> getPermissions() { return permissions; }
+        public void setPermissions(Map<String, Map<String, String>> permissions) { this.permissions = permissions; }
         public Sso getSso() { return sso; }
         public void setSso(Sso sso) { this.sso = sso; }
         public Embed getEmbed() { return embed; }
@@ -1039,6 +1067,10 @@ public class ObsConfig {
         private String adminUsers;
         /** login ids that may view, comma separated; * = everyone who signs in. Nobody else gets in. */
         private String viewerUsers;
+        /** login ids that are operators (control plane), comma separated */
+        private String operatorUsers;
+        /** groups whose members are operators, comma separated */
+        private String operatorGroups;
         /** single sign-on is in use (after a successful test sign-in); false = loaded for testing only */
         private boolean enabled;
         /**
@@ -1094,6 +1126,10 @@ public class ObsConfig {
         public String getViewerUsers() { return viewerUsers; }
         public void setViewerUsers(String viewerUsers) { this.viewerUsers = viewerUsers; }
         public String getAdminUsers() { return adminUsers; }
+        public String getOperatorUsers() { return operatorUsers; }
+        public void setOperatorUsers(String operatorUsers) { this.operatorUsers = operatorUsers; }
+        public String getOperatorGroups() { return operatorGroups; }
+        public void setOperatorGroups(String operatorGroups) { this.operatorGroups = operatorGroups; }
         public void setAdminUsers(String adminUsers) { this.adminUsers = adminUsers; }
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
@@ -1741,6 +1777,8 @@ public class ObsConfig {
     public Theme getTheme() { return theme; }
     public void setTheme(Theme theme) { this.theme = theme; }
     public Security getSecurity() { return security; }
+    public ControlOptions getControl() { return control; }
+    public void setControl(ControlOptions control) { this.control = control; }
     public void setSecurity(Security security) { this.security = security; }
     public Server getServer() { return server; }
     public void setServer(Server server) { this.server = server; }

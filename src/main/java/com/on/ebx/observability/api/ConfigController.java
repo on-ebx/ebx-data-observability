@@ -1,5 +1,8 @@
 package com.on.ebx.observability.api;
 
+import com.on.ebx.observability.access.Area;
+import com.on.ebx.observability.access.Permissions;
+import com.on.ebx.observability.access.Role;
 import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.config.ConfigValidator;
 import com.on.ebx.observability.config.ObsConfig;
@@ -17,10 +20,12 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 import static com.on.ebx.observability.api.Forms.blank;
 
@@ -33,12 +38,15 @@ import static com.on.ebx.observability.api.Forms.blank;
 public class ConfigController {
 
     private final ConfigService config;
+    private final Permissions permissions;
     private final ConfigValidator validator;
     private final ConfigView view;
     private final SecretResolver secrets;
     private final SecretsGuard guard;
 
-    public ConfigController(ConfigService config, ConfigValidator validator, ConfigView view, SecretResolver secrets, SecretsGuard guard) {
+    public ConfigController(ConfigService config, ConfigValidator validator, ConfigView view, SecretResolver secrets, SecretsGuard guard,
+                            Permissions permissions) {
+        this.permissions = permissions;
         this.config = config;
         this.validator = validator;
         this.view = view;
@@ -51,6 +59,17 @@ public class ConfigController {
     public ConfigView.Overview overview(Authentication who) {
         ConfigView.Overview out = view.overview();
         return isAdmin(who) ? out : out.forViewer();
+    }
+
+    /** Each setting may be changed only in a screen area that is read-write for this person (Users and permissions). */
+    private void writable(Collection<String> keys, Authentication who) {
+        Set<Role> roles = Role.of(who);
+        for (String k : keys) {
+            Area area = Area.forSetting(k == null ? "" : k.trim());
+            if (area != null && !permissions.level(roles, area).canChange()) {
+                throw new SecurityException(area.title() + " is read-only for your role: " + k + " cannot be changed.");
+            }
+        }
     }
 
     static boolean isAdmin(Authentication who) {
@@ -76,14 +95,15 @@ public class ConfigController {
     /** Keys the configuration screens may change directly. */
     private static final List<String> EDITABLE = List.of("obs.interval", "obs.data-interval", "obs.thresholds.", "obs.environments.",
             "obs.alerts.", "obs.mail.", "obs.ai.", "obs.failover.", "obs.full.", "obs.metrics.", "obs.store.", "obs.edition", "obs.secrets.", "obs.workers",
-            "obs.server.", "obs.logging.", "obs.security.sso.", "obs.security.embed.");
+            "obs.server.", "obs.logging.", "obs.security.sso.", "obs.security.embed.", "obs.security.operator.", "obs.security.password-policy", "obs.control.");
 
     /** Changes several settings at once (Configuration screens); validated before the file is written. */
     @PutMapping("/config/values")
-    public Map<String, Object> setValues(@RequestBody Map<String, String> values) throws IOException {
+    public Map<String, Object> setValues(@RequestBody Map<String, String> values, Authentication who) throws IOException {
         if (values == null || values.isEmpty()) {
             throw new IllegalArgumentException("Nothing to change.");
         }
+        writable(values.keySet(), who);
         Map<String, String> clean = new LinkedHashMap<>();
         for (Map.Entry<String, String> e : values.entrySet()) {
             String k = e.getKey() == null ? "" : e.getKey().trim();

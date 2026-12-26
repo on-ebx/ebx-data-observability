@@ -12,9 +12,13 @@ import { openWizard } from './wizard.js';
 import { alertingButton, alertsOffText, wireAlerting } from './alerting.js';
 import { loadNotify } from './notify.js';
 import { renderMonitoring } from './settings.js';
+import { visiblePane } from './access.js';
+import { loadUsers } from './users.js';
+import { loadControlSetup } from './controlsetup.js';
 
 // ------------------------------------------------------------------ configuration
 function cfgPane(name) {
+  name = visiblePane(name) || name;
   state.cfgPane = name;
   document.querySelectorAll('#cfgNav [data-cfg]').forEach(function (b) { b.classList.toggle('on', b.dataset.cfg === name); });
   document.querySelectorAll('[data-cfgpane]').forEach(function (p) { p.classList.toggle('hidden', p.dataset.cfgpane !== name); });
@@ -22,6 +26,8 @@ function cfgPane(name) {
   if (name === 'file' && !$('raw').value) $('rawLoad').click();
   if (name === 'secrets') loadSecrets();
   if (name === 'server') loadServer();
+  if (name === 'users') loadUsers();
+  if (name === 'control') loadControlSetup();
 }
 export function val(id) { return $(id).value.trim(); }
 export function saveValues(values, msg) {

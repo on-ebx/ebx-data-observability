@@ -80,6 +80,13 @@ public class AlertingController {
             text = "Alerts of " + in.displayName() + " switched off by " + by
                     + (h == null ? " until switched on again" : " for " + h + " h") + (al.getOffReason() == null ? "" : ": " + al.getOffReason()) + ".";
         }
+        // switching alerts on or off by hand also ends a pause of the control plane (a planned start, stop or restart):
+        // what the administrator chose applies at once
+        boolean wasPaused = alerts.paused(in.getId());
+        alerts.resume(in.getId());
+        if (wasPaused && body.enabled()) {
+            text = text.substring(0, text.length() - 1) + "; the pause of the planned control-plane action ends too.";
+        }
         ObsConfig.Instance copy = in;
         copy.setAlerting(al);
         list.set(list.indexOf(in), copy);

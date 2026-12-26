@@ -6,21 +6,25 @@ import { loadAlerts } from './alerts.js';
 import { loadEvents } from './events.js';
 import { loadKnown } from './known.js';
 import { loadViews } from './views.js';
+import { visibleTab } from './access.js';
+import { loadControl } from './control.js';
 
 // ------------------------------------------------------------------ zoom
 export var zoom = Number(store('obs.zoom')) || 1;
 function applyZoom() { document.documentElement.style.setProperty('--zoom', zoom); store('obs.zoom', String(zoom)); }
 // ------------------------------------------------------------------ navigation
 export function show(tab) {
+  tab = visibleTab(tab);
   state.tab = tab;
   document.body.dataset.tab = tab;
   document.querySelectorAll('.sub a.tab').forEach(function (a) { a.classList.toggle('active', a.dataset.tab === tab); });
-  ['overview', 'views', 'alerts', 'events', 'known', 'config'].forEach(function (v) { $('view-' + v).classList.toggle('hidden', v !== tab); });
+  ['overview', 'views', 'alerts', 'events', 'known', 'control', 'config'].forEach(function (v) { $('view-' + v).classList.toggle('hidden', v !== tab); });
   if (tab === 'views') loadViews();
   if (tab === 'alerts') loadAlerts();
   if (tab === 'events') loadEvents();
   if (tab === 'known') loadKnown();
   if (tab === 'config') loadConfig();
+  if (tab === 'control') loadControl();
 }
 
 /** Wiring done once at start (event handlers, timers); main.js calls it. */

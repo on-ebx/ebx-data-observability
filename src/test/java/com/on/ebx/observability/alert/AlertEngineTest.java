@@ -360,4 +360,28 @@ class AlertEngineTest {
         });
         assertThat(AlertEngine.idleTransactionCandidates("prod", null, th)).isEmpty();
     }
+
+    @Test
+    void aPlannedStopPausesAlertsUntilEbxIsBackOrAlertsAreTurnedOn() {
+        Instant later = Instant.now().plusSeconds(3600);
+        env.alerts.pause("prod", "neel", "Planned stop (control plane): patch", later, true);
+        Snapshot stillUp = snapshot("UP");
+        env.alerts.evaluate(cfg(), prod(), stillUp, List.of());
+        assertThat(env.alerts.paused("prod")).as("still answering while it stops: the pause stays").isTrue();
+        Snapshot down = snapshot("UNREACHABLE");
+        env.alerts.evaluate(cfg(), prod(), down, List.of());
+        assertThat(down.getAlertsOff()).as("stopped on purpose: no alert").isNotNull();
+        assertThat(env.alerts.open()).isEmpty();
+        env.alerts.evaluate(cfg(), prod(), snapshot("UP"), List.of());
+        assertThat(env.alerts.paused("prod")).as("back up: alerts apply again").isFalse();
+        Snapshot downAgain = snapshot("UNREACHABLE");
+        env.alerts.evaluate(cfg(), prod(), downAgain, List.of());
+        assertThat(downAgain.getAlertsOff()).isNull();
+
+        env.alerts.pause("prod", "neel", "Planned stop (control plane): patch", later, true);
+        env.alerts.resume("prod");
+        Snapshot afterOn = snapshot("UNREACHABLE");
+        env.alerts.evaluate(cfg(), prod(), afterOn, List.of());
+        assertThat(afterOn.getAlertsOff()).as("turned on by hand: the pause is over").isNull();
+    }
 }

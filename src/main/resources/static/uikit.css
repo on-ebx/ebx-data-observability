@@ -29,11 +29,11 @@
 .navatar.sm { width: 28px; height: 28px; font-size: 11px; }
 
 /* ---- buttons, links and choices in this screen and its dialogs */
-:is(.nui, dialog.nwiz, dialog.nform, #myNotify, #myAction) button:not(.secondary):not(.danger):not(.link):not(.nsvcb):not(.naddtile):not(.nkind) {
+:is(.nui, dialog.nwiz, dialog.nform, #myNotify, #myAction) button:not(.secondary):not(.danger):not(.link):not(.nsvcb):not(.naddtile):not(.nkind):not(.roletog):not(.permbtn) {
   background: var(--n-accent); border-color: var(--n-accent); color: #fff; }
-:is(.nui, dialog.nwiz, dialog.nform, #myNotify, #myAction) button:not(.secondary):not(.danger):not(.link):not(.nsvcb):not(.naddtile):not(.nkind):hover:not(:disabled) {
+:is(.nui, dialog.nwiz, dialog.nform, #myNotify, #myAction) button:not(.secondary):not(.danger):not(.link):not(.nsvcb):not(.naddtile):not(.nkind):not(.roletog):not(.permbtn):hover:not(:disabled) {
   background: var(--n-accent-hover); border-color: var(--n-accent-hover); }
-:is(.nui, dialog.nwiz, dialog.nform, #myNotify, #myAction) button:not(.secondary):not(.danger):not(.link):not(.nsvcb):not(.naddtile):not(.nkind) svg.i { color: #fff; }
+:is(.nui, dialog.nwiz, dialog.nform, #myNotify, #myAction) button:not(.secondary):not(.danger):not(.link):not(.nsvcb):not(.naddtile):not(.nkind):not(.roletog):not(.permbtn) svg.i { color: #fff; }
 :is(.nui, dialog.nform) button.danger { border-color: #D9B3B3; color: var(--n-crit); }
 :is(.nui, dialog.nform) button.danger svg.i { color: var(--n-crit); }
 :is(.nui, dialog.nform) button.link, .nui .nmail summary { color: var(--n-accent); }
@@ -180,3 +180,134 @@ button.mynotify { margin-right: 6px; }
   #nSave { margin-left: auto; }
 }
 @media (prefers-reduced-motion: reduce) { .ntog input, .ntog input::after, .nchev { transition: none; } }
+
+/* ---- access: read-only areas, users, permissions, control plane (access.js, users.js, permissions.js, control*.js) */
+.ronote { margin: 0 0 10px; padding: 6px 10px; border-radius: 8px; background: var(--n-accent-soft); color: var(--n-accent); font-size: 13px; }
+.area-ro .admin-only, .area-ro button:not(.secondary):not(.small):not([data-read]) { display: none !important; }
+.area-ro :is(input, select, textarea):not([type=search]) { pointer-events: none; opacity: .7; }
+.top .mypwd { margin-left: 6px; }
+.ncard.off { opacity: .65; }
+.permtable td, .permtable th { padding: 4px 8px; white-space: nowrap; }
+.permtable tr.permsub td:first-child { padding-left: 22px; }
+.perm { font-size: 12px; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--line); min-width: 104px; }
+.perm.fixed { display: inline-block; border-style: dashed; color: var(--muted); }
+.perm-rw { background: #EAF4EE; }
+.perm-ro { background: var(--n-accent-soft); }
+.perm-hidden { background: var(--off-bg); color: var(--muted); }
+.ctlgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.ctlrun { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin: 6px 0; }
+.ctlrun .ndetail { white-space: pre-wrap; font-family: var(--mono, monospace); font-size: 12px; max-height: 180px; overflow: auto; }
+.ctlstate { font-weight: 700; }
+.ctlstate.RUNNING, .ctlstate.WAITING { color: var(--n-warn); }
+.ctlstate.DONE { color: var(--n-ok); }
+.ctlstate.FAILED, .ctlstate.TIMED_OUT { color: var(--n-crit); }
+
+/* ---- one-line Configuration tabs: icons with labels, only the open one labelled on narrow screens */
+.cfgnav { flex-wrap: nowrap; overflow-x: auto; gap: 2px; border-bottom: 1px solid var(--line); scrollbar-width: thin; }
+.cfgnav button { flex: 0 0 auto; white-space: nowrap; background: transparent; border: 0; border-bottom: 3px solid transparent; border-radius: 0; padding: 8px 10px; color: var(--text); }
+.cfgnav button:hover { background: var(--n-accent-soft); }
+.cfgnav button.on { background: transparent; color: var(--sub); border-bottom-color: var(--sub); font-weight: 700; }
+.cfgnav button.on svg.i { color: var(--sub); }
+@media (max-width: 1400px) { .cfgnav button:not(.on) .lbl { display: none; } .cfgnav button { padding: 8px 9px; } }
+/* ---- fields changed from the saved value, and suggestions */
+.chgfield, .chgval { box-shadow: 0 0 0 2px #E0A526 !important; background-color: #FFF7E3 !important; }
+label.chgfield { border-radius: 8px; }
+/* ---- Users and permissions: save bar, roles as icon toggles, on/off switch, permission icons */
+.accbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.accbar.dirty { border-color: #E0A526; background: #FFF7E3; }
+.acccount { font-weight: 700; }
+.mode:has(input:checked) { border-color: var(--main); background: var(--main-soft); }
+.mode svg.i { margin-right: 4px; vertical-align: -2px; }
+.accnew { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 10px; }
+.accnew input { flex: 1 1 160px; max-width: 260px; }
+.roles { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.roletog { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--panel); color: var(--muted); font-size: 12px; }
+.roletog.on { border-color: var(--n-accent); background: var(--n-accent-soft); color: var(--n-accent); font-weight: 700; }
+.roletog:disabled { cursor: default; opacity: .8; }
+.roletog:not(.on):disabled { display: none; }
+.usertable td { padding: 6px 8px; vertical-align: middle; }
+.usertable tr.off td:first-child { opacity: .55; }
+.usertable td.acts { white-space: nowrap; text-align: right; }
+.uname { display: inline-flex; align-items: center; gap: 8px; }
+.switch { position: relative; display: inline-block; width: 38px; height: 22px; margin: 0; cursor: pointer; }
+.switch input { opacity: 0; width: 0; height: 0; }
+.switch span { position: absolute; inset: 0; border-radius: 22px; background: #C9CCD6; transition: background .15s; }
+.switch span::before { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.switch input:checked + span { background: var(--n-ok); }
+.switch input:checked + span::before { transform: translateX(16px); }
+.switch input:disabled + span { opacity: .5; cursor: not-allowed; }
+.permseg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.permbtn { border: 0; border-radius: 0; padding: 4px 8px; background: var(--panel); color: var(--muted); min-width: 0; }
+.permbtn + .permbtn { border-left: 1px solid var(--line); }
+.permbtn.on.perm-rw { background: #DDEFE3; color: var(--n-ok); }
+.permbtn.on.perm-ro { background: var(--n-accent-soft); color: var(--n-accent); }
+.permbtn.on.perm-hidden { background: #ECEDF1; color: #555A66; }
+.permbtn.on svg.i { color: inherit; }
+.permbtn.on { box-shadow: inset 0 -2px 0 currentColor; font-weight: 700; }
+.permfix { display: inline-flex; padding: 4px 8px; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); }
+.permlegend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; }
+.permlegend > span { display: inline-flex; align-items: center; gap: 4px; }
+/* ---- the password rules while choosing a new password (mypassword.js) */
+.pwdrules { list-style: none; margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--n-row); display: grid; gap: 4px; }
+.pwdrules li { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.pwdrules li.ok, .pwdrules li.ok svg.i { color: var(--n-ok); }
+.pwdrules li.bad, .pwdrules li.bad svg.i { color: var(--n-crit); font-weight: 700; }
+.pwdrules li.ok span { text-decoration: none; }
+input.pwdbad { border-color: var(--n-crit) !important; box-shadow: 0 0 0 2px #F3D6D6; }
+input.pwdok { border-color: var(--n-ok) !important; box-shadow: 0 0 0 2px #D6EEDD; }
+/* ---- the terminal of a control-plane run (control.js) */
+.termbox { margin-top: 6px; }
+.termbox summary { cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--n-accent); }
+.termlive { font-size: 11px; font-weight: 700; color: #fff; background: var(--n-ok); border-radius: 999px; padding: 1px 7px; animation: termpulse 1.6s ease-in-out infinite; }
+@keyframes termpulse { 50% { opacity: .55; } }
+.termbar { display: flex; justify-content: flex-end; margin: 4px 0; }
+.term { margin: 0; padding: 10px 12px; min-height: 80px; max-height: 360px; overflow: auto; background: #0F1420; color: #D7DEE8;
+  border-radius: 8px; font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; white-space: pre-wrap; word-break: break-word; }
+.term .tcmd { color: #7FD1FF; font-weight: 700; }
+.term .tinfo { color: #F2C94C; }
+.term .terr { color: #FF8A80; }
+.logrow { align-items: center; gap: 8px; flex-wrap: wrap; }
+.logrow select { max-width: 220px; }
+/* ---- EBX logs side by side (ctllogs.js): a bar between the panes and an edge below them resize them */
+.logsplit { display: grid; grid-template-columns: var(--left, 50%) 10px minmax(0, 1fr); grid-template-rows: var(--h, 420px) 12px; }
+.logpane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.logpanehead { display: flex; align-items: center; gap: 6px; padding: 0 2px 4px; min-width: 0; }
+.logpanehead .hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.logterm { flex: 1; min-height: 0; max-height: none; contain: content; }
+.logterm > div { min-height: 1.5em; }
+.logdivider { cursor: col-resize; position: relative; touch-action: none; }
+.logdivider::before { content: ""; position: absolute; top: 28px; bottom: 0; left: 3px; width: 4px; border-radius: 2px; background: var(--line); }
+.logdivider:hover::before, .logdivider:focus-visible::before { background: var(--n-accent); }
+.loggrip { grid-column: 1 / -1; cursor: row-resize; position: relative; touch-action: none; }
+.loggrip::before { content: ""; position: absolute; left: 50%; top: 4px; width: 60px; height: 4px; margin-left: -30px; border-radius: 2px; background: var(--line); }
+.loggrip:hover::before, .loggrip:focus-visible::before { background: var(--n-accent); }
+body.log-resizing, body.log-resizing * { user-select: none; }
+@media (max-width: 900px) {
+  .logsplit { grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--h, 420px) var(--h, 420px) 12px; }
+  .logdivider { display: none; }
+}
+/* ---- the action form (actionform.js): wide, no scrolling, icon tiles */
+dialog.afdlg { width: min(1040px, 96vw); max-width: 96vw; max-height: 94vh; }
+dialog.afdlg .field { margin: 0; }
+dialog.afdlg .field label { margin-bottom: 3px; }
+.afrow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; margin: 6px 0; }
+.afgroup { display: flex; align-items: center; gap: 10px; margin: 8px 0 4px; flex-wrap: wrap; }
+.aflabel { width: 104px; flex: 0 0 104px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.aftiles { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
+.aftile { position: relative; display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 6px 12px; border: 1.5px solid var(--line); border-radius: 10px;
+  cursor: pointer; font-size: 13px; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--text); background: var(--panel); }
+.aftile input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.aftile:hover { border-color: var(--n-accent-line); }
+.aftile:has(input:checked) { border-color: var(--n-accent); background: var(--n-accent-soft); color: var(--n-accent); font-weight: 700; }
+.aftile:has(input:focus-visible) { outline: 2px solid var(--n-accent); outline-offset: 2px; }
+.aftile svg.i { color: inherit; }
+.afhow { flex-basis: 100%; margin-left: 114px; display: flex; align-items: center; gap: 6px; }
+.afmore { margin-top: 6px; }
+.afmore summary { cursor: pointer; display: inline-flex; align-items: center; gap: 6px; color: var(--n-accent); font-size: 13px; }
+.afmore .aftiles { flex-wrap: nowrap; }
+.afmore textarea { min-height: 54px; }
+@media (max-width: 760px) {
+  .afrow { grid-template-columns: minmax(0, 1fr); }
+  .aflabel { flex-basis: 100%; }
+  .afhow { margin-left: 0; }
+}

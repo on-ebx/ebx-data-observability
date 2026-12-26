@@ -255,6 +255,18 @@ public class ConfigService {
         edit("obs.ignore[", block, "Known issues: ignore rules (counted, never alerted)");
     }
 
+    /** Writes the actions of the control plane (obs.control.actions[...]), keeping the rest of the file as written. */
+    public synchronized void saveControlActions(List<ControlOptions.Action> actions) throws IOException {
+        List<String> block = new ArrayList<>();
+        for (int i = 0; i < actions.size(); i++) {
+            block.addAll(ControlOptions.lines(i, actions.get(i)));
+            if (i < actions.size() - 1) {
+                block.add("");
+            }
+        }
+        edit("obs.control.actions[", block, "Control plane: actions the Operator role runs (start, stop, restart EBX, CI/CD pipelines)");
+    }
+
     /** Sets several keys in one write; a null or blank value removes the key. Validates before saving. */
     public synchronized void setValues(Map<String, String> values) throws IOException {
         List<String> lines = new ArrayList<>(List.of(readRaw().split("\\R", -1)));
@@ -479,7 +491,7 @@ public class ConfigService {
         }
     }
 
-    static String duration(Duration d) {
+    public static String duration(Duration d) {
         if (d == null) {
             return null;
         }

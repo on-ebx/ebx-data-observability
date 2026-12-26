@@ -30,14 +30,14 @@ class SsoTest {
     void onlyLoginIdsMappedToARoleGetIn() {
         SsoRoles r = roles("jane.doe@company.com, ops", "joe, ann@company.com", null, null);
         // by user name or e-mail, ignoring case
-        assertThat(r.decide("jdoe", Map.of("email", "Jane.Doe@company.com")).roles()).containsExactly("ADMIN", "VIEWER");
-        assertThat(r.decide("OPS", Map.of()).roles()).containsExactly("ADMIN", "VIEWER");
+        assertThat(r.decide("jdoe", Map.of("email", "Jane.Doe@company.com")).roles()).containsExactly("ADMIN");
+        assertThat(r.decide("OPS", Map.of()).roles()).containsExactly("ADMIN");
         assertThat(r.decide("joe", Map.of()).roles()).containsExactly("VIEWER");
         assertThat(r.decide("a.s", Map.of("email", "ann@company.com")).roles()).containsExactly("VIEWER");
         // anyone else: not authorized, and told their login id needs a role
         SsoRoles.Decision no = r.decide("bob", Map.of("email", "bob@company.com"));
         assertThat(no.roles()).isEmpty();
-        assertThat(no.reason()).contains("login id bob (bob@company.com) is not mapped to the admin or viewer role");
+        assertThat(no.reason()).contains("login id bob (bob@company.com) is not mapped to the admin, operator or viewer role");
         // nothing mapped at all: nobody gets in
         assertThat(roles(null, null, null, null).decide("anyone", Map.of()).roles()).isEmpty();
     }
@@ -46,13 +46,13 @@ class SsoTest {
     void starLetsEveryoneView() {
         SsoRoles r = roles("ops", "*", null, null);
         assertThat(r.decide("someone", Map.of()).roles()).containsExactly("VIEWER");
-        assertThat(r.decide("ops", Map.of()).roles()).containsExactly("ADMIN", "VIEWER");
+        assertThat(r.decide("ops", Map.of()).roles()).as("admin by login id, viewer as everyone").containsExactly("ADMIN", "VIEWER");
     }
 
     @Test
     void groupsWorkToo() {
         SsoRoles r = roles(null, null, "EBX-Obs-Admins", "EBX-Obs-Viewers");
-        assertThat(r.decide("jane", Map.of("groups", List.of("Finance", "ebx-obs-admins"))).roles()).containsExactly("ADMIN", "VIEWER");
+        assertThat(r.decide("jane", Map.of("groups", List.of("Finance", "ebx-obs-admins"))).roles()).containsExactly("ADMIN");
         assertThat(r.decide("ann", Map.of("roles", List.of("EBX-Obs-Viewers"))).roles()).containsExactly("VIEWER");
         SsoRoles.Decision no = r.decide("bob", Map.of("groups", List.of("Finance")));
         assertThat(no.roles()).isEmpty();
@@ -61,9 +61,9 @@ class SsoTest {
         // SAML attribute lists, Entra ID ids under its own claim name, LDAP distinguished names
         SsoRoles ids = roles(null, null, "ebx admins, 3f2a-11ee", null);
         assertThat(ids.decide("u1", Map.of("http://schemas.microsoft.com/ws/2008/06/identity/claims/groups", List.of("3F2A-11EE"))).roles())
-                .containsExactly("ADMIN", "VIEWER");
+                .containsExactly("ADMIN");
         assertThat(ids.decide("u2", Map.of("memberOf", List.of("CN=EBX Admins,OU=Groups,DC=company,DC=com"))).roles())
-                .containsExactly("ADMIN", "VIEWER");
+                .containsExactly("ADMIN");
     }
 
     @Test
@@ -114,5 +114,19 @@ class SsoTest {
         StandardEnvironment none = new StandardEnvironment();
         new SsoEnvironment().postProcessEnvironment(none, null);
         assertThat(none.getProperty("spring.security.oauth2.client.registration.sso.client-id")).isNull();
+    }
+
+    @Test
+    void operatorsAreMappedByLoginIdOrGroupAndMayAlsoBeAdministrators() {
+        ObsConfig.Sso s = sso("boss", null, null, null);
+        s.setOperatorUsers("ops.lead@company.com, boss");
+        s.setOperatorGroups("EBX-Ops");
+        SsoRoles r = new SsoRoles(s, e -> { });
+        assertThat(r.decide("x", Map.of("email", "ops.lead@company.com")).roles()).containsExactly("OPERATOR");
+        assertThat(r.decide("y", Map.of("groups", List.of("ebx-ops"))).roles()).containsExactly("OPERATOR");
+        assertThat(r.decide("boss", Map.of()).roles()).containsExactly("ADMIN", "OPERATOR");
+        assertThat(SsoRoles.asWho(List.of("ADMIN", "OPERATOR"))).isEqualTo("an administrator and operator");
+        assertThat(SsoRoles.asWho(List.of("VIEWER"))).isEqualTo("a viewer");
+        assertThat(r.decide("nobody", Map.of()).roles()).isEmpty();
     }
 }

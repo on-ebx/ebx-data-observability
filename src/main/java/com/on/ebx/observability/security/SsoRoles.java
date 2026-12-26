@@ -1,5 +1,6 @@
 package com.on.ebx.observability.security;
 
+import com.on.ebx.observability.access.Role;
 import com.on.ebx.observability.config.ObsConfig;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -36,7 +37,7 @@ import org.springframework.security.web.authentication.AuthenticationFailureHand
  * After a single sign-on (OIDC or SAML 2.0), gives the person this service's roles from what the identity provider
  * says about them:
  * <ul>
- *   <li>ADMIN (and VIEWER) when their user name or e-mail is in admin-users, or one of their groups is in admin-groups;</li>
+ *   <li>ADMIN when their user name or e-mail is in admin-users, or one of their groups is in admin-groups;</li>
  *   <li>VIEWER when viewer-groups is empty, or one of their groups is in it;</li>
  *   <li>otherwise they are refused, with a page that says why.</li>
  * </ul>
@@ -103,7 +104,7 @@ public class SsoRoles implements AuthenticationSuccessHandler, AuthenticationFai
             state.record(new SsoState.Test(Instant.now(), true, d.user(), email(attrs), List.copyOf(d.groups()), d.roles(), d.reason(),
                     printable(attrs), null, state.runningFingerprint(), sso.effectiveType()));
             events.accept("INFO|test sign-in with " + via + ": " + d.user() + " came back"
-                    + (d.roles().isEmpty() ? ", and would be refused (" + d.reason() + ")" : " and would be " + (d.roles().contains("ADMIN") ? "an administrator" : "a viewer")));
+                    + (d.roles().isEmpty() ? ", and would be refused (" + d.reason() + ")" : " and would be " + asWho(d.roles())));
             endTest(request, response, session);
             return;
         }
@@ -128,7 +129,7 @@ public class SsoRoles implements AuthenticationSuccessHandler, AuthenticationFai
         ctx.setAuthentication(mapped);
         SecurityContextHolder.setContext(ctx);
         contexts.saveContext(ctx, request, response);
-        events.accept("INFO|" + d.user() + " signed in with " + via + " as " + (d.roles().contains("ADMIN") ? "administrator" : "viewer")
+        events.accept("INFO|" + d.user() + " signed in with " + via + " as " + asWho(d.roles())
                 + (d.reason() == null ? "" : " (" + d.reason() + ")"));
         next.onAuthenticationSuccess(request, response, mapped);
     }
@@ -186,39 +187,59 @@ public class SsoRoles implements AuthenticationSuccessHandler, AuthenticationFai
     }
 
     /**
-     * The role of a person: administrator when their login id (user name or e-mail) is in admin-users or one of
-     * their groups is in admin-groups; viewer when their login id is in viewer-users (* = everyone) or one of their
-     * groups is in viewer-groups. Nobody else gets in: their login id has to be mapped to a role first.
+     * The roles of a person: administrator when their login id (user name or e-mail) is in admin-users or one of
+     * their groups is in admin-groups; operator likewise with operator-users and operator-groups; viewer when their
+     * login id is in viewer-users (* = everyone) or one of their groups is in viewer-groups. Every role may view.
+     * Nobody else gets in: their login id has to be mapped to a role first.
      */
     Decision decide(String user, Map<String, Object> attrs) {
         ObsConfig.Sso sso = live.get();
         Set<String> groups = groups(attrs);
         String email = email(attrs);
-        Set<String> adminUsers = list(sso.getAdminUsers());
-        Set<String> viewerUsers = list(sso.getViewerUsers());
-        Set<String> adminGroups = list(sso.getAdminGroups());
-        Set<String> viewerGroups = list(sso.getViewerGroups());
-        String id = listed(adminUsers, user, email);
-        if (id != null) {
-            return new Decision(user, List.of("ADMIN", "VIEWER"), groups, "login id " + id + " is mapped to the admin role");
+        List<String> roles = new ArrayList<>();
+        List<String> why = new ArrayList<>();
+        mapped(Role.ADMIN, sso.getAdminUsers(), sso.getAdminGroups(), user, email, groups, roles, why);
+        mapped(Role.OPERATOR, sso.getOperatorUsers(), sso.getOperatorGroups(), user, email, groups, roles, why);
+        mapped(Role.VIEWER, sso.getViewerUsers(), sso.getViewerGroups(), user, email, groups, roles, why);
+        if (!roles.isEmpty()) {
+            return new Decision(user, List.copyOf(roles), groups, String.join("; ", why));
         }
-        String adminGroup = match(groups, adminGroups);
-        if (adminGroup != null) {
-            return new Decision(user, List.of("ADMIN", "VIEWER"), groups, "member of " + adminGroup);
-        }
-        id = listed(viewerUsers, user, email);
-        if (id != null || viewerUsers.contains("*")) {
-            return new Decision(user, List.of("VIEWER"), groups, id != null ? "login id " + id + " is mapped to the viewer role" : "everyone may view");
-        }
-        String viewerGroup = match(groups, viewerGroups);
-        if (viewerGroup != null) {
-            return new Decision(user, List.of("VIEWER"), groups, "member of " + viewerGroup);
-        }
+        boolean noGroups = list(sso.getAdminGroups()).isEmpty() && list(sso.getOperatorGroups()).isEmpty() && list(sso.getViewerGroups()).isEmpty();
         String ids = user + (email != null && !email.equalsIgnoreCase(user) ? " (" + email + ")" : "");
-        return new Decision(user, List.of(), groups, "login id " + ids + " is not mapped to the admin or viewer role"
-                + (adminGroups.isEmpty() && viewerGroups.isEmpty() ? "" : groups.isEmpty()
+        return new Decision(user, List.of(), groups, "login id " + ids + " is not mapped to the admin, operator or viewer role"
+                + (noGroups ? "" : groups.isEmpty()
                         ? ", and the identity provider sent no groups (looked for under " + String.join(", ", attributeNames()) + ")"
                         : ", and none of their groups is (" + String.join(", ", groups) + ")"));
+    }
+
+    /** Adds the role when the login id or one of the groups is mapped to it, with the reason. */
+    private static void mapped(Role role, String users, String groupList, String user, String email, Set<String> groups,
+                               List<String> roles, List<String> why) {
+        Set<String> ids = list(users);
+        String id = listed(ids, user, email);
+        String group = id == null ? match(groups, list(groupList)) : null;
+        if (id != null) {
+            why.add("login id " + id + " is mapped to the " + role.id() + " role");
+        } else if (role == Role.VIEWER && ids.contains("*")) {
+            why.add("everyone may view");
+        } else if (group != null) {
+            why.add("member of " + group);
+        } else {
+            return;
+        }
+        roles.add(role.name());
+    }
+
+    /** How a decision reads in sentences: "an administrator and operator", "a viewer". */
+    static String asWho(List<String> roles) {
+        List<String> names = new ArrayList<>();
+        for (Role r : Role.values()) {
+            if (roles.contains(r.name())) {
+                names.add(r.label());
+            }
+        }
+        String text = String.join(" and ", names);
+        return ("aeiou".indexOf(text.charAt(0)) >= 0 ? "an " : "a ") + text;
     }
 
     /** The login id (user name or e-mail) found in a list, or null. */
@@ -345,7 +366,7 @@ public class SsoRoles implements AuthenticationSuccessHandler, AuthenticationFai
         String html = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Not authorized</title>"
                 + "<link rel=\"stylesheet\" href=\"/app.css\"></head><body class=\"setup\"><main class=\"setup-main\"><div class=\"panel\">"
                 + "<h2>You are not authorized</h2><p>You signed in as <b>" + esc(d.user()) + "</b>, but your login id has to be mapped to the "
-                + "admin or viewer role first.</p><p class=\"hint\">" + esc(d.reason()) + ".</p>"
+                + "admin, operator or viewer role first.</p><p class=\"hint\">" + esc(d.reason()) + ".</p>"
                 + "<p class=\"hint\">Ask an administrator of EBX Observability to add your login id to the admin or viewer users "
                 + "(Configuration &gt; Sign-in, or obs.security.sso.admin-users / viewer-users in the properties file), or one of your groups.</p>"
                 + "<p><a href=\"/logout\">Sign out</a></p></div></main></body></html>";

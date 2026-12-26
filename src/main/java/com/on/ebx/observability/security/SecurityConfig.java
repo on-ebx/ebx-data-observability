@@ -1,5 +1,11 @@
 package com.on.ebx.observability.security;
 
+import com.on.ebx.observability.access.AreaFilter;
+import com.on.ebx.observability.access.BuiltInAccounts;
+import com.on.ebx.observability.access.PasswordChangeFilter;
+import com.on.ebx.observability.access.Permissions;
+import com.on.ebx.observability.access.Role;
+import com.on.ebx.observability.access.UserStore;
 import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
@@ -26,9 +32,11 @@ import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.authentication.www.BasicAuthenticationEntryPoint;
 import org.springframework.security.web.access.ExceptionTranslationFilter;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
+import org.springframework.security.web.session.HttpSessionEventPublisher;
 import org.springframework.util.ClassUtils;
 
 import java.net.URLEncoder;
@@ -40,14 +48,17 @@ import java.util.function.Supplier;
 
 
 /**
- * Two roles: VIEWER (dashboard, alerts, events) and ADMIN (configuration,
- * known-issue rules, approvals). The MCP endpoint uses its own per-client
- * bearer tokens; Prometheus scraping and the health probe are open.
+ * Three roles ({@link Role}): VIEWER (dashboard, alerts, events), ADMIN (configuration, users and permissions, known-issue
+ * rules, approvals) and OPERATOR (the control plane, /api/v1/control). A person has exactly the roles given, and may do
+ * what any of them allows; every role may view. On top of the roles, each
+ * screen area may be read-write, read-only or hidden per role ({@link AreaFilter}, {@link Permissions}), and a named user
+ * whose password an administrator chose changes it first ({@link PasswordChangeFilter}). The MCP endpoint uses its own
+ * per-client bearer tokens; Prometheus scraping and the health probe are open.
  *
- * <p>People sign in with the built-in admin and viewer accounts (HTTP basic, or the sign-in page), or with single
+ * <p>People sign in with the built-in admin, viewer and operator accounts or a named user (HTTP basic, or the sign-in page), or with single
  * sign-on (OIDC or SAML 2.0). The identity provider is loaded at start (obs.security.sso.type) so an administrator can
  * test a sign-in; single sign-on is then switched on (obs.security.sso.enabled), which applies at once. Only login ids
- * mapped to the admin or viewer role get in ({@link SsoRoles}). The built-in accounts can stay as a direct way in
+ * mapped to the admin, operator or viewer role get in ({@link SsoRoles}). The built-in accounts can stay as a direct way in
  * (obs.security.sso.direct-access: any, local or off; {@link DirectAccessFilter}).
  */
 @Configuration
@@ -80,14 +91,21 @@ public class SecurityConfig {
         return PasswordEncoderFactories.createDelegatingPasswordEncoder();
     }
 
+    /** Tells the audit trail when a session ends, so an expired session is recorded. */
     @Bean
-    UserDetailsService users(ConfigService config, SecretResolver secrets, PasswordEncoder encoder) {
-        return new ConfigUsers(config, secrets, encoder);
+    HttpSessionEventPublisher sessionEvents() {
+        return new HttpSessionEventPublisher();
+    }
+
+    @Bean
+    UserDetailsService users(ConfigService config, SecretResolver secrets, PasswordEncoder encoder, UserStore named) {
+        return new ConfigUsers(config, secrets, encoder, named);
     }
 
     @Bean
     SecurityFilterChain filterChain(HttpSecurity http, Environment env, LoginThrottle throttle, ConfigService config, ObsStore store,
-                                    SsoState ssoState, SecretResolver secrets, AuditTrail audit, SetupService setup) throws Exception {
+                                    SsoState ssoState, SecretResolver secrets, AuditTrail audit, SetupService setup,
+                                    Permissions permissions, UserStore named, BuiltInAccounts builtIn) throws Exception {
         ObsConfig.Sso sso = config.get().getSecurity().getSso();
         ssoState.started(sso);
         Supplier<ObsConfig.Sso> live = () -> config.get().getSecurity().getSso();
@@ -108,7 +126,7 @@ public class SecurityConfig {
                     if (openPrometheus) {
                         a.requestMatchers("/actuator/prometheus").permitAll();
                     } else {
-                        a.requestMatchers("/actuator/prometheus").hasAnyRole("METRICS", "VIEWER");
+                        a.requestMatchers("/actuator/prometheus").hasAnyRole("METRICS", "ADMIN", "OPERATOR", "VIEWER");
                     }
                     a.requestMatchers(HttpMethod.GET, OPEN_FILES).permitAll();
                     // first-run setup: the controller itself allows it only while needed, from this machine or for an admin
@@ -116,14 +134,16 @@ public class SecurityConfig {
                     a.requestMatchers("/api/v1/admin/**", "/sso/test").hasRole("ADMIN");
                     // the Java processes of this machine (the environment wizard): listing them attaches to each one
                     a.requestMatchers("/api/v1/jmx/**").hasRole("ADMIN");
+                    // the control plane: start, stop, restart EBX and CI/CD pipelines, for operators only
+                    a.requestMatchers("/api/v1/control", "/api/v1/control/**").hasRole("OPERATOR");
                     // a user's own screen preferences: viewers may change them too
-                    a.requestMatchers("/api/v1/me/**").hasRole("VIEWER");
+                    a.requestMatchers("/api/v1/me/**").hasAnyRole(Role.any());
                     // asking the AI for a summary (POST: it spends the token budget); viewers may
-                    a.requestMatchers(HttpMethod.POST, "/api/v1/ai/summary", "/api/v1/ai/explain/*").hasRole("VIEWER");
-                    a.requestMatchers(HttpMethod.GET, "/api/**").hasRole("VIEWER");
+                    a.requestMatchers(HttpMethod.POST, "/api/v1/ai/summary", "/api/v1/ai/explain/*").hasAnyRole(Role.any());
+                    a.requestMatchers(HttpMethod.GET, "/api/**").hasAnyRole(Role.any());
                     a.requestMatchers("/api/**").hasRole("ADMIN");
                     a.requestMatchers("/actuator/**").hasRole("ADMIN");
-                    a.anyRequest().hasRole("VIEWER");
+                    a.anyRequest().hasAnyRole(Role.any());
                 })
                 // a password the browser remembers from an earlier sign-in is not checked where it is not needed (open pages,
                 // the first-run setup, a session): an old account must not bring the browser's password box back. First, so a
@@ -136,6 +156,10 @@ public class SecurityConfig {
                 .addFilterBefore(new DirectAccessFilter(live, ssoState), BasicAuthenticationFilter.class)
                 // the audit trail: every change and download, with the account, after sign-in and before the role check
                 .addFilterBefore(audit.filter(), ExceptionTranslationFilter.class)
+                // after the role check: a password chosen by an administrator is changed first, then the permissions of
+                // the screen areas (hidden, read-only) apply to the API too
+                .addFilterAfter(new AreaFilter(permissions), AuthorizationFilter.class)
+                .addFilterAfter(new PasswordChangeFilter(named, builtIn), AuthorizationFilter.class)
                 // direct sign-in: HTTP basic for scripts and tools, and the form of the sign-in page for people
                 // a wrong HTTP basic password is answered like no sign-in (the entry point below), not with the browser's
                 // password box: pages go to the sign-in page, the page's own calls get 401, scripts get 401 with HTTP basic.

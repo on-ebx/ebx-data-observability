@@ -14,8 +14,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BiConsumer;
 
 /**
  * Slows down password guessing: after 10 wrong passwords from one address within
@@ -33,6 +36,12 @@ public class LoginThrottle {
     private record Failures(int count, long first, long blockedUntil) { }
 
     private final Map<String, Failures> table = new ConcurrentHashMap<>();
+    private final List<BiConsumer<String, Integer>> blockedListeners = new CopyOnWriteArrayList<>();
+
+    /** Told the address and the count of wrong passwords when an address gets blocked (the audit trail). */
+    public void onBlocked(BiConsumer<String, Integer> listener) {
+        blockedListeners.add(listener);
+    }
 
     @EventListener
     public void onFailure(AuthenticationFailureBadCredentialsEvent e) {
@@ -48,17 +57,19 @@ public class LoginThrottle {
         if (table.size() > MAX_TRACKED) {
             table.entrySet().removeIf(x -> now - x.getValue().first() > WINDOW_MS && now > x.getValue().blockedUntil());
         }
-        table.compute(ip, (k, f) -> {
+        Failures after = table.compute(ip, (k, f) -> {
             if (f == null || now - f.first() > WINDOW_MS) {
                 return new Failures(1, now, 0);
             }
             int c = f.count() + 1;
             long until = c >= MAX_FAILURES ? now + WINDOW_MS : f.blockedUntil();
-            if (c == MAX_FAILURES) {
-                LOG.warn("{} wrong passwords from {}; this address is blocked for 15 minutes.", c, ip);
-            }
             return new Failures(c, f.first(), until);
         });
+        // compute runs once per failure, so exactly one failure reaches the count that blocks
+        if (after.count() == MAX_FAILURES && after.blockedUntil() > 0) {
+            LOG.warn("{} wrong passwords from {}; this address is blocked for 15 minutes.", MAX_FAILURES, ip);
+            blockedListeners.forEach(l -> l.accept(ip, MAX_FAILURES));
+        }
     }
 
     @EventListener

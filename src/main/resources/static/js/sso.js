@@ -63,6 +63,7 @@ export function renderSso(s) {
   $('ssoMeta').value = sa.idpMetadataUri || ''; $('ssoEntity').value = sa.entityId || ''; $('ssoSignKey').value = sa.signingKeyFile || ''; $('ssoSignCert').value = sa.signingCertificateFile || '';
   $('ssoLabel').value = s.label || ''; $('ssoAdminGroups').value = s.adminGroups || ''; $('ssoViewerGroups').value = s.viewerGroups || '';
   $('ssoAdminUsers').value = s.adminUsers || ''; $('ssoViewerUsers').value = s.viewerUsers || '';
+  $('ssoOperatorUsers').value = s.operatorUsers || ''; $('ssoOperatorGroups').value = s.operatorGroups || '';
   $('ssoGroupsAttr').value = s.groupsAttribute || ''; $('ssoGroupsAttr').placeholder = s.defaultGroupsAttribute || 'groups';
   $('ssoDirect').value = s.directAccess || 'any';
   $('ssoLogout').value = s.logoutUrl || '';
@@ -90,6 +91,7 @@ export function init() {
     var t = ssoType();
     var v = { 'obs.security.sso.type': t, 'obs.security.sso.label': val('ssoLabel'), 'obs.security.sso.admin-groups': val('ssoAdminGroups'),
       'obs.security.sso.viewer-groups': val('ssoViewerGroups'), 'obs.security.sso.admin-users': val('ssoAdminUsers'), 'obs.security.sso.viewer-users': val('ssoViewerUsers'),
+      'obs.security.sso.operator-users': val('ssoOperatorUsers'), 'obs.security.sso.operator-groups': val('ssoOperatorGroups'),
       'obs.security.sso.groups-attribute': val('ssoGroupsAttr'), 'obs.security.sso.direct-access': $('ssoDirect').value,
       'obs.security.sso.logout-url': val('ssoLogout'),
       'obs.security.sso.oidc.issuer-uri': val('ssoIssuer'), 'obs.security.sso.oidc.client-id': val('ssoClient'),

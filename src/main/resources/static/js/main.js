@@ -26,11 +26,18 @@ import { init as init_failover } from './failover.js';
 import { init as init_sso } from './sso.js';
 import { init as init_server } from './server.js';
 import { init as init_secrets } from './secrets.js';
+import { init as init_pwdrules } from './pwdrules.js';
 import { init as init_wizard } from './wizard.js';
 import { init as init_rawfile } from './rawfile.js';
 import { init as init_tips } from './tips.js';
 import { init as init_aisetup } from './aisetup.js';
 import { loadAbout, init as init_about } from './about.js';
+import { init as init_users } from './users.js';
+import { init as init_control } from './control.js';
+import { init as init_controlsetup } from './controlsetup.js';
+import { applyAreas, visibleTab } from './access.js';
+import { showPasswordChange } from './mypassword.js';
+import { init as init_fieldhints } from './fieldhints.js';
 import './minicharts.js';
 import './diagnostics.js';
 
@@ -65,10 +72,23 @@ init_failover();
 init_sso();
 init_server();
 init_secrets();
+init_pwdrules();
 init_wizard();
 init_rawfile();
 init_aisetup();
 init_about();
+init_users();
+init_fieldhints();
+init_control();
+init_controlsetup();
+
+/** The roles in the top bar: admin, operator, viewer (every role may view, so viewer only when it is the only one). */
+function roleText(me) {
+  var r = [];
+  if (me.admin) r.push('admin');
+  if (me.operator) r.push('operator');
+  return r.length ? r.join(' + ') : 'viewer';
+}
 
 // ------------------------------------------------------------------ start
 loadLayoutFromServer().then(function () {
@@ -77,7 +97,7 @@ loadLayoutFromServer().then(function () {
 });
 api('GET', 'api/v1/me').then(function (me) {
   state.me = me;
-  $('user').textContent = me.user + (me.admin ? ' · admin' : ' · viewer');
+  $('user').textContent = me.user + ' · ' + roleText(me);
   if (me.signOut) {
     var out = document.createElement('a');
     out.href = 'logout'; out.className = 'signout'; out.title = 'Sign out'; out.setAttribute('aria-label', 'Sign out');
@@ -87,10 +107,12 @@ api('GET', 'api/v1/me').then(function (me) {
   $('checkNow').classList.toggle('hidden', !me.admin);
   showBell(me);
   document.querySelectorAll('.admin-only').forEach(function (el) { el.classList.toggle('hidden', !me.admin); });
+  applyAreas();
+  showPasswordChange(me);
   loadAbout();
 }).catch(function () { }).then(function () {
   loadFleet().then(function () {
-    show(location.hash.replace('#', '') || 'overview');
+    show(visibleTab(location.hash.replace('#', '') || 'overview'));
     // links in alert messages and frames: ?env=<id>, ?alert=<id>&action=ack|mute, ?action=mine
     followLink(page);
   });

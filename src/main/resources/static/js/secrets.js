@@ -3,6 +3,7 @@ import { $, api, chip, esc, ic, toast } from './core.js';
 import { loadConfig } from './config.js';
 import { loadFleet, renderWarnings } from './fleet.js';
 import { fact } from './detail.js';
+import { showPasswordRules } from './pwdrules.js';
 
 // passwords: plain or encrypted
 // one password, set directly from its row: typed (encrypted in Encrypted mode) or a reference
@@ -50,6 +51,7 @@ function secEdit(tr, mode) {
 }
 export function loadSecrets() {
   api('GET', 'api/v1/admin/secrets').then(function (r) {
+    showPasswordRules(r);
     document.querySelectorAll('input[name="secMode"]').forEach(function (x) { x.checked = x.value === r.mode; x.closest('.mode').classList.toggle('on', x.checked); });
     $('secKey').innerHTML = fact('key', 'Master key', r.masterKey) +
       '<span class="ic">' + ic(r.keyAvailable ? 'check' : 'warn', 'sm') + '</span><span class="k">Available on this server</span><span class="v">' +

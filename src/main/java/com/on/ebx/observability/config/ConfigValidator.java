@@ -1,5 +1,7 @@
 package com.on.ebx.observability.config;
 
+import com.on.ebx.observability.access.PasswordRules;
+import com.on.ebx.observability.access.Permissions;
 import com.on.ebx.observability.ebx.EbxTls;
 import com.on.ebx.observability.logging.ServiceLog;
 import com.on.ebx.observability.security.SsoState;
@@ -418,6 +420,27 @@ public class ConfigValidator {
         if (c.getSecurity().getViewer().getPassword() != null) {
             checkSecret(w, "obs.security.viewer.password", c.getSecurity().getViewer().getPassword(), false);
         }
+        if (c.getSecurity().getOperator().getPassword() != null) {
+            checkSecret(w, "obs.security.operator.password", c.getSecurity().getOperator().getPassword(), false);
+        }
+        String policy = c.getSecurity().getPasswordPolicy();
+        if (policy != null && !ObsConfig.Security.PASSWORD_POLICIES.contains(policy.trim().toLowerCase(Locale.ROOT))) {
+            w.add(new Warning(Level.WARNING, "obs.security.password-policy", "Unknown password rules '" + policy + "': use lite, secure or sso; lite is used."));
+        } else if ("sso".equals(c.getSecurity().effectivePasswordPolicy()) && !c.getSecurity().getSso().active()) {
+            w.add(new Warning(Level.WARNING, "obs.security.password-policy", "Password rules are single sign-on, but single sign-on is not on: "
+                    + "named users cannot sign in until it is (the built-in accounts still can)."));
+        }
+        if (PasswordRules.SECURE.equals(c.getSecurity().effectivePasswordPolicy())) {
+            ObsConfig.Security s = c.getSecurity();
+            builtInRules(w, "obs.security.admin.password", s.getAdmin(), "admin");
+            builtInRules(w, "obs.security.operator.password", s.getOperator(), "operator");
+            builtInRules(w, "obs.security.viewer.password", s.getViewer(), "viewer");
+        }
+        Permissions.problems(c.getSecurity().getPermissions()).forEach((key, why) -> w.add(new Warning(Level.WARNING, key, why)));
+        ControlChecks.validate(c, w);
+        for (int i = 0; i < c.getControl().getActions().size(); i++) {
+            checkSecret(w, "obs.control.actions[" + i + "].token", c.getControl().getActions().get(i).getToken(), false);
+        }
         validateSecrets(c, w);
         validateServer(c, w);
         validateSso(c, w);
@@ -480,9 +503,10 @@ public class ConfigValidator {
                     "No single sign-on login id is mapped to the admin role (admin-users, or admin-groups)"
                             + (direct ? ": only the built-in admin account can change settings." : ", and direct sign-in is off: nobody could change settings.")));
         }
-        if (blank(s.getViewerUsers()) && blank(s.getViewerGroups()) && blank(s.getAdminUsers()) && blank(s.getAdminGroups())) {
-            w.add(new Warning(Level.WARNING, p + ".viewer-users", "No login id is mapped to the admin or viewer role: everyone who signs in "
-                    + "with single sign-on is told they are not authorized. List login ids in admin-users or viewer-users (* = everyone may view)."));
+        if (blank(s.getViewerUsers()) && blank(s.getViewerGroups()) && blank(s.getAdminUsers()) && blank(s.getAdminGroups())
+                && blank(s.getOperatorUsers()) && blank(s.getOperatorGroups())) {
+            w.add(new Warning(Level.WARNING, p + ".viewer-users", "No login id is mapped to the admin, operator or viewer role: everyone who signs in "
+                    + "with single sign-on is told they are not authorized. List login ids in admin-users, operator-users or viewer-users (* = everyone may view)."));
         }
         if (!sso.loaded(s)) {
             w.add(new Warning(Level.INFO, p + ".type", "The identity provider settings changed: restart the service to load them, then test a sign-in "
@@ -717,6 +741,16 @@ public class ConfigValidator {
         }
     }
 
+    /** A built-in account whose password does not follow the password rules: changed at its next sign-in. */
+    private void builtInRules(List<Warning> w, String key, ObsConfig.Account a, String defaultName) {
+        String pwd = a.getPassword() == null || a.getPassword().isBlank() ? null : secrets.resolve(a.getPassword());
+        String user = a.getUser() == null || a.getUser().isBlank() ? defaultName : a.getUser();
+        if (pwd != null && !PasswordRules.accepts(PasswordRules.SECURE, user, pwd)) {
+            w.add(new Warning(Level.WARNING, key, "This password does not follow the password rules (Secure): " + user
+                    + " chooses a new one at the next sign-in, and scripts or tools signing in as " + user + " get 403 until then."));
+        }
+    }
+
     private void checkSecret(List<Warning> w, String key, String value, boolean required) {
         if (value == null || value.isBlank()) {
             if (required) {
@@ -805,6 +839,10 @@ public class ConfigValidator {
         m.put("obs.server.https.key-store-password", c.getServer().getHttps().getKeyStorePassword());
         m.put("obs.security.admin.password", c.getSecurity().getAdmin().getPassword());
         m.put("obs.security.viewer.password", c.getSecurity().getViewer().getPassword());
+        m.put("obs.security.operator.password", c.getSecurity().getOperator().getPassword());
+        for (int i = 0; i < c.getControl().getActions().size(); i++) {
+            m.put("obs.control.actions[" + i + "].token", c.getControl().getActions().get(i).getToken());
+        }
         m.put("obs.security.sso.oidc.client-secret", c.getSecurity().getSso().getOidc().getClientSecret());
         ObsConfig.Full f = c.getFull();
         m.put("obs.full.archive.password", f.getArchive().getPassword());

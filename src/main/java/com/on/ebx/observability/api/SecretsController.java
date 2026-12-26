@@ -60,6 +60,8 @@ public class SecretsController {
             rows.add(r);
         });
         out.put("secrets", rows);
+        out.put("passwordPolicy", c.getSecurity().effectivePasswordPolicy());
+        out.put("ssoOn", c.getSecurity().getSso().active());
         return out;
     }
 

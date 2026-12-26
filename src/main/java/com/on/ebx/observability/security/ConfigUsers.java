@@ -1,5 +1,9 @@
 package com.on.ebx.observability.security;
 
+import com.on.ebx.observability.access.LocalUser;
+import com.on.ebx.observability.access.PasswordRules;
+import com.on.ebx.observability.access.Role;
+import com.on.ebx.observability.access.UserStore;
 import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecretResolver;
@@ -16,12 +20,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * The admin and viewer accounts, read from the settings at every sign-in, so a password set
- * by the first-run setup or changed in the file works at once, without a restart.
+ * Who may sign in with a password: the built-in admin, viewer and operator accounts, read from the settings at every
+ * sign-in (so a password set by the first-run setup or changed in the file works at once, without a restart), then the
+ * named users of {@link UserStore}. The viewer and operator accounts are off while they have no password.
  */
 public class ConfigUsers implements UserDetailsService {
 
@@ -30,13 +36,15 @@ public class ConfigUsers implements UserDetailsService {
     private final ConfigService config;
     private final SecretResolver secrets;
     private final PasswordEncoder encoder;
+    private final UserStore named;
     private final Map<String, String> encoded = new ConcurrentHashMap<>();
     private volatile String oneTime;
 
-    public ConfigUsers(ConfigService config, SecretResolver secrets, PasswordEncoder encoder) {
+    public ConfigUsers(ConfigService config, SecretResolver secrets, PasswordEncoder encoder, UserStore named) {
         this.config = config;
         this.secrets = secrets;
         this.encoder = encoder;
+        this.named = named;
         String admin = config.get().getSecurity().getAdmin().getPassword();
         if (Files.exists(config.file()) && (admin == null || admin.isBlank())) {
             oneTimePassword(config.get().getSecurity().getAdmin().getUser() == null ? "admin" : config.get().getSecurity().getAdmin().getUser());
@@ -46,7 +54,7 @@ public class ConfigUsers implements UserDetailsService {
     @Override
     public UserDetails loadUserByUsername(String name) {
         ObsConfig.Security sec = config.get().getSecurity();
-        String adminUser = sec.getAdmin().getUser() == null ? "admin" : sec.getAdmin().getUser();
+        String adminUser = userName(sec.getAdmin(), "admin");
         if (adminUser.equals(name)) {
             String pwd = secrets.resolve(sec.getAdmin().getPassword());
             if (pwd == null || pwd.isBlank()) {
@@ -54,14 +62,34 @@ public class ConfigUsers implements UserDetailsService {
             } else if (oneTime != null) {
                 forgetOneTimePassword();
             }
-            return User.withUsername(adminUser).password(encode(pwd)).roles("ADMIN", "VIEWER").build();
+            return account(adminUser, pwd, Role.ADMIN);
         }
-        String viewerUser = sec.getViewer().getUser() == null ? "viewer" : sec.getViewer().getUser();
-        String viewerPwd = secrets.resolve(sec.getViewer().getPassword());
-        if (viewerUser.equals(name) && viewerPwd != null && !viewerPwd.isBlank()) {
-            return User.withUsername(viewerUser).password(encode(viewerPwd)).roles("VIEWER").build();
+        UserDetails builtIn = optional(sec.getViewer(), "viewer", name, Role.VIEWER);
+        if (builtIn == null) {
+            builtIn = optional(sec.getOperator(), "operator", name, Role.OPERATOR);
         }
-        throw new UsernameNotFoundException("Unknown user");
+        if (builtIn != null) {
+            return builtIn;
+        }
+        LocalUser u = named.forSignIn(name).orElseThrow(() -> new UsernameNotFoundException("Unknown user"));
+        // with password rules "single sign-on", named users sign in with their company account only
+        boolean ssoOnly = PasswordRules.SSO.equals(named.policy());
+        return User.withUsername(u.name()).password(u.passwordHash()).authorities(Role.authorities(u.roles())).disabled(!u.enabled() || ssoOnly).build();
+    }
+
+    /** A built-in account that is on only when it has a password (viewer, operator), or null when it is not this one. */
+    private UserDetails optional(ObsConfig.Account a, String defaultName, String name, Role role) {
+        String user = userName(a, defaultName);
+        String pwd = secrets.resolve(a.getPassword());
+        return user.equals(name) && pwd != null && !pwd.isBlank() ? account(user, pwd, role) : null;
+    }
+
+    private UserDetails account(String user, String pwd, Role role) {
+        return User.withUsername(user).password(encode(pwd)).authorities(Role.authorities(List.of(role))).build();
+    }
+
+    private static String userName(ObsConfig.Account a, String defaultName) {
+        return a.getUser() == null || a.getUser().isBlank() ? defaultName : a.getUser();
     }
 
     /** Hashing is slow on purpose; each password is hashed once per run. */

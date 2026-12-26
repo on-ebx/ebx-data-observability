@@ -1,0 +1,319 @@
+package com.on.ebx.observability.it;
+
+import com.on.ebx.observability.config.ConfigService;
+import com.on.ebx.observability.harness.FakeEbx;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.client.EntityExchangeResult;
+import org.springframework.test.web.servlet.client.RestTestClient;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * The three roles, named users and the permissions of the screen areas, through the running service: what each role
+ * may call, what is refused (and how), the password a named user changes first, and the control plane end to end.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class AccessControlIT {
+
+    static final String ADMIN_PWD = "admin-secret";
+    static final String VIEWER_PWD = "viewer-secret";
+    static final String OPERATOR_PWD = "operator-secret";
+    /** The java of the tests: a program the control action can run on every machine. */
+    static final String JAVA = ProcessHandle.current().info().command().orElse("java").replace('\\', '/');
+
+    static FakeEbx ebx;
+    static Path dir;
+
+    @LocalServerPort
+    int port;
+    /** The running service's settings: where its folders are (obs.home is set for the tests by the build). */
+    @Autowired
+    ConfigService config;
+    RestTestClient rest;
+    final ObjectMapper mapper = new ObjectMapper();
+
+    @DynamicPropertySource
+    static void config(DynamicPropertyRegistry registry) throws Exception {
+        ebx = new FakeEbx();
+        dir = Files.createTempDirectory("obs-access-it");
+        Files.writeString(dir.resolve("ebx.txt"), FakeEbx.PASSWORD);
+        String d = dir.toString().replace('\\', '/');
+        Path file = dir.resolve("ebx-data-observability.properties");
+        Files.writeString(file, String.join("\n",
+                "obs.interval=1h",
+                "obs.server.context-path=/",
+                // its own port: the contexts of the other tests may still hold the default one
+                "obs.server.port=0",
+                "obs.secrets.mode=plain",
+                "obs.instances[0].id=it",
+                "obs.instances[0].environment=test",
+                "obs.instances[0].base-url=" + ebx.baseUrl(),
+                "obs.instances[0].user=" + FakeEbx.USER,
+                "obs.instances[0].password=file:" + d + "/ebx.txt",
+                "obs.instances[0].database.enabled=false",
+                "obs.security.admin.password=" + ADMIN_PWD,
+                "obs.security.viewer.password=" + VIEWER_PWD,
+                "obs.security.operator.password=" + OPERATOR_PWD,
+                "obs.control.actions[0].id=build",
+                "obs.control.actions[0].label=Build the test environment",
+                "obs.control.actions[0].environment=it",
+                "obs.control.actions[0].kind=pipeline",
+                "obs.control.actions[0].type=command",
+                "obs.control.actions[0].command=\"" + JAVA + "\" -version",
+                ""));
+        registry.add("OBS_CONFIG", file::toString);
+    }
+
+    @AfterAll
+    static void stop() {
+        ebx.close();
+    }
+
+    @BeforeEach
+    void client() {
+        rest = RestTestClient.bindToServer(new JdkClientHttpRequestFactory()).baseUrl("http://localhost:" + port).build();
+    }
+
+    record Res(int status, JsonNode body) { }
+
+    private Res call(String user, String pwd, HttpMethod method, String path, Object body) {
+        RestTestClient.RequestBodySpec req = rest.method(method).uri(path).headers(h -> {
+            if (user != null) {
+                h.setBasicAuth(user, pwd);
+            }
+        });
+        RestTestClient.RequestHeadersSpec<?> ready = body == null ? req : req.contentType(MediaType.APPLICATION_JSON).body(body);
+        EntityExchangeResult<String> r = ready.exchange().returnResult(String.class);
+        String text = r.getResponseBody();
+        return new Res(r.getStatus().value(), text == null || text.isBlank() || !text.trim().startsWith("{") && !text.trim().startsWith("[")
+                ? mapper.createObjectNode() : mapper.readTree(text));
+    }
+
+    private Res admin(HttpMethod m, String path, Object body) {
+        return call("admin", ADMIN_PWD, m, path, body);
+    }
+
+    private Res viewer(HttpMethod m, String path) {
+        return call("viewer", VIEWER_PWD, m, path, null);
+    }
+
+    private Res operator(HttpMethod m, String path, Object body) {
+        return call("operator", OPERATOR_PWD, m, path, body);
+    }
+
+    private String auditFiles() throws Exception {
+        StringBuilder out = new StringBuilder();
+        Path logs = config.get().logsDir();
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(logs, "obs-audit-*.log")) {
+            for (Path f : files) {
+                out.append(Files.readString(f));
+            }
+        }
+        return out.toString();
+    }
+
+    @Test
+    void onlyOperatorsUseTheControlPlaneAndEachRunIsRecorded() throws Exception {
+        JsonNode me = operator(HttpMethod.GET, "/api/v1/me", null).body();
+        assertThat(me.path("operator").asBoolean()).isTrue();
+        assertThat(me.path("control").asBoolean()).isTrue();
+        assertThat(me.path("admin").asBoolean()).isFalse();
+        assertThat(me.path("areas").path("control").asString()).isEqualTo("rw");
+        assertThat(me.path("areas").path("config-secrets").asString()).isEqualTo("hidden");
+
+        assertThat(viewer(HttpMethod.GET, "/api/v1/control").status()).isEqualTo(403);
+        assertThat(admin(HttpMethod.GET, "/api/v1/control", null).status()).as("administrators are not operators").isEqualTo(403);
+        assertThat(call(null, null, HttpMethod.GET, "/api/v1/control", null).status()).isEqualTo(401);
+        assertThat(operator(HttpMethod.GET, "/api/v1/admin/users", null).status()).isEqualTo(403);
+        assertThat(operator(HttpMethod.PUT, "/api/v1/config/values", Map.of("obs.interval", "10s")).status()).isEqualTo(403);
+
+        Res noReason = operator(HttpMethod.POST, "/api/v1/control/actions/build/run", Map.of("confirm", "yes"));
+        assertThat(noReason.status()).isEqualTo(400);
+        assertThat(noReason.body().path("error").asString()).contains("Say why");
+
+        Res started = operator(HttpMethod.POST, "/api/v1/control/actions/build/run", Map.of("reason", "integration test", "confirm", "yes"));
+        assertThat(started.status()).isEqualTo(200);
+        String id = started.body().path("id").asString();
+        JsonNode run = null;
+        for (int i = 0; i < 200; i++) {
+            run = operator(HttpMethod.GET, "/api/v1/control/runs/" + id, null).body();
+            if (!List.of("RUNNING", "WAITING").contains(run.path("state").asString())) {
+                break;
+            }
+            Thread.sleep(100);
+        }
+        assertThat(run.path("state").asString()).isEqualTo("DONE");
+        assertThat(run.path("by").asString()).isEqualTo("operator");
+        assertThat(auditFiles()).contains("operator started Build the test environment").contains("integration test");
+    }
+
+    @Test
+    void aNamedUserChangesThePasswordAnAdministratorChose() throws Exception {
+        admin(HttpMethod.DELETE, "/api/v1/admin/users/jane", null);   // left by an earlier run of the tests (the home folder is kept)
+        Res added = admin(HttpMethod.POST, "/api/v1/admin/users", Map.of("name", "jane", "roles", List.of("viewer"), "password", "First-Pass-1234"));
+        assertThat(added.status()).isEqualTo(200);
+        assertThat(added.body().has("passwordHash")).isFalse();
+        assertThat(viewer(HttpMethod.POST, "/api/v1/admin/users").status()).isEqualTo(403);
+
+        Res blocked = call("jane", "First-Pass-1234", HttpMethod.GET, "/api/v1/fleet", null);
+        assertThat(blocked.status()).isEqualTo(403);
+        assertThat(blocked.body().path("passwordChange").asBoolean()).isTrue();
+        assertThat(call("jane", "First-Pass-1234", HttpMethod.GET, "/api/v1/me", null).body().path("mustChangePassword").asBoolean()).isTrue();
+
+        Res changed = call("jane", "First-Pass-1234", HttpMethod.POST, "/api/v1/me/password",
+                Map.of("current", "First-Pass-1234", "password", "Second-Pass-5678"));
+        assertThat(changed.status()).isEqualTo(200);
+        assertThat(call("jane", "Second-Pass-5678", HttpMethod.GET, "/api/v1/fleet", null).status()).isEqualTo(200);
+        assertThat(call("jane", "First-Pass-1234", HttpMethod.GET, "/api/v1/fleet", null).status()).isEqualTo(401);
+        assertThat(Files.readString(config.get().secretsDir().resolve("users.json"))).doesNotContain("Second-Pass-5678");
+
+        assertThat(admin(HttpMethod.DELETE, "/api/v1/admin/users/jane", null).status()).isEqualTo(200);
+        assertThat(auditFiles()).contains("admin added user jane").contains("jane changed their own password").contains("admin deleted user jane");
+    }
+
+    @Test
+    void permissionsHideOrLockAreasOnTheServerToo() throws Exception {
+        Res set = admin(HttpMethod.PUT, "/api/v1/admin/permissions", Map.of("roles", Map.of("viewer", Map.of("events", "hidden"), "admin", Map.of("config-ai", "ro"))));
+        assertThat(set.status()).isEqualTo(200);
+        try {
+            assertThat(viewer(HttpMethod.GET, "/api/v1/events").status()).isEqualTo(403);
+            assertThat(viewer(HttpMethod.GET, "/api/v1/events").body().path("error").asString()).contains("Events is not available for your role");
+            assertThat(viewer(HttpMethod.GET, "/api/v1/fleet").status()).isEqualTo(200);
+            assertThat(viewer(HttpMethod.GET, "/api/v1/me").body().path("areas").path("events").asString()).isEqualTo("hidden");
+            Res locked = admin(HttpMethod.PUT, "/api/v1/config/values", Map.of("obs.ai.llm.model", "other"));
+            assertThat(locked.status()).isEqualTo(403);
+            assertThat(locked.body().path("error").asString()).contains("read-only for your role");
+            Res tooMuch = admin(HttpMethod.PUT, "/api/v1/admin/permissions", Map.of("roles", Map.of("viewer", Map.of("events", "rw"))));
+            assertThat(tooMuch.status()).isEqualTo(400);
+            assertThat(tooMuch.body().path("error").asString()).contains("at most read-only");
+        } finally {
+            assertThat(admin(HttpMethod.POST, "/api/v1/admin/permissions/reset", null).status()).isEqualTo(200);
+        }
+        assertThat(viewer(HttpMethod.GET, "/api/v1/events").status()).isEqualTo(200);
+        assertThat(auditFiles()).contains("admin changed permissions");
+    }
+
+    @Test
+    void severalChangesAreSavedAtOnceOrNoneWhenOneIsRefused() throws Exception {
+        admin(HttpMethod.DELETE, "/api/v1/admin/users/omar", null);
+        assertThat(admin(HttpMethod.POST, "/api/v1/admin/users", Map.of("name", "omar", "roles", List.of("viewer"), "password", "welcome")).status())
+                .as("an administrator may set a simple first password").isEqualTo(200);
+        Res refused = admin(HttpMethod.PUT, "/api/v1/admin/access", Map.of(
+                "users", List.of(Map.of("name", "omar", "roles", List.of("operator"))),
+                "permissions", Map.of("viewer", Map.of("events", "rw"))));
+        assertThat(refused.status()).isEqualTo(400);
+        assertThat(admin(HttpMethod.GET, "/api/v1/admin/users", null).body().toString()).as("nothing saved").doesNotContain("\"operator\"],\"enabled\"");
+        try {
+            Res saved = admin(HttpMethod.PUT, "/api/v1/admin/access", Map.of(
+                    "users", List.of(Map.of("name", "omar", "roles", List.of("operator", "viewer"))),
+                    "permissions", Map.of("viewer", Map.of("events", "hidden"))));
+            assertThat(saved.status()).isEqualTo(200);
+            assertThat(viewer(HttpMethod.GET, "/api/v1/events").status()).isEqualTo(403);
+        } finally {
+            admin(HttpMethod.POST, "/api/v1/admin/permissions/reset", null);
+            admin(HttpMethod.DELETE, "/api/v1/admin/users/omar", null);
+        }
+    }
+
+    @Test
+    void aPersonWithSeveralRolesMayDoWhatEachAllows() throws Exception {
+        admin(HttpMethod.DELETE, "/api/v1/admin/users/dana", null);
+        admin(HttpMethod.DELETE, "/api/v1/admin/users/vic", null);
+        admin(HttpMethod.POST, "/api/v1/admin/users", Map.of("name", "dana", "roles", List.of("admin", "operator"), "password", "first"));
+        admin(HttpMethod.POST, "/api/v1/admin/users", Map.of("name", "vic", "roles", List.of("operator"), "password", "first"));
+        call("dana", "first", HttpMethod.POST, "/api/v1/me/password", Map.of("current", "first", "password", "Second-Pass-5678"));
+        call("vic", "first", HttpMethod.POST, "/api/v1/me/password", Map.of("current", "first", "password", "Third-Pass-9012"));
+        try {
+            assertThat(call("dana", "Second-Pass-5678", HttpMethod.GET, "/api/v1/control", null).status()).as("operator part").isEqualTo(200);
+            assertThat(call("dana", "Second-Pass-5678", HttpMethod.GET, "/api/v1/admin/users", null).status()).as("administrator part").isEqualTo(200);
+            assertThat(call("vic", "Third-Pass-9012", HttpMethod.GET, "/api/v1/admin/users", null).status()).isEqualTo(403);
+            // hidden from operators, still shown to viewers: an operator is not also a viewer
+            admin(HttpMethod.PUT, "/api/v1/admin/permissions", Map.of("roles", Map.of("operator", Map.of("events", "hidden"))));
+            assertThat(call("vic", "Third-Pass-9012", HttpMethod.GET, "/api/v1/events", null).status()).isEqualTo(403);
+            assertThat(viewer(HttpMethod.GET, "/api/v1/events").status()).isEqualTo(200);
+            JsonNode roles = call("vic", "Third-Pass-9012", HttpMethod.GET, "/api/v1/me", null).body().path("roles");
+            assertThat(roles.toString()).contains("ROLE_OPERATOR").doesNotContain("ROLE_VIEWER");
+
+            // secure rules: a built-in account with a simple password changes it at its next sign-in
+            assertThat(call("dana", "Second-Pass-5678", HttpMethod.PUT, "/api/v1/config/values", Map.of("obs.security.password-policy", "secure")).status()).isEqualTo(200);
+            Res blocked = viewer(HttpMethod.GET, "/api/v1/fleet");
+            assertThat(blocked.status()).isEqualTo(403);
+            assertThat(blocked.body().path("passwordChange").asBoolean()).isTrue();
+            assertThat(viewer(HttpMethod.GET, "/api/v1/me").body().path("mustChangePassword").asBoolean()).isTrue();
+            assertThat(call("viewer", VIEWER_PWD, HttpMethod.POST, "/api/v1/me/password", Map.of("current", VIEWER_PWD, "password", "simple")).status()).isEqualTo(400);
+        } finally {
+            call("dana", "Second-Pass-5678", HttpMethod.PUT, "/api/v1/config/values", Map.of("obs.security.password-policy", "lite"));
+            admin(HttpMethod.POST, "/api/v1/admin/permissions/reset", null);
+            admin(HttpMethod.DELETE, "/api/v1/admin/users/dana", null);
+            admin(HttpMethod.DELETE, "/api/v1/admin/users/vic", null);
+        }
+        assertThat(viewer(HttpMethod.GET, "/api/v1/fleet").status()).isEqualTo(200);
+    }
+
+    @Test
+    void anActionIsDuplicatedWithItsTokenAndItsRunIsFollowedLineByLine() throws Exception {
+        Map<String, Object> ci = Map.of("label", "CI", "environment", "it", "kind", "pipeline", "type", "jenkins",
+                "url", "https://jenkins.company.com", "pipeline", "ebx/deploy", "user", "ci", "token", "abc-token-123");
+        try {
+            assertThat(admin(HttpMethod.PUT, "/api/v1/admin/control/actions/ci", ci).status()).isEqualTo(200);
+            Map<String, Object> copy = new HashMap<>(ci);
+            copy.put("token", "");
+            copy.put("copyOf", "ci");
+            JsonNode after = admin(HttpMethod.PUT, "/api/v1/admin/control/actions/ci-copy", copy).body();
+            JsonNode dup = null;
+            for (JsonNode a : after.path("actions")) {
+                if ("ci-copy".equals(a.path("id").asString())) {
+                    dup = a;
+                }
+            }
+            assertThat(dup).isNotNull();
+            assertThat(dup.path("token").isNull()).as("the token was copied, and is not shown").isFalse();
+            assertThat(dup.path("problems").size()).isZero();
+            assertThat(after.toString()).doesNotContain("abc-token-123");
+
+            String id = operator(HttpMethod.POST, "/api/v1/control/actions/build/run", Map.of("reason", "terminal test", "confirm", "yes")).body().path("id").asString();
+            long since = 0;
+            StringBuilder seen = new StringBuilder();
+            String state = "RUNNING";
+            for (int i = 0; i < 200 && List.of("RUNNING", "WAITING").contains(state); i++) {
+                JsonNode o = operator(HttpMethod.GET, "/api/v1/control/runs/" + id + "/output?since=" + since, null).body();
+                o.path("lines").forEach(l -> seen.append(l.asString()).append('\n'));
+                since = o.path("total").asLong();
+                state = o.path("state").asString();
+                Thread.sleep(100);
+            }
+            assertThat(seen.toString()).contains("$ ").containsIgnoringCase("version");
+            assertThat(operator(HttpMethod.GET, "/api/v1/control/runs/" + id + "/output?since=" + since, null).body().path("lines").size()).isZero();
+            assertThat(operator(HttpMethod.GET, "/api/v1/control", null).body().path("runs").get(0).path("output").size())
+                    .as("the list of runs does not carry the output").isZero();
+            Res both = operator(HttpMethod.GET, "/api/v1/control/logs/it", null);
+            assertThat(both.status()).isEqualTo(200);
+            assertThat(both.body().path("kernel").path("missing").asString()).as("no log folder in these settings").contains("EBX log folder");
+            assertThat(both.body().path("server").path("missing").asString()).contains("application-server log folder");
+            assertThat(viewer(HttpMethod.GET, "/api/v1/control/logs/it").status()).isEqualTo(403);
+            assertThat(operator(HttpMethod.GET, "/api/v1/control/logs/nowhere", null).status()).isEqualTo(404);
+        } finally {
+            admin(HttpMethod.DELETE, "/api/v1/admin/control/actions/ci-copy", null);
+            admin(HttpMethod.DELETE, "/api/v1/admin/control/actions/ci", null);
+        }
+    }
+}

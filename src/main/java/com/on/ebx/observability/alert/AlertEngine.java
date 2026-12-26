@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -48,6 +49,13 @@ public class AlertEngine {
     private final IgnoreRuleService ignore;
     private final NotificationService notifier;
     private final Map<String, Alert> active = new ConcurrentHashMap<>();
+    /** Alerts paused by the control plane during a planned start, stop or restart, by environment id. */
+    private final Map<String, ObsConfig.Alerting> pauses = new ConcurrentHashMap<>();
+    /**
+     * The pauses that end once EBX answers again after a planned stop, by environment id: false until a check saw it
+     * stopped (a stop command may return while EBX still answers), then true.
+     */
+    private final Map<String, Boolean> untilUp = new ConcurrentHashMap<>();
 
     public AlertEngine(ObsStore store, IgnoreRuleService ignore, NotificationService notifier) {
         this.store = store;
@@ -249,7 +257,12 @@ public class AlertEngine {
         Instant now = Instant.now();
         List<Candidate> all = new ArrayList<>(candidates(cfg, in, s));
         all.addAll(extra);
-        ObsConfig.Alerting al = in.getAlerting();
+        if (stoppedAndBack(in.getId(), s) && pauses.remove(in.getId()) != null) {
+            untilUp.remove(in.getId());
+            store.event(in.getId(), "control", "alerting", "INFO", "EBX of " + in.displayName()
+                    + " answers again: its alerts, paused after the planned stop, apply again.", null, now);
+        }
+        ObsConfig.Alerting al = alertingOf(in, now);
         if (al != null && !al.active(now)) {
             silenced(in, s, all, al, now);
             return;
@@ -481,6 +494,70 @@ public class AlertEngine {
         s.setOpenWarning(0);
         s.setOverall(overall(Probes.STARTING.equals(s.getHealth().status()), crit, warn));
         s.setAlertsOff(new Snapshot.AlertsOff(al.getOffBy(), al.getOffAt(), al.getOffUntil(), al.getOffReason(), crit, warn));
+    }
+
+    /**
+     * Pauses the alerts of one environment while it is started, stopped or restarted on purpose (the control plane):
+     * it is still checked and shown, but nothing is opened or sent until {@link #resume} or the given time. Kept in
+     * memory only: a restart of this service ends the pause.
+     */
+    public void pause(String instanceId, String by, String reason, Instant until) {
+        pause(instanceId, by, reason, until, false);
+    }
+
+    /**
+     * As {@link #pause(String, String, String, Instant)}; endsWhenUp: the pause also ends at the first check that sees
+     * EBX up (a planned stop: EBX was started again, by the control plane or otherwise).
+     */
+    public void pause(String instanceId, String by, String reason, Instant until, boolean endsWhenUp) {
+        if (endsWhenUp) {
+            untilUp.put(instanceId, false);
+        } else {
+            untilUp.remove(instanceId);
+        }
+        ObsConfig.Alerting al = new ObsConfig.Alerting();
+        al.setEnabled(false);
+        al.setOffBy(by);
+        al.setOffAt(Instant.now().truncatedTo(ChronoUnit.SECONDS).toString());
+        al.setOffUntil(until.truncatedTo(ChronoUnit.SECONDS).toString());
+        al.setOffReason(reason);
+        pauses.put(instanceId, al);
+    }
+
+    /** Ends a pause of {@link #pause}; alerts apply again from the next check. */
+    public void resume(String instanceId) {
+        pauses.remove(instanceId);
+        untilUp.remove(instanceId);
+    }
+
+    /** After a planned stop: EBX was seen stopped since, and answers again now. */
+    private boolean stoppedAndBack(String id, Snapshot s) {
+        Boolean sawStopped = untilUp.get(id);
+        if (sawStopped == null || s.getHealth() == null) {
+            return false;
+        }
+        boolean up = "UP".equals(s.getHealth().status());
+        if (!up && !sawStopped) {
+            untilUp.put(id, true);
+        }
+        return up && sawStopped;
+    }
+
+    /** A pause of the control plane is on for this environment (for the alerts switch of the screens). */
+    public boolean paused(String instanceId) {
+        return pauses.containsKey(instanceId);
+    }
+
+    /** The alert switch of an environment: a pause of the control plane first, then the settings. */
+    private ObsConfig.Alerting alertingOf(ObsConfig.Instance in, Instant now) {
+        ObsConfig.Alerting paused = pauses.get(in.getId());
+        if (paused != null && !paused.active(now)) {
+            return paused;
+        }
+        if (paused != null) {
+            pauses.remove(in.getId(), paused);
+        }
+        return in.getAlerting();
     }
 
     /** Closes the open alerts of an environment whose alerts were switched off; nobody is notified. */

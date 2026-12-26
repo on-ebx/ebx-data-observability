@@ -19,7 +19,9 @@ Every edition provides:
 - known-issue rules that you can add, search and remove;
 - Prometheus and OTLP metrics for Grafana, Datadog, Dynatrace, Splunk or Elastic;
 - an **MCP server**, so AI assistants (Claude, Copilot, ChatGPT and others) can ask about EBX health;
-- optional AI incident summaries.
+- optional AI incident summaries;
+- three roles (administrator, operator, viewer), named users and per-screen permissions (see [Users, roles and permissions](#users-roles-and-permissions));
+- a **control plane** for operators: start, stop or restart EBX and run CI/CD pipelines, with alerts paused and EBX's return followed (see [Control plane](#control-plane-operators)).
 
 What changed in each version, and what to know before upgrading: [Release notes](#release-notes).
 
@@ -607,7 +609,7 @@ Only that exact certificate is accepted for that environment, and only while it 
 
 ### Signing in and out
 
-People sign in on the service's own sign-in page, with the built-in **admin** or **viewer** account (or, when it is on, single sign-on, below). The sign-in lasts as a session of 8 hours (`server.servlet.session.timeout`), kept in a cookie only.
+People sign in on the service's own sign-in page, with a named user, the built-in **admin**, **operator** or **viewer** account (or, when it is on, single sign-on, below). Every sign-in, sign-out, refused password, expired session and blocked address is kept in the audit trail (see [Users, roles and permissions](#users-roles-and-permissions)). The sign-in lasts as a session of 8 hours (`server.servlet.session.timeout`), kept in a cookie only.
 
 - **The sign-in page** has the look of the ON EBX sign-in page (the Bitter and Work Sans fonts, shipped with the service under the SIL Open Font License, in `static/fonts`) and a language choice at the top right (English, Français, Español), remembered in the browser for the dashboard too.
 - **Sign out**: the sign-out icon at the top right, next to the user name, ends the session and shows *You are signed out*. Opening the dashboard again asks to sign in. With single sign-on, set `obs.security.sso.logout-url` to also end the company sign-in (below).
@@ -617,9 +619,33 @@ People sign in on the service's own sign-in page, with the built-in **admin** or
 - **A password the browser still remembers** for an account that no longer works (after a reset or a new settings file) does not bring the browser's password box back: it is not checked on the pages and files that need no sign-in, on the setup page's own calls while the setup is needed, or once someone is signed in on the sign-in page. Elsewhere it leads to the sign-in page.
 - **Show or hide a password:** the eye at the right end of every password box shows what was typed, and hides it again. Tab goes from one box to the next; the eye and the **?** help buttons are used with the mouse.
 
+### Users, roles and permissions
+
+Three roles. A person has exactly the roles given and may do everything each of them allows (the union): an administrator who is also an operator changes settings and runs the control plane; an operator who is not a viewer only gets the operator's permissions. Every role may view by default.
+
+| Role | May |
+|---|---|
+| **Administrator** | Change the configuration, the users and their permissions. At least one administrator always remains: the built-in `admin` account cannot be removed, and nobody can take the role away from themselves, switch off or delete their own user. |
+| **Operator** | Run the [control plane](#control-plane-operators): start, stop or restart EBX and run CI/CD pipelines. Administrators are not operators unless given both roles, so changing settings and running production stay separate duties. |
+| **Viewer** | Look at the dashboard, alerts, events and the settings (without addresses, accounts or secrets). |
+
+- **Built-in accounts** (`obs.security.admin.*`, `obs.security.operator.*`, `obs.security.viewer.*`): `admin` is always on, the way in when everything else fails; `operator` and `viewer` are on once they have a password (**Configuration → Passwords**).
+- **One screen, one save** (**Configuration → Users and permissions**): each user's roles (icon toggles), on/off switches and the permission cells change with one click each and are saved together with **Save changes**; what differs from the saved value is outlined in amber, the bar counts the changes, and **Undo** puts them all back. Everything is checked before anything is saved: when one change is refused, none is saved. Adding a user is one row (name, roles, first password, **Add** or Enter); a new password (key) and delete (bin) act at once.
+- **Named users:** one per colleague, so the audit trail says who did what. Kept in `obs.home/secrets/users.json`, readable by the service account only, with bcrypt password hashes (never the password). A password chosen by an administrator may be simple and must be changed at the first sign-in, to one that follows the password rules: until then only the password dialog works. People change their own password with the key next to their name at the top right. While they type, each rule of the dialog (length, a letter, a digit, a special character, without the user name, different from the current one, typed the same twice) shows a green tick when met and a red mark when not, the new password box turns red or green, and **Change** stays off until every rule is met.
+- **Password rules** (`obs.security.password-policy`, **Configuration → Passwords**): **Lite** (`lite`, the default: any password), **Secure** (`secure`: at least 12 characters with letters, digits and a special character, without the user name) or **Single sign-on** (`sso`: named users sign in with their company account only; the built-in accounts keep their passwords as the way in). The rules apply to the passwords people choose. A password set by an administrator (a new user, a reset, a built-in account in **Passwords** or the first-run setup) may be simple: when it does not follow the rules, its owner chooses a new one at the next sign-in, and the API answers `403` (`passwordChange`) until then, also to scripts signing in with that account (the configuration check warns). A built-in account's new password is written to the settings, encrypted.
+- **Permissions** (same screen): for each role and each part of the screens (the tabs and each Configuration pane), **Read-write**, **Read-only** or **Hidden**. The server applies them to every call, not only the screen: a hidden area answers `403` to every call, a read-only one to every change. Limits keep the roles meaningful: viewers and operators are at most read-only; Passwords, Server and storage, Sign-in, Properties file, Control plane and Diagnostics stay hidden for them; **Users and permissions** stays read-write for administrators; **Control** is for operators only. Only what differs from the defaults is written (`obs.security.permissions.<role>.<area>=rw|ro|hidden`); **Back to defaults** removes it all.
+- **Single sign-on** maps login ids and groups to each role: `admin-users`, `operator-users`, `viewer-users` and the same `-groups` (below).
+- **Audit trail**: sign-ins, sign-outs, refused passwords, expired sessions, blocked addresses, every change and download, users, roles and permissions changed, and every control-plane run are kept in **Events** (source `audit`) and written to `obs.home/logs/obs-audit-<date>.log`, one JSON object per line (`time`, `level`, `message`), a new file each day, kept `obs.logging.keep-days` (14 days by default). Ready for a security monitoring tool (SIEM). Never a password, a token or a request body.
+
+### Faster forms
+
+- **Suggestions:** an empty text box shows an example value in grey; **Tab** takes it and goes on to the next box, the right arrow takes it and stays. Instructions such as *paste the token* are never taken.
+- **Changed fields:** on Configuration and in its dialogs, a field whose value differs from what was saved is outlined in amber until it is saved.
+- **Configuration tabs on one line:** on narrower screens only the open tab shows its name; the others show their icon (the name shows on hover), and the row scrolls sideways when needed.
+
 ### Single sign-on: OIDC and SAML 2.0
 
-By default people sign in with the built-in **admin** and **viewer** accounts. With single sign-on they use their company account instead: Microsoft Entra ID, Okta, Ping, ADFS, Keycloak, Google or any other OIDC or SAML 2.0 identity provider. **Only login IDs mapped to the admin or viewer role get in.** The built-in accounts can stay as a direct way in.
+By default people sign in with the built-in accounts and named users. With single sign-on they use their company account instead: Microsoft Entra ID, Okta, Ping, ADFS, Keycloak, Google or any other OIDC or SAML 2.0 identity provider. **Only login IDs mapped to the admin, operator or viewer role get in.** The built-in accounts can stay as a direct way in.
 
 Set it up in **Configuration → Sign-in**, one step at a time. Nothing changes for anyone until the last step.
 
@@ -861,7 +887,7 @@ Other settings file: `set OBS_CONFIG=C:\path\my.properties` before starting. To 
 | `/` | viewer | Live dashboard, alerts, events, known issues, configuration. Every path in this table is under `/ebx-observability` (`obs.server.context-path`) |
 | `/setup` | open (this machine, the setup token, or a signed-in admin) | First-run setup (`setup.html`); `/startup` and `setup.html` send you on to it |
 | `/signin`, `/signed-out` | open | The sign-in page, and the page shown after **Sign out**. No page address has `.html`: `signin.html`, `signed-out.html`, `sso-test-done.html` and `index.html` send you on to `/signin`, `/signed-out`, `/sso-test-done` and `/` |
-| `/api/v1/...` | viewer (GET) / admin (changes) | Same data as JSON. Viewers get `/api/v1/config` without addresses, accounts, folders, secret references or recipients |
+| `/api/v1/...` | viewer (GET) / admin (changes), within the permissions of each screen area | Same data as JSON. Viewers get `/api/v1/config` without addresses, accounts, folders, secret references or recipients |
 | `POST /api/v1/ai/summary?instance=`, `POST /api/v1/ai/explain/{alertId}` | viewer | AI summary of the fleet or one environment, and explanation of an alert (POST: they spend the daily token budget) |
 | `GET /api/v1/series?metric=&instances=&minutes=` | viewer | One measure for up to 20 environments in one request (My views) |
 | `GET /api/v1/about` | viewer (version) / admin (also folders, settings file, Java, OS, ports) | About this service |
@@ -883,6 +909,15 @@ Other settings file: `set OBS_CONFIG=C:\path\my.properties` before starting. To 
 | `/api/v1/admin/service/logs?days=1` | admin | The service's own log files as a zip (`days` 1, 7, 30, or 0 for all); `/logs/info?days=` gives their count and size |
 | `/api/v1/admin/diagnostics/{id}/logs` | admin | Log zips: `POST ?from=&to=&logs=critical\|full` starts one, `GET` lists them, `GET /{job}/download` downloads, `DELETE /{job}` cancels or deletes |
 | `/api/v1/jmx/local` | admin | Java processes on this machine (EBX ones flagged), for local JMX |
+| `GET /api/v1/me` | everyone signed in | Who is signed in: roles, the permission of each screen area (`areas`), whether the control plane is theirs, whether their password must be changed |
+| `POST /api/v1/me/password` | named user or built-in account | Changes their own password (`current`, `password`), following the password rules |
+| `/api/v1/admin/users[/{name}]` | admin | Named users and built-in accounts: `GET`; `POST` adds (`name`, `roles`, `password`); `PUT` changes `roles` or `enabled`; `DELETE`; `POST /{name}/password` chooses a new one, to change at the next sign-in |
+| `PUT /api/v1/admin/access` | admin | Saves the screen's changes at once: `users` (`name` with `roles` and/or `enabled`), `permissions` (`{"viewer":{"events":"hidden"}}`). All are checked first; one refused change saves none |
+| `/api/v1/admin/permissions` | admin | `GET` every screen area with each role's permission, default and limits; `PUT {"roles":{"viewer":{"events":"hidden"}}}`; `POST /reset` back to the defaults |
+| `GET /api/v1/control`, `/actions`, `/runs[/{id}]` | operator | Control plane: the actions and the last runs (one request), a run's state, output and link |
+| `GET /api/v1/control/runs/{id}/output?since=`, `GET /api/v1/control/logs/{environment}?lines=1000&knownServer=&knownKernel=` | operator | A run's terminal lines after `since`; the last lines of the environment's application-server console log (`server`) and `kernel.log` (`kernel`) in one answer. With the `known` of the last answer, each is `unchanged`, `append` (only the new lines; `continues` when the first ends the last line shown) or a whole new tail |
+| `POST /api/v1/control/actions/{id}/run` | operator | Runs an action: `reason` (required), `confirm` (the environment's name when asked). 409 while another run on the same environment is not over |
+| `/api/v1/admin/control` | admin | Control plane settings: `GET`; `PUT` `enabled`, `timeout`, `healthWait`; `PUT /actions/{id}` adds or replaces an action (an empty `token` keeps the saved one); `DELETE /actions/{id}` |
 | `PUT /api/v1/config/edition` | admin | Switch between `lite` and `full` |
 | `/mcp` | MCP client token | MCP server (Streamable HTTP, JSON responses) |
 
@@ -1002,6 +1037,31 @@ The **Events** tab shows 10, 50 or 100 events per page (remembered in the browse
 
 Each asks first and says how many events it will delete. The space is given back to the store file at once. To stop a recurring line instead of deleting it again and again, make it a **Known issue**.
 
+## Control plane (operators)
+
+Operators start, stop or restart EBX and run CI/CD pipelines from the **Control** tab, with the actions an administrator defined in **Configuration → Control plane** (`obs.control.actions[n].*`). It is on by default; `obs.control.enabled=false` hides the tab and refuses every control call (`404`).
+
+| `type` | How it runs | `kind` |
+|---|---|---|
+| `command` | A program on this machine with its arguments (`command`, quotes keep spaces), without a shell: the Tomcat scripts, `systemctl`, `docker`, a company script. Exit code 0 is success | any |
+| `ssh` | `command` on `host` through the system's `ssh` client: key sign-in only (`key-file`), the host's key must be known (`known-hosts-file`) | any |
+| `windows-service` | `sc.exe` on this machine or `host`: a restart stops the service, waits until it is stopped, then starts it | start, stop, restart |
+| `kubernetes` | The Kubernetes API (`url`, `namespace`, `deployment`, a service account `token`): restart is a rolling restart, stop scales to 0 pods, start to `replicas` | start, stop, restart |
+| `azure-devops` (default CI/CD) | Runs pipeline `pipeline` of `project` at `url` (`https://dev.azure.com/<organization>`) on branch `ref`, with a personal access token (Build: Read & execute) | pipeline |
+| `jenkins` | Builds job `pipeline` (`folder/job`) with `user` and its API token | pipeline |
+| `gitlab` | Creates a pipeline of `project` on `ref` | pipeline |
+| `github` | Dispatches workflow `pipeline` (`deploy.yml`) of `project` (`owner/name`) on `ref` | pipeline |
+
+`parameters.<name>` are sent as template parameters (Azure DevOps), job parameters (Jenkins), variables (GitLab) or inputs (GitHub). Tokens are stored encrypted like every password, never shown or logged; CI/CD and Kubernetes addresses must be `https://` (`http://` only on this machine).
+
+- **Running one:** **Run** asks why (kept in the audit trail) and, for production (or `confirm=type-name`), the environment's name. One run at a time per environment; each has a time limit (`obs.control.timeout`, 10 minutes by default, or the action's own `timeout`): a program past it is stopped.
+- **No false alarms:** a start, stop or restart pauses the alerts of its environment. After a start or restart, the run waits for a check that sees EBX up (`obs.control.health-wait`, 10 minutes) and says "EBX of prod answers again after 94 s", or that it did not come back, and alerts apply again. After a stop, alerts stay paused until a check sees EBX stopped and then answering again (started by the control plane or by other means), at most 24 hours. **Turn alerts on** (or off) on the environment ends a pause at once. Pauses are kept in memory: restarting EBX Observability ends them.
+- **Following it:** each run has its **Terminal output** shown by default: what the action prints (the last 200 lines), received line by line every second while it runs (only the new lines: `GET /api/v1/control/runs/{id}/output?since=`), with **Copy**; then a link to the pipeline run and the result. Every run goes to **Events** (source `control`) and the audit trail.
+- **EBX logs:** under the actions, two panes side by side show the last 1000 lines of the chosen environment's application-server console log (Tomcat `catalina.out` or the newest `catalina.*.log` / `*-stdout*.log`, JBoss `server.log`, Liberty `console.log` or `messages.log`, from its application-server log folder) and of EBX's `kernel.log` (its EBX log folder), followed every 3 seconds while the tab is open. Drag the bar between the panes to share the width, the edge below them to set the height (or use the arrow keys on them; double-click the bar to share equally); the sizes are remembered in the browser. On a narrow screen the panes stack. Errors show in red, warnings in amber. Light on EBX and the browser: one request brings both logs, and only what changed: nothing when a file is the same (one file-status look, no read), only the bytes written since the last look when it grew (appended to the pane), the whole tail only after a rotation; each pane keeps 1000 lines.
+- **The action form** (add, edit, duplicate) fits one screen without scrolling: name, environment and id on one line (the id follows the name until typed), **What it does** and **How it runs** as icon tiles (only the ways that fit are offered; a pipeline starts with Azure DevOps), a one-line explanation of the chosen way, its fields in three columns with examples (Tab takes one), and **More options** (confirmation, time limit, pipeline parameters) folded.
+- **Duplicate:** **Configuration → Control plane** copies an action with every setting, the token included (copied on the server, never sent to the browser); change what differs, such as the environment, and save.
+- **Never through MCP:** AI assistants cannot run actions.
+
 ## Diagnostics (administrators)
 
 Open an environment on the **Overview**: administrators see a **Diagnostics** section there. Apart from **Log files** (below), it works through the environment's JMX connection, so JMX must be on (local attach or a remote port; a remote JMX user needs `readwrite` access, `readonly` is not enough to run these).
@@ -1071,11 +1131,11 @@ SOC 2 is a report on an organisation's controls, issued by an auditor; a tool ca
 
 | Criteria | What the service does | What the team running it does |
 |---|---|---|
-| **CC6.1 Logical access** | Every screen and call needs a sign-in, except the health check and the sign-in page. Two roles: viewer (read) and admin (changes); the role is checked on the server for every call. Single sign-on (OIDC or SAML 2.0) with roles from the identity provider's groups; built-in accounts can be limited to this machine or turned off (`obs.security.sso.direct-access`). | Use single sign-on, with multi-factor authentication at the identity provider, for people; keep the built-in admin for emergencies (`direct-access=local`). Review who is in the admin group. |
+| **CC6.1 Logical access** | Every screen and call needs a sign-in, except the health check and the sign-in page. Three roles: viewer (read), operator (control plane) and admin (changes), with named users and per-screen permissions (read-write, read-only, hidden); roles and permissions are checked on the server for every call. Single sign-on (OIDC or SAML 2.0) with roles from the identity provider's groups; built-in accounts can be limited to this machine or turned off (`obs.security.sso.direct-access`). | Use single sign-on, with multi-factor authentication at the identity provider, for people; keep the built-in admin for emergencies (`direct-access=local`). Review who is in the admin group. |
 | **CC6.1 Credentials** | Passwords and keys in the settings are encrypted (`ENC(...)`) or referenced (`env:`, `file:`, `vault:`); the key file, and the settings file once the service has saved it, are readable by the service account only. Viewers never see secrets, addresses or accounts. After 10 wrong passwords an address is blocked for 15 minutes. | Choose long passwords for the built-in accounts (the screens warn about simple ones). Keep the master key out of backups that leave the machine. |
 | **CC6.6 / CC6.7 Protection in transit and from other sites** | HTTPS with your certificate, HTTP sent to HTTPS, HSTS; behind a proxy, `obs.server.trusted-proxies` keeps cookies `Secure`. Session cookie `HttpOnly`, `SameSite=Strict`, never in an address; changing calls from other sites refused; content security policy, frame protection, `nosniff`, `Permissions-Policy`. | Turn HTTPS on (Configuration → Server and storage) or put the service behind an HTTPS proxy, for every access from another machine. |
 | **CC6.1 Sessions** | Sessions end at sign-out (and at the identity provider with `obs.security.sso.logout-url`) and after 8 hours without a request. | For a shorter idle time, add `-Dserver.servlet.session.timeout=30m` to `java-options=`. An open dashboard refreshes every few seconds, which counts as activity: lock unattended screens. |
-| **CC7.2 / CC7.3 Monitoring and the audit trail** | The audit trail in **Events** (source `audit`): sign-ins, sign-outs and refused passwords, and every change (POST, PUT, DELETE of the API) and download, with the account, the call, its result (refused calls too) and the client address. Never the content of a change, which may hold secrets. Kept for `obs.store.audit-retention` (365 days by default, never shorter than the history); audit entries cannot be deleted from the Events tab nor by **Clear history**. The service log records start, stop and errors. | Review the audit trail (Events, search `audit`, or the API `GET /api/v1/events?q=`); copy it to your log platform if it must be kept outside the machine. |
+| **CC7.2 / CC7.3 Monitoring and the audit trail** | The audit trail in **Events** (source `audit`) and in daily JSON files (`logs/obs-audit-<date>.log`): sign-ins, sign-outs, refused passwords, expired sessions and blocked addresses, users, roles and permissions changed, every control-plane run with its reason, and every change (POST, PUT, DELETE of the API) and download, with the account, the call, its result (refused calls too) and the client address. Never the content of a change, which may hold secrets. Kept for `obs.store.audit-retention` (365 days by default, never shorter than the history); audit entries cannot be deleted from the Events tab nor by **Clear history**. The service log records start, stop and errors. | Review the audit trail (Events, search `audit`, or the API `GET /api/v1/events?q=`); copy it to your log platform if it must be kept outside the machine. |
 | **CC7.1 / CC8.1 Vulnerabilities and changes** | Every change goes through a pull request built and tested on Java 17 and 21 (unit, integration and page checks). Dependabot checks the libraries and the build actions every week and opens pull requests for updates. Releases are tagged by the maintainers from the tested main branch (`scripts/release.sh`). | Protect the main branch (required review and passing build) in the repository settings. Update to new releases; run a penetration test as your policy requires. |
 | **A1 Availability** | `/actuator/health` for your monitoring, Prometheus and OTLP metrics, alerts by email and on-call tools, a standby with failover for EBX itself; the service restarts itself under its service manager and never waits for ever on a lost server. | Run it as a service (files in `service/`), monitor its health address, and back up `obs.home` (history, audit trail) and the settings file. |
 | **C1 Confidentiality** | Data stays on the machine. It goes out only where configured: alert email, on-call tools, and the AI provider when AI is on (`allow-log-text=false` keeps log text out of prompts). History and audit trail are deleted after their retention. | Choose which AI provider, if any, may receive data. Encrypt the disk that holds `obs.home`. |
@@ -1107,7 +1167,10 @@ src/main/java/com/on/ebx/observability
   api/      REST API for the screens: one controller per screen area (Configuration, Environments,
             Data health, Failover, Known issues, Server and storage, Passwords, Alerting), typed
             views (ConfigView) and forms, and one error answer for all (ApiErrors: {"error": ...})
-  security/ viewer and admin roles, built-in accounts, single sign-on (OIDC, SAML 2.0)
+  access/   roles (admin, operator, viewer), named users, screen areas and their permissions
+  control/  control plane: actions, runners (command, ssh, Windows service, Kubernetes, Azure DevOps,
+            Jenkins, GitLab, GitHub), runs, alert pause and health wait
+  security/ sign-in: built-in accounts, single sign-on (OIDC, SAML 2.0), audit trail and its files
   full/     Full edition: deeper database checks, archive, on-call, failover, companion tools
 src/main/resources/static   live dashboard and configuration screens
   js/       the page script: one ES module per screen area (see js/README.md);

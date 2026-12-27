@@ -1,8 +1,10 @@
 #!/usr/bin/env sh
 # EBX Data Observability - stop (Linux / macOS). It finishes writing its data first.
 set -u
-APP_HOME="$(cd "$(dirname "$0")" && pwd)"
-. "$APP_HOME/bin/common.sh"
+# the scripts are in the scripts/ folder of the package; APP_HOME is the package (the jar, jre/)
+SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
+APP_HOME="$(dirname "$SCRIPTS")"
+. "$SCRIPTS/lib/common.sh"
 # --home / --port: as given to start.sh (without them: where start.sh put it); other start options are ignored
 while [ $# -gt 0 ]; do
   case "$1" in

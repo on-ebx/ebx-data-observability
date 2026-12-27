@@ -7,7 +7,7 @@
 . "$(dirname "$0")/build.sh" || exit 1
 OBS_BASE="$ROOT"; export OBS_BASE
 case "${1:-}" in
-  "") exec sh "$ROOT/src/main/dist/encrypt.sh" encrypt ;;
-  encrypt|genkey|verify) exec sh "$ROOT/src/main/dist/encrypt.sh" "$@" ;;
-  *) exec sh "$ROOT/src/main/dist/encrypt.sh" encrypt "$@" ;;
+  "") exec sh "$ROOT/src/main/dist/scripts/encrypt.sh" encrypt ;;
+  encrypt|genkey|verify) exec sh "$ROOT/src/main/dist/scripts/encrypt.sh" "$@" ;;
+  *) exec sh "$ROOT/src/main/dist/scripts/encrypt.sh" encrypt "$@" ;;
 esac

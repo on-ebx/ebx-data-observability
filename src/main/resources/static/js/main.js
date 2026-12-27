@@ -38,6 +38,7 @@ import { init as init_controlsetup } from './controlsetup.js';
 import { applyAreas, visibleTab } from './access.js';
 import { showPasswordChange } from './mypassword.js';
 import { init as init_fieldhints } from './fieldhints.js';
+import { startServiceBar, init as init_svcbar } from './svcbar.js';
 import './minicharts.js';
 import './diagnostics.js';
 
@@ -81,6 +82,7 @@ init_users();
 init_fieldhints();
 init_control();
 init_controlsetup();
+init_svcbar();
 
 /** The roles in the top bar: admin, operator, viewer (every role may view, so viewer only when it is the only one). */
 function roleText(me) {
@@ -109,6 +111,7 @@ api('GET', 'api/v1/me').then(function (me) {
   document.querySelectorAll('.admin-only').forEach(function (el) { el.classList.toggle('hidden', !me.admin); });
   applyAreas();
   showPasswordChange(me);
+  startServiceBar(me);
   loadAbout();
 }).catch(function () { }).then(function () {
   loadFleet().then(function () {

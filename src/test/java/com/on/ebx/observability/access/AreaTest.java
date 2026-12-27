@@ -20,7 +20,9 @@ class AreaTest {
 
     /** Paths for every signed-in person (or the first-run setup): no area. */
     private static final Set<String> ANY_AREA = Set.of("/api/v1/me", "/api/v1/me/password", "/api/v1/theme", "/api/v1/about",
-            "/api/v1/signin-info", "/api/v1/config", "/api/v1/config/warnings", "/api/v1/config/values");
+            "/api/v1/signin-info", "/api/v1/config", "/api/v1/config/warnings", "/api/v1/config/values",
+            // this service's own status bar: administrators and operators by role (SecurityConfig), in no screen area
+            "/api/v1/service/status", "/api/v1/service/logs", "/api/v1/service/logs/info");
 
     @Test
     void theLongestWholeSegmentMatchWins() {

@@ -18,6 +18,11 @@ export function access(area) {
 export function canSee(area) { return access(area) !== 'hidden'; }
 export function canChange(area) { return access(area) === 'rw'; }
 
+/** The control plane (actions and runs): operators, while it is on. */
+export function controlPlane() { return !!(state.me && state.me.control) && canSee('control'); }
+/** The Control tab shows for the control plane or the EBX logs (administrators and operators by default). */
+export function controlTab() { return controlPlane() || canSee('logs'); }
+
 /** The Configuration pane to open: this one if visible, else the first visible one. */
 export function visiblePane(name) {
   if (name && canSee(PANE_AREAS[name] || '')) return name;
@@ -29,7 +34,8 @@ export function visiblePane(name) {
 /** The tab to show: this one if visible, else the first visible one (a link to a hidden tab lands there). */
 export function visibleTab(tab) {
   if (tab === 'config' && visiblePane(null)) return 'config';
-  if (tab && TAB_AREAS[tab] && canSee(TAB_AREAS[tab]) && (tab !== 'control' || (state.me && state.me.control))) return tab;
+  if (tab === 'control' && controlTab()) return tab;
+  if (tab && tab !== 'control' && TAB_AREAS[tab] && canSee(TAB_AREAS[tab])) return tab;
   var order = ['overview', 'views', 'alerts', 'events', 'known'];
   for (var i = 0; i < order.length; i++) if (canSee(TAB_AREAS[order[i]])) return order[i];
   return visiblePane(null) ? 'config' : 'overview';
@@ -42,7 +48,7 @@ export function visibleTab(tab) {
 export function applyAreas() {
   document.querySelectorAll('.sub a.tab[data-tab]').forEach(function (a) {
     var t = a.dataset.tab;
-    var show = t === 'config' ? !!visiblePane(null) : t === 'control' ? !!(state.me && state.me.control) && canSee('control') : canSee(TAB_AREAS[t] || t);
+    var show = t === 'config' ? !!visiblePane(null) : t === 'control' ? controlTab() : canSee(TAB_AREAS[t] || t);
     a.classList.toggle('hidden', !show);
   });
   Object.keys(PANE_AREAS).forEach(function (p) {

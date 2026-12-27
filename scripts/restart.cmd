@@ -9,5 +9,5 @@ rem rebuilt below, once stopped: no "older than the sources" note now
 set "OBS_REBUILD=%~dp0build.cmd"
 call "%~dp0build.cmd" --if-missing || exit /b 1
 set "OBS_BASE=%ROOT%"
-call "%ROOT%\src\main\dist\restart.bat" %*
+call "%ROOT%\src\main\dist\scripts\restart.bat" %*
 exit /b %errorlevel%

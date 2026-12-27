@@ -1,5 +1,6 @@
 package com.on.ebx.observability.api;
 
+import com.on.ebx.observability.access.Area;
 import com.on.ebx.observability.collect.DiskProbe;
 import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.config.ConfigValidator;
@@ -45,6 +46,28 @@ public class ConfigView {
                     instances.stream().map(InstanceView::forViewer).toList(), checks, ai.forViewer(), alerts.forViewer(), metrics, full,
                     List.of());
         }
+
+        /**
+         * The same settings without the parts of the Configuration panes this person may not see (Users and
+         * permissions): a hidden pane gives nothing away through the shared summary either. The environment names
+         * stay, because every screen shows them.
+         */
+        public Overview without(Set<Area> hidden) {
+            if (hidden.isEmpty()) {
+                return this;
+            }
+            boolean envs = !hidden.contains(Area.CONFIG_ENVS);
+            boolean standbys = !hidden.contains(Area.CONFIG_FAILOVER);
+            boolean data = !hidden.contains(Area.CONFIG_DATA);
+            boolean monitoring = !hidden.contains(Area.CONFIG_MONITORING);
+            boolean server = !hidden.contains(Area.CONFIG_SERVER);
+            return new Overview(server ? file : null, server ? store : null, edition, monitoring ? interval : null,
+                    data ? dataInterval : null, appName, hidden.contains(Area.CONFIG_SIGNIN) ? SsoView.NONE : sso,
+                    monitoring ? thresholds : null, standbys ? failover : null,
+                    instances.stream().map(i -> i.without(envs, standbys)).toList(), data ? checks : List.of(),
+                    hidden.contains(Area.CONFIG_AI) ? AiView.NONE : ai, hidden.contains(Area.CONFIG_ALERTING) ? AlertsView.NONE : alerts,
+                    monitoring ? metrics : Map.of(), monitoring ? full : Map.of(), warnings);
+        }
     }
 
     public record Thresholds(String slowCheck, String dbSlow, int heapWarningPercent, int heapCriticalPercent, int gcTimePercent,
@@ -59,6 +82,9 @@ public class ConfigView {
 
     public record StandbyView(String mode, String url, String trigger, boolean databaseMonitored, String activationKey, String curl,
                               String tlsCertificate, String state) {
+
+        /** No standby shown (the Failover pane is hidden). */
+        static final StandbyView NONE = new StandbyView("none", null, "manual", false, null, null, null, null);
 
         StandbyView forViewer() {
             return new StandbyView(mode, null, trigger, databaseMonitored, null, null, null, state);
@@ -78,6 +104,23 @@ public class ConfigView {
                     databaseMonitored, serverType, null, null, alertsOn, alerting, jmxEnabled, jmxLocal, null, null, null, null, null,
                     null, null, databaseSource, null, null, null, List.of(), null, diskTest, license);
         }
+
+        /**
+         * This environment with only its name, kind and alert state when the Environments pane is hidden
+         * (details false), and without its standby when the Failover pane is hidden (standbyShown false).
+         */
+        InstanceView without(boolean details, boolean standbyShown) {
+            StandbyView sb = standbyShown ? standby : StandbyView.NONE;
+            if (!details) {
+                return new InstanceView(id, label, sb, environment, null, null, null, null, null, null, null, enabled,
+                        databaseMonitored, null, null, null, alertsOn, alerting, false, false, null, null, null, null, null,
+                        null, null, null, null, null, null, List.of(), null, false, null);
+            }
+            return standbyShown ? this : new InstanceView(id, label, sb, environment, baseUrl, tlsCertificate, user, password,
+                    logs, logDir, ebxProperties, enabled, databaseMonitored, serverType, serverLogDir, jmxClientJar, alertsOn,
+                    alerting, jmxEnabled, jmxLocal, jmxLocalMatch, jmxLocalHttpPort, jmxUrl, jmxHost, jmxPort, jmxUser,
+                    jmxPassword, databaseSource, databaseUrl, databaseUser, databasePassword, paths, repositoryDir, diskTest, license);
+        }
     }
 
     public record CheckView(int index, String instances, String dataspace, String dataset, String table, String freshness,
@@ -91,6 +134,10 @@ public class ConfigView {
                           String adminGroups, String viewerGroups, String adminUsers, boolean enabled, String directAccess,
                           String viewerUsers, String operatorUsers, String operatorGroups, String logoutUrl, OidcView oidc, Saml2View saml2) {
 
+        /** Nothing about sign-in (the Sign-in pane is hidden). */
+        static final SsoView NONE = new SsoView(null, null, null, null, null, null, null, null, false, null, null, null, null, null,
+                new OidcView(null, null, null, null, null), new Saml2View(null, null, null, null));
+
         SsoView forViewer() {
             return new SsoView(type, running, label, groupsAttribute, defaultGroupsAttribute, null, null, null, enabled, directAccess,
                     null, null, null, null, new OidcView(null, null, null, oidc.scopes(), oidc.usernameClaim()), new Saml2View(null, null, null, null));
@@ -101,6 +148,10 @@ public class ConfigView {
                          String endpoint, String apiKey, String apiVersion, String proxy, String timeout, int maxTokens,
                          String reasoningEffort, Set<String> headers, boolean allowLogText, boolean summaryEnabled,
                          long dailyTokenBudget, BackupView backup) {
+
+        /** Nothing about AI (the AI pane is hidden). */
+        static final AiView NONE = new AiView(false, null, List.of(), false, null, null, null, null, null, null, null, 0, null,
+                Set.of(), false, false, 0, null);
 
         AiView forViewer() {
             return new AiView(mcpEnabled, mcpPath, List.of(), writeTools, provider, model, null, null, apiVersion, null, timeout,
@@ -123,6 +174,9 @@ public class ConfigView {
     public record AlertsView(String criticalEmail, String warningEmail, String webhook, String smtpHost, Integer smtpPort,
                              String smtpFrom, String smtpUser, String smtpPassword, String digest, List<Route> routing,
                              Map<String, ObsConfig.Channels> environments) {
+
+        /** Nothing about alert delivery (the Alerts and Notifications pane is hidden). */
+        static final AlertsView NONE = new AlertsView(null, null, null, null, null, null, null, null, null, List.of(), Map.of());
 
         AlertsView forViewer() {
             return new AlertsView(null, null, null, null, null, null, null, null, digest,

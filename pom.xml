@@ -7,7 +7,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.2.0</version>
+        <version>4.2.1</version>
         <relativePath/>
     </parent>
 
@@ -171,8 +171,8 @@
                 </executions>
             </plugin>
 
-            <!-- Standalone package: target/ebx-data-observability-<version>.zip, made from src/main/dist/ (scripts,
-                 service files, README), the user guide "EBX Observability - User Guide.pdf" from docs/
+            <!-- Standalone package: target/ebx-data-observability-<version>.zip, made from src/main/dist/ (scripts/ with every
+                 executable, service files, README), the user guide "EBX Observability - User Guide.pdf" from docs/
                  and the one application jar from target/ (contents: src/assembly/standalone.xml). The jar is not copied anywhere
                  else: in a source checkout the developer scripts (scripts/) run those same scripts on the project
                  folder, with target/ebx-data-observability.jar. -->
@@ -372,6 +372,44 @@
                 <it.excludedGroups></it.excludedGroups>
                 <it.groups>performance</it.groups>
             </properties>
+        </profile>
+        <!-- mvn clean verify -Prelease (scripts/release.*): after the tests and the reports, target/ keeps only the
+             release zip. Without -Prelease, target/ keeps the jar the developer scripts run, the classes for the next
+             build, and the test and coverage reports. A failed build stops before this, so its reports stay. -->
+        <profile>
+            <id>release</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-clean-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>keep-only-the-zip</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>clean</goal>
+                                </goals>
+                                <configuration>
+                                    <excludeDefaultDirectories>true</excludeDefaultDirectories>
+                                    <filesets>
+                                        <fileset>
+                                            <directory>${project.build.directory}</directory>
+                                            <includes>
+                                                <include>**</include>
+                                            </includes>
+                                            <excludes>
+                                                <exclude>ebx-data-observability-${project.version}.zip</exclude>
+                                            </excludes>
+                                            <followSymlinks>false</followSymlinks>
+                                        </fileset>
+                                    </filesets>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
         </profile>
     </profiles>
 </project>

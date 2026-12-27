@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Collection;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -54,11 +55,25 @@ public class ConfigController {
         this.guard = guard;
     }
 
-    /** The settings; a viewer gets them without addresses, accounts, folders, secret references or recipients. */
+    /**
+     * The settings; a viewer gets them without addresses, accounts, folders, secret references or recipients, and
+     * nobody gets the parts of Configuration panes hidden for their roles (Users and permissions).
+     */
     @GetMapping("/config")
     public ConfigView.Overview overview(Authentication who) {
         ConfigView.Overview out = view.overview();
-        return isAdmin(who) ? out : out.forViewer();
+        return (isAdmin(who) ? out : out.forViewer()).without(hiddenPanes(Role.of(who)));
+    }
+
+    /** The Configuration panes these roles may not see. */
+    Set<Area> hiddenPanes(Set<Role> roles) {
+        Set<Area> hidden = EnumSet.noneOf(Area.class);
+        for (Area a : Area.values()) {
+            if (a.configPane() && !permissions.level(roles, a).canRead()) {
+                hidden.add(a);
+            }
+        }
+        return hidden;
     }
 
     /** Each setting may be changed only in a screen area that is read-write for this person (Users and permissions). */

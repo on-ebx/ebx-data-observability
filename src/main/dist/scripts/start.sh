@@ -2,29 +2,31 @@
 # =====================================================================
 # EBX Data Observability (ON EBX accelerator) - start (Linux / macOS)
 # =====================================================================
-#   ./start.sh                 start in the background and open the dashboard
-#   ./start.sh --no-browser    start in the background, do not open a browser
-#   ./start.sh --foreground    run in this terminal (for systemd, launchd, containers)
-#   ./start.sh --logs          start in the background and show the log live
+#   scripts/start.sh                 start in the background and open the dashboard
+#   scripts/start.sh --no-browser    start in the background, do not open a browser
+#   scripts/start.sh --foreground    run in this terminal (for systemd, launchd, containers)
+#   scripts/start.sh --logs          start in the background and show the log live
 #                              (Ctrl+C stops showing it; the service keeps running)
-#   ./start.sh --port 9090     for this run, the dashboard on this port
-#   ./start.sh --home /data/obs  for this run, data and logs in this folder
+#   scripts/start.sh --port 9090     for this run, the dashboard on this port
+#   scripts/start.sh --home /data/obs  for this run, data and logs in this folder
 #   (options can be combined; stop, status and restart then find the service by themselves)
 #
-# Port and data folder: start-options.properties next to this script (port=, home=),
+# Port and data folder: start-options.properties in the package folder (port=, home=),
 # over obs.server.port and obs.home of the settings file. --port / --home win over both.
 #
-# Needs Java 17 or later (21 recommended). Looked for in this order: ./jre (a runtime copied
-# next to this script), $JAVA_HOME, then java on the PATH.
+# Needs Java 17 or later (21 recommended). Looked for in this order: jre/ (a runtime copied
+# into the package folder), $JAVA_HOME, then java on the PATH.
 # Optional environment variables:
-#   OBS_CONFIG      settings file   (default: ./ebx-data-observability.properties)
+#   OBS_CONFIG      settings file   (default: ebx-data-observability.properties of the package folder)
 #   OBS_JAVA_OPTS   JVM options     (default: java-options= of start-options.properties, else -Xms256m -Xmx1g)
 #   OBS_MASTER_KEY  master key for ENC(...) passwords, when used
 #   OBS_PORT, OBS_HOME  the same as --port and --home
 # =====================================================================
 set -u
-APP_HOME="$(cd "$(dirname "$0")" && pwd)"
-. "$APP_HOME/bin/common.sh"
+# the scripts are in the scripts/ folder of the package; APP_HOME is the package (the jar, jre/)
+SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
+APP_HOME="$(dirname "$SCRIPTS")"
+. "$SCRIPTS/lib/common.sh"
 
 MODE=background
 LOGS=no

@@ -11,15 +11,15 @@ for %%r in ("%ROOT%") do set "ROOT=%%~fr"
 set "OBS_BASE=%ROOT%"
 set "APP_HOME=%ROOT%\src\main\dist"
 set "ARG_PORT=" & set "ARG_HOME=%OBS_HOME%"
-call "%APP_HOME%\bin\common.cmd" :read_runfile
-call "%APP_HOME%\bin\common.cmd" :read_settings
+call "%APP_HOME%\scripts\lib\common.cmd" :read_runfile
+call "%APP_HOME%\scripts\lib\common.cmd" :read_settings
 set "WHAT=%~1"
 if /i not "%WHAT%"=="logs" if /i not "%WHAT%"=="history" if /i not "%WHAT%"=="all" (
   echo Usage: scripts\cleanup.cmd logs ^| history ^| all
   echo Data folder: %OBS_HOME%
   exit /b 1
 )
-call "%APP_HOME%\bin\common.cmd" :is_running
+call "%APP_HOME%\scripts\lib\common.cmd" :is_running
 if not errorlevel 1 (echo The service is running. Stop it first: scripts\stop.cmd & exit /b 1)
 if /i "%WHAT%"=="history" goto history
 if exist "%OBS_HOME%\logs" (del /q "%OBS_HOME%\logs\*" & echo Deleted log files in %OBS_HOME%\logs)

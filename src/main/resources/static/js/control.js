@@ -3,12 +3,15 @@
  * with what the action prints, received line by line every second while it runs (only the new lines each time). */
 import { $, api, ago, esc, ic, safeUrl, state, time, toast } from './core.js';
 import { formDialog, nBadge } from './uikit.js';
-import { loadEbxLogs, logsFrame, setLogEnvironments, wireEbxLogs } from './ctllogs.js';
+import { canSee, controlPlane } from './access.js';
+import { followRun, loadEbxLogs, logsFrame, runEnded, setLogEnvironments, wireEbxLogs } from './ctllogs.js';
 
 var CTL_KINDS = { start: ['zap', 'green', 'Start'], stop: ['eyeoff', 'rose', 'Stop'], restart: ['refresh', 'amber', 'Restart'], pipeline: ['flow', 'blue', 'Pipeline'] };
 var STATES = { RUNNING: 'Running', WAITING: 'Waiting for EBX', DONE: 'Done', FAILED: 'Failed', TIMED_OUT: 'Timed out' };
 var ctlTimer = null;
 var actions = [];
+/** The run the EBX logs are pinned to (started from this page), until it is over. */
+var pinnedRun = null;
 
 function kindOf(k) { return CTL_KINDS[k] || ['zap', 'blue', k]; }
 
@@ -33,6 +36,7 @@ function runRow(r, open) {
     '<b class="nfill">' + esc(r.label) + '</b><span class="hint" title="' + esc(time(r.started)) + '">' + esc(ago(r.started)) + '</span></div>' +
     '<div class="hint"><span>By</span> <b translate="no">' + esc(r.by) + '</b> · <span translate="no">' + esc(r.reason) + '</span> · <span translate="no">' + esc(r.seconds) + ' s</span></div>' +
     (r.message ? '<div translate="no">' + esc(r.message) + '</div>' : '') +
+    (canSee('logs') ? '<div><button type="button" class="link small" data-runlogs="' + esc(r.id) + '">' + ic('file', 'sm') + 'Follow its EBX logs</button></div>' : '') +
     (r.link ? '<div><a href="' + safeUrl(r.link) + '" target="_blank" rel="noopener noreferrer">' + ic('ext', 'sm') + 'Open the pipeline run</a></div>' : '') +
     '<details class="termbox" data-run="' + esc(r.id) + '"' + (open ? ' open' : '') + '><summary>' + ic('monitor', 'sm') + '<span>Terminal output</span>' +
     (active(r) ? ' <span class="termlive">live</span>' : '') + '</summary>' +
@@ -72,6 +76,8 @@ function pull(id) {
 
 function drawRuns(list) {
   runsShown = list;
+  var pinned = pinnedRun && list.filter(function (r) { return r.id === pinnedRun; })[0];
+  if (pinned && !active(pinned)) { pinnedRun = null; runEnded(); }
   var open = {};
   document.querySelectorAll('#ctlRuns .termbox:not([open])').forEach(function (d) { open[d.dataset.run] = false; });
   // every terminal is shown, except the ones closed by hand
@@ -116,7 +122,13 @@ function drawControl(c) {
 /** Loads the actions and the runs (one request); the terminals then fetch only their new lines. */
 export function loadControl() {
   if (!$('ctlActions')) return;
+  // administrators without the operator role see the EBX logs only; the control plane is the operators'
+  var plane = controlPlane();
+  $('ctlPlane').classList.toggle('hidden', !plane);
+  $('ctlRunsPanel').classList.toggle('hidden', !plane);
+  $('ctlLogPanel').classList.toggle('hidden', !canSee('logs'));
   loadEbxLogs();
+  if (!plane) { logEnvironments(); return; }
   api('GET', 'api/v1/control').then(drawControl).catch(function (e) { toast(e.message, true); });
 }
 
@@ -130,7 +142,12 @@ function runDialog(a) {
         : 'Its alerts are paused while it runs; then this page waits for EBX to answer again.') + '</p>',
     onOk: function (dlg) {
       api('POST', 'api/v1/control/actions/' + encodeURIComponent(a.id) + '/run', { reason: $('ctlWhy').value, confirm: typed ? $('ctlName').value : 'yes' })
-        .then(function (r) { dlg.close(); toast('Started'); terms[r.id] = { total: 0, lines: [], gap: false }; loadControl(); }).catch(function (e) { toast(e.message, true); });
+        .then(function (r) {
+          dlg.close(); toast('Started'); terms[r.id] = { total: 0, lines: [], gap: false };
+          // the EBX logs of its environment, followed until the run is over
+          pinnedRun = r.id; followRun(a.environment, a.label);
+          loadControl();
+        }).catch(function (e) { toast(e.message, true); });
       return false;
     } });
 }
@@ -143,11 +160,11 @@ function copyText(text) {
 
 /** Wiring done once at start (the frame, event handlers); main.js calls it. */
 export function init() {
-  $('ctlView').innerHTML = '<div class="panel"><h2>' + ic('zap') + 'EBX control plane</h2>' +
+  $('ctlView').innerHTML = '<div class="panel hidden" id="ctlPlane"><h2>' + ic('zap') + 'EBX control plane</h2>' +
     '<p class="hint" style="margin-top:-8px">Start, stop or restart EBX and run CI/CD pipelines. Every run asks why, and is kept in the audit trail.</p>' +
     '<div class="ncards" id="ctlActions"></div></div>' +
     logsFrame() +
-    '<div class="panel"><h2>' + ic('list') + 'Runs</h2><div id="ctlRuns"></div></div>';
+    '<div class="panel hidden" id="ctlRunsPanel"><h2>' + ic('list') + 'Runs</h2><div id="ctlRuns"></div></div>';
   wireEbxLogs();
   $('ctlActions').addEventListener('click', function (e) {
     var b = e.target.closest('button[data-run]');
@@ -159,6 +176,9 @@ export function init() {
     if (d.classList && d.classList.contains('termbox') && d.open) { paint(d.dataset.run); pull(d.dataset.run); }
   }, true);
   $('ctlRuns').addEventListener('click', function (e) {
+    var l = e.target.closest('button[data-runlogs]');
+    var run = l && runsShown.filter(function (r) { return r.id === l.dataset.runlogs; })[0];
+    if (run) { pinnedRun = active(run) ? run.id : null; followRun(run.environment, active(run) ? run.label : null); }
     var b = e.target.closest('button[data-copyterm]');
     if (!b) return;
     var t = terms[b.dataset.copyterm];

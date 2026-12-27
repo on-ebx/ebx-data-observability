@@ -1,5 +1,6 @@
 package com.on.ebx.observability.diag;
 
+import com.on.ebx.observability.access.LogDownloads;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.ContentDisposition;
@@ -28,8 +29,10 @@ public class DiagnosticsController {
 
     private final DiagnosticsService diag;
     private final LogArchiveService archives;
+    private final LogDownloads downloads;
 
-    public DiagnosticsController(DiagnosticsService diag, LogArchiveService archives) {
+    public DiagnosticsController(DiagnosticsService diag, LogArchiveService archives, LogDownloads downloads) {
+        this.downloads = downloads;
         this.diag = diag;
         this.archives = archives;
     }
@@ -41,6 +44,7 @@ public class DiagnosticsController {
     public Map<String, Object> createLogArchive(@PathVariable String id, @RequestParam(required = false) String from,
                                                 @RequestParam(required = false) String to,
                                                 @RequestParam(defaultValue = "critical") String logs, Authentication who) {
+        downloads.check(who);
         return archives.create(id, from, to, logs, user(who));
     }
 
@@ -67,6 +71,7 @@ public class DiagnosticsController {
      */
     @GetMapping("/logs/{job}/download")
     public ResponseEntity<Resource> downloadLogArchive(@PathVariable String id, @PathVariable String job, Authentication who) {
+        downloads.check(who);
         LogArchiveService.Download d = archives.download(id, job, user(who));
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType("application/zip"))

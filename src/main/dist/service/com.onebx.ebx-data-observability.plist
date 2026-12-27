@@ -11,7 +11,7 @@
   <key>Label</key><string>com.onebx.ebx-data-observability</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/opt/ebx-data-observability/start.sh</string>
+    <string>/opt/ebx-data-observability/scripts/start.sh</string>
     <string>--foreground</string>
   </array>
   <key>WorkingDirectory</key><string>/opt/ebx-data-observability</string>

@@ -1,8 +1,10 @@
 @echo off
 rem EBX Data Observability - stop (Windows). It finishes writing its data first.
 setlocal
-set "APP_HOME=%~dp0"
-set "APP_HOME=%APP_HOME:~0,-1%"
+rem the scripts are in the scripts\ folder of the package; APP_HOME is the package (the jar, jre\)
+set "SCRIPTS=%~dp0"
+set "SCRIPTS=%SCRIPTS:~0,-1%"
+for %%I in ("%SCRIPTS%\..") do set "APP_HOME=%%~fI"
 rem --home / --port: as given to start.bat (without them: where start.bat put it); other start options are ignored
 set "ARG_PORT=%OBS_PORT%"
 set "ARG_HOME=%OBS_HOME%"
@@ -13,9 +15,9 @@ if /i "%~1"=="--home" (set "ARG_HOME=%~2" & shift & shift & goto args)
 shift
 goto args
 :argsdone
-call "%APP_HOME%\bin\common.cmd" :read_runfile
-call "%APP_HOME%\bin\common.cmd" :read_settings
-call "%APP_HOME%\bin\common.cmd" :is_running
+call "%SCRIPTS%\lib\common.cmd" :read_runfile
+call "%SCRIPTS%\lib\common.cmd" :read_settings
+call "%SCRIPTS%\lib\common.cmd" :is_running
 if errorlevel 1 (
   del "%PIDFILE%" >nul 2>&1
   echo Not running ^(data: %OBS_HOME%^).

@@ -8,13 +8,13 @@ monitoring server. Nothing is installed inside EBX.
 | File | Purpose |
 |---|---|
 | `ebx-data-observability.jar` | The application. It is in the release zip; in the project, `scripts/` runs these scripts with `target/ebx-data-observability.jar` and the project folder (`OBS_BASE`), so the jar is never stored twice |
-| `start.bat` / `start.sh` | Start in the background, wait until the dashboard answers, open the browser |
-| `stop.bat` / `stop.sh` | Stop politely (it saves what it holds), force after 30 seconds |
-| `restart.bat` / `restart.sh` | Stop, then start |
-| `status.bat` / `status.sh` | Running or not, and whether the dashboard answers (exit code 0 when healthy) |
-| `encrypt.bat` / `encrypt.sh` | Password tools: `encrypt`, `genkey <file>`, `verify` |
+| `scripts/` | Every script you run: `start`, `stop`, `restart`, `status`, `encrypt` (`.bat` for Windows, `.sh` for macOS and Linux) and the macOS double-click files **Start**, **Stop** and **Restart EBX Observability.command**; shared code in `scripts/lib/` (not run directly) |
+| `scripts/start.bat` / `scripts/start.sh` | Start in the background, wait until the dashboard answers, open the browser |
+| `scripts/stop.bat` / `scripts/stop.sh` | Stop politely (it saves what it holds), force after 30 seconds |
+| `scripts/restart.bat` / `scripts/restart.sh` | Stop, then start |
+| `scripts/status.bat` / `scripts/status.sh` | Running or not, and whether the dashboard answers (exit code 0 when healthy) |
+| `scripts/encrypt.bat` / `scripts/encrypt.sh` | Password tools: `encrypt`, `genkey <file>`, `verify` |
 | `start-options.properties` | Port, data folder and Java options used by the scripts (`port=`, `home=`, `java-options=`), over the settings file |
-| `bin/` | Shared script code (not run directly) |
 | `service/` | Run as a service: Windows (WinSW), Linux (systemd), macOS (launchd) |
 | `ebx-data-observability.properties.example` | In the release zip: every setting, documented, for servers set up by editing a file |
 | `EBX Observability - User Guide.pdf` | In the release zip: the user guide (reading the dashboard, configuration, common situations) |
@@ -41,7 +41,7 @@ Created at the first start, in this folder: `ebx-data-observability.properties` 
 **Windows**
 
 1. Unzip `ebx-data-observability-<version>.zip`, for example to `C:\ebx-data-observability`.
-2. Double-click `start.bat` (or run it from a command prompt).
+2. Open the `scripts` folder and double-click `start.bat` (or run `scripts\start.bat` from a command prompt).
 3. The browser opens the guided setup: admin user, your EBX servers, alert emails. Save, then sign in.
 
 **macOS / Linux**
@@ -49,14 +49,14 @@ Created at the first start, in this folder: `ebx-data-observability.properties` 
 ```sh
 unzip ebx-data-observability-<version>.zip -d /opt
 cd /opt/ebx-data-observability
-./start.sh
+scripts/start.sh
 ```
 
-On macOS you can also double-click **Start EBX Observability.command** (and **Stop**, **Restart**) in Finder. The first
+On macOS you can also double-click **Start EBX Observability.command** (and **Stop**, **Restart**) in the `scripts` folder in Finder. The first
 time, macOS may refuse a file downloaded from the internet: right-click it, then **Open**, once. If the system blocks
 the scripts: `xattr -dr com.apple.quarantine /opt/ebx-data-observability`.
 
-**Java:** 17 or later (21 recommended). The scripts look in `./jre`, `JAVA_HOME`, the `PATH`, then the usual places: on
+**Java:** 17 or later (21 recommended). The scripts look in `jre/` of this folder, `JAVA_HOME`, the `PATH`, then the usual places: on
 macOS the Java of `/usr/libexec/java_home` and `/Library/Java/JavaVirtualMachines`, Homebrew's `openjdk`; on Linux
 `/usr/lib/jvm`, `/usr/java`, `/opt/java` and SDKMAN. An older Java on the `PATH` (or macOS's `/usr/bin/java` without a
 Java installed) does not stop the search; when none fits, the script says what it found and what to install.
@@ -80,15 +80,15 @@ only a signed-in admin can change settings. You can also skip the setup: copy
 
 | Task | Windows | macOS / Linux |
 |---|---|---|
-| Start | `start.bat` | `./start.sh` |
-| Start without opening a browser | `start.bat --no-browser` | `./start.sh --no-browser` |
-| Start and show the log live (Ctrl+C stops showing it; the service keeps running) | `start.bat --logs` | `./start.sh --logs` |
-| Start on another port, data and logs in another folder, for one run (over `start-options.properties`) | `start.bat --port 9090 --home D:\obs-data` | `./start.sh --port 9090 --home /data/obs` |
-| Run in the foreground (services, containers) | `start.bat --foreground` | `./start.sh --foreground` |
-| Stop | `stop.bat` | `./stop.sh` |
-| Restart (after changing ports or log settings) | `restart.bat` | `./restart.sh` |
-| Check | `status.bat` | `./status.sh` |
-| Encrypt a password | `encrypt.bat encrypt` | `./encrypt.sh encrypt` |
+| Start | `scripts\start.bat` | `scripts/start.sh` |
+| Start without opening a browser | `scripts\start.bat --no-browser` | `scripts/start.sh --no-browser` |
+| Start and show the log live (Ctrl+C stops showing it; the service keeps running) | `scripts\start.bat --logs` | `scripts/start.sh --logs` |
+| Start on another port, data and logs in another folder, for one run (over `start-options.properties`) | `scripts\start.bat --port 9090 --home D:\obs-data` | `scripts/start.sh --port 9090 --home /data/obs` |
+| Run in the foreground (services, containers) | `scripts\start.bat --foreground` | `scripts/start.sh --foreground` |
+| Stop | `scripts\stop.bat` | `scripts/stop.sh` |
+| Restart (after changing ports or log settings) | `scripts\restart.bat` | `scripts/restart.sh` |
+| Check | `scripts\status.bat` | `scripts/status.sh` |
+| Encrypt a password | `scripts\encrypt.bat encrypt` | `scripts/encrypt.sh encrypt` |
 
 Optional environment variables, read by every script:
 
@@ -105,9 +105,9 @@ Logs: `observability-data/logs/` (`ebx-data-observability.log`, and `console.log
 
 **Disks of EBX:** the EBX repository and log folders are checked every minute: space, how fast they fill, and a disk test in a `disk-test` folder the service makes inside each (a small file written and forced to the disk, read back and deleted). The service's account needs write access to them; untick **Test the disks of the repository and log folders** in the environment (**Configuration → Edit**) to turn the test off. Read and write limits (2 ms, 10 ms by default) are in **Configuration → Monitoring**. Run this service on the EBX server to measure its own disks rather than a network share.
 
-**Port, data folder and memory:** `start-options.properties` next to the scripts holds them (`port=48090`, `home=observability-data`, `java-options=-Xms256m -Xmx1g`) and every script reads it; its values win over `obs.server.port` and `obs.home` of the settings file. Change a value and restart; empty a value (`port=`) to use the settings file instead. A relative `home` is inside this folder.
+**Port, data folder and memory:** `start-options.properties` in this folder holds them (`port=48090`, `home=observability-data`, `java-options=-Xms256m -Xmx1g`) and every script reads it; its values win over `obs.server.port` and `obs.home` of the settings file. Change a value and restart; empty a value (`port=`) to use the settings file instead. A relative `home` is inside this folder.
 
-For one run, `start` notes a `--port` / `--home` it was given in `ebx-data-observability.run.cmd` (`.run` on macOS and Linux) next to the scripts: `stop`, `status` and a plain `restart` then find the service by themselves, and `restart` starts it again with the same port and folder. `restart --port …` or `--home …` changes them; a plain `start` uses the settings file again.
+For one run, `start` notes a `--port` / `--home` it was given in `ebx-data-observability.run.cmd` (`.run` on macOS and Linux) in this folder: `stop`, `status` and a plain `restart` then find the service by themselves, and `restart` starts it again with the same port and folder. `restart --port …` or `--home …` changes them; a plain `start` uses the settings file again.
 
 ## Run as a service
 
@@ -120,13 +120,26 @@ All three run the start script with `--foreground`, so the same Java search and 
 
 ## Upgrade
 
-Stop it, replace `ebx-data-observability.jar` (and the scripts) with the new ones, start it again. Settings and
+Stop it, replace `ebx-data-observability.jar`, `scripts/` and `service/` with the new ones, start it again. Settings and
 history stay: they are in `ebx-data-observability.properties` and `observability-data/`.
+
+**From 1.x to 2.0.0:** the scripts moved into `scripts/`. Stop the service with the old scripts first, then delete the old
+`start`, `stop`, `restart`, `status` and `encrypt` files, the three `.command` files and `bin/` at the top of the folder.
+A service set up from `service/` runs `scripts/start` from now on: copy the new service file again (systemd, launchd),
+or replace the WinSW XML.
 
 ## Release notes
 
 ### 2.0.0
 
+- **Improved:** Control tab logs, also for administrators: quick search, Pause, Wrap, full screen, 100 to 1000 lines, and
+  Download (a zip of a period); who may download logs is a permission (administrators only by default). Level filter,
+  next match, search of the whole file, go to a time, local time, two environments side by side, lines pushed as
+  written, and the logs follow a run of the control plane.
+- **New:** a status bar of this service (memory, disk, threads, running time, version, service logs) at the bottom right,
+  for administrators and operators; it replaces the "this service" pane of Diagnostics.
+- **Changed:** every script is in `scripts/` (start, stop, restart, status, encrypt and the macOS double-click files);
+  the top of the folder keeps the jar, the settings, this README and the user guide. See Upgrade.
 - **New:** three roles (administrator, operator, viewer), named users with hashed passwords, and per-screen permissions
   (read-write, read-only, hidden) enforced by the server: **Configuration → Users and permissions**.
 - **New:** password rules (Configuration → Passwords): lite (default), secure or single sign-on only; a password an
@@ -137,7 +150,8 @@ history stay: they are in `ebx-data-observability.properties` and `observability
 - **New:** the control plane: operators start, stop or restart EBX and run CI/CD pipelines (Azure DevOps, Jenkins,
   GitLab, GitHub) from the **Control** tab, with a reason; alerts are paused and EBX's return is followed. On by default;
   `obs.control.enabled=false` turns it off. Each run shows its terminal output live; the Control tab also tails the
-  application server's console log and kernel.log side by side, in resizable panes (last 1000 lines); actions can be duplicated.
+  application server's console log and kernel.log side by side, in resizable panes (last 1000 lines), shown with Show logs
+  (off by default: nothing is read until then); actions can be duplicated.
 - **New:** sign-ins, sign-outs, expired sessions and every change also go to daily `logs/obs-audit-<date>.log` files.
 - **Upgrading:** nothing to do; the `admin` and `viewer` accounts keep working. Give operators a user, or set
   `obs.security.operator.password`.

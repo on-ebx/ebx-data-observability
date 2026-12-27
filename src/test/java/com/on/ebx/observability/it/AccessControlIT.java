@@ -56,6 +56,8 @@ class AccessControlIT {
         ebx = new FakeEbx();
         dir = Files.createTempDirectory("obs-access-it");
         Files.writeString(dir.resolve("ebx.txt"), FakeEbx.PASSWORD);
+        Files.createDirectories(dir.resolve("ebxLog"));
+        Files.writeString(dir.resolve("ebxLog/kernel.log"), "kernel line 1\nkernel line 2\n");
         String d = dir.toString().replace('\\', '/');
         Path file = dir.resolve("ebx-data-observability.properties");
         Files.writeString(file, String.join("\n",
@@ -70,6 +72,7 @@ class AccessControlIT {
                 "obs.instances[0].user=" + FakeEbx.USER,
                 "obs.instances[0].password=file:" + d + "/ebx.txt",
                 "obs.instances[0].database.enabled=false",
+                "obs.instances[0].log-dir=" + d + "/ebxLog",
                 "obs.security.admin.password=" + ADMIN_PWD,
                 "obs.security.viewer.password=" + VIEWER_PWD,
                 "obs.security.operator.password=" + OPERATOR_PWD,
@@ -213,6 +216,89 @@ class AccessControlIT {
     }
 
     @Test
+    void administratorsSeeTheLogsAndDownloadingThemIsAPermission() throws Exception {
+        // the EBX logs: administrators and operators by default, not viewers; the control plane stays the operators'
+        assertThat(admin(HttpMethod.GET, "/api/v1/control/logs/it?lines=100", null).status()).isEqualTo(200);
+        assertThat(admin(HttpMethod.GET, "/api/v1/control", null).status()).isEqualTo(403);
+        assertThat(viewer(HttpMethod.GET, "/api/v1/control/logs/it").status()).isEqualTo(403);
+        assertThat(admin(HttpMethod.GET, "/api/v1/me", null).body().path("areas").path("logs").asString()).isEqualTo("ro");
+        Res one = admin(HttpMethod.GET, "/api/v1/control/logs/it?only=kernel", null);
+        assertThat(one.body().has("server")).isFalse();
+        assertThat(one.body().path("kernel").path("lines").toString()).contains("kernel line 2");
+        Res found = admin(HttpMethod.GET, "/api/v1/control/logs/it/search?which=kernel&q=KERNEL", null);
+        assertThat(found.status()).isEqualTo(200);
+        assertThat(found.body().path("lines").toString()).contains("kernel line 1", "kernel line 2");
+        assertThat(found.body().path("total").asInt()).isEqualTo(2);
+        assertThat(found.body().toString()).doesNotContain(dir.toString().replace('\\', '/'));
+        assertThat(viewer(HttpMethod.GET, "/api/v1/control/logs/it/search?which=kernel&q=line").status()).isEqualTo(403);
+        // downloading logs: administrators only by default, for the EBX logs and this service's logs alike
+        Res refused = operator(HttpMethod.POST, "/api/v1/control/logs/it/archive?logs=critical", null);
+        assertThat(refused.status()).isEqualTo(403);
+        assertThat(refused.body().path("error").asString()).contains("Downloading logs is not allowed for your role");
+        assertThat(operator(HttpMethod.GET, "/api/v1/service/logs/info?days=0", null).status()).isEqualTo(403);
+        assertThat(admin(HttpMethod.PUT, "/api/v1/admin/permissions", Map.of("roles", Map.of("operator", Map.of("log-download", "ro")))).status())
+                .as("allowed or not, nothing in between").isEqualTo(400);
+        assertThat(admin(HttpMethod.PUT, "/api/v1/admin/permissions", Map.of("roles", Map.of("operator", Map.of("log-download", "rw")))).status()).isEqualTo(200);
+        try {
+            assertThat(operator(HttpMethod.GET, "/api/v1/service/logs/info?days=0", null).status()).isEqualTo(200);
+            zipAsOperator();
+        } finally {
+            assertThat(admin(HttpMethod.POST, "/api/v1/admin/permissions/reset", null).status()).isEqualTo(200);
+        }
+    }
+
+    private void zipAsOperator() throws Exception {
+        Res made = operator(HttpMethod.POST, "/api/v1/control/logs/it/archive?logs=critical", null);
+        assertThat(made.status()).isEqualTo(200);
+        assertThat(made.body().toString()).doesNotContain(dir.toString().replace('\\', '/')).doesNotContain(dir.toString());
+        String job = made.body().path("id").asString();
+        JsonNode ready = made.body();
+        for (int i = 0; i < 100 && !"ready".equals(ready.path("state").asString()); i++) {
+            Thread.sleep(100);
+            ready = operator(HttpMethod.GET, "/api/v1/control/logs/it/archive/" + job, null).body();
+        }
+        assertThat(ready.path("state").asString()).isEqualTo("ready");
+        assertThat(ready.path("download").asString()).isEqualTo("api/v1/control/logs/it/archive/" + job + "/download");
+        EntityExchangeResult<byte[]> zip = rest.get().uri("/" + ready.path("download").asString())
+                .headers(h -> h.setBasicAuth("operator", OPERATOR_PWD)).exchange().returnResult(byte[].class);
+        assertThat(zip.getStatus().value()).isEqualTo(200);
+        assertThat(zip.getResponseBody()).startsWith((byte) 'P', (byte) 'K');
+    }
+
+    @Test
+    void theServiceStatusBarIsForAdministratorsAndOperatorsOnly() {
+        assertThat(viewer(HttpMethod.GET, "/api/v1/service/status").status()).isEqualTo(403);
+        assertThat(viewer(HttpMethod.GET, "/api/v1/service/logs/info?days=1").status()).isEqualTo(403);
+        Res op = operator(HttpMethod.GET, "/api/v1/service/status", null);
+        assertThat(op.status()).isEqualTo(200);
+        assertThat(op.body().path("heapUsedMb").asLong()).isPositive();
+        assertThat(op.body().path("threads").asInt()).isPositive();
+        assertThat(op.body().has("diskFreeMb")).isTrue();
+        assertThat(op.body().toString()).doesNotContain(dir.toString().replace('\\', '/')).doesNotContain(dir.toString());
+        assertThat(admin(HttpMethod.GET, "/api/v1/service/logs/info?days=0", null).status()).isEqualTo(200);
+        assertThat(operator(HttpMethod.GET, "/api/v1/service/logs/info?days=0", null).status()).as("downloading logs: administrators by default").isEqualTo(403);
+        assertThat(admin(HttpMethod.GET, "/api/v1/admin/service/status", null).status()).isNotEqualTo(200);
+    }
+
+    @Test
+    void aHiddenConfigurationPaneIsLeftOutOfTheSettingsSummary() {
+        assertThat(viewer(HttpMethod.GET, "/api/v1/config").body().path("instances").path(0).path("baseUrl").asString()).isNotBlank();
+        Res set = admin(HttpMethod.PUT, "/api/v1/admin/permissions", Map.of("roles", Map.of("viewer", Map.of("config-envs", "hidden", "config-ai", "hidden"))));
+        assertThat(set.status()).isEqualTo(200);
+        try {
+            JsonNode cfg = viewer(HttpMethod.GET, "/api/v1/config").body();
+            assertThat(cfg.path("instances").path(0).path("id").asString()).isEqualTo("it");
+            assertThat(cfg.path("instances").path(0).path("baseUrl").isNull()).isTrue();
+            assertThat(cfg.path("ai").path("provider").isNull()).isTrue();
+            assertThat(cfg.path("thresholds").isObject()).isTrue();
+            JsonNode full = admin(HttpMethod.GET, "/api/v1/config", null).body();
+            assertThat(full.path("instances").path(0).path("baseUrl").asString()).isNotBlank();
+        } finally {
+            assertThat(admin(HttpMethod.POST, "/api/v1/admin/permissions/reset", null).status()).isEqualTo(200);
+        }
+    }
+
+    @Test
     void severalChangesAreSavedAtOnceOrNoneWhenOneIsRefused() throws Exception {
         admin(HttpMethod.DELETE, "/api/v1/admin/users/omar", null);
         assertThat(admin(HttpMethod.POST, "/api/v1/admin/users", Map.of("name", "omar", "roles", List.of("viewer"), "password", "welcome")).status())
@@ -307,7 +393,7 @@ class AccessControlIT {
                     .as("the list of runs does not carry the output").isZero();
             Res both = operator(HttpMethod.GET, "/api/v1/control/logs/it", null);
             assertThat(both.status()).isEqualTo(200);
-            assertThat(both.body().path("kernel").path("missing").asString()).as("no log folder in these settings").contains("EBX log folder");
+            assertThat(both.body().path("kernel").path("lines").toString()).as("the EBX log folder of these settings").contains("kernel line 2");
             assertThat(both.body().path("server").path("missing").asString()).contains("application-server log folder");
             assertThat(viewer(HttpMethod.GET, "/api/v1/control/logs/it").status()).isEqualTo(403);
             assertThat(operator(HttpMethod.GET, "/api/v1/control/logs/nowhere", null).status()).isEqualTo(404);

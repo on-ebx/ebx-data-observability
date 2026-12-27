@@ -8,15 +8,16 @@
     </formats>
     <baseDirectory>ebx-data-observability</baseDirectory>
     <fileSets>
-        <!-- shell scripts and macOS double-click files: executable on Linux and macOS -->
+        <!-- every executable is in scripts/ (helpers in scripts/lib/); the package folder keeps the jar, the settings,
+             the README and the user guide. Shell scripts and macOS double-click files: executable on Linux and macOS -->
         <fileSet>
             <directory>src/main/dist</directory>
             <outputDirectory>.</outputDirectory>
             <includes>
-                <include>*.sh</include>
-                <include>bin/*.sh</include>
+                <include>scripts/*.sh</include>
+                <include>scripts/lib/*.sh</include>
                 <!-- double-click in Finder (macOS) -->
-                <include>*.command</include>
+                <include>scripts/*.command</include>
             </includes>
             <fileMode>0755</fileMode>
             <lineEnding>unix</lineEnding>
@@ -26,9 +27,9 @@
             <directory>src/main/dist</directory>
             <outputDirectory>.</outputDirectory>
             <includes>
-                <include>*.bat</include>
-                <include>bin/*.cmd</include>
-                <include>bin/*.ps1</include>
+                <include>scripts/*.bat</include>
+                <include>scripts/lib/*.cmd</include>
+                <include>scripts/lib/*.ps1</include>
             </includes>
             <lineEnding>dos</lineEnding>
         </fileSet>

@@ -59,7 +59,9 @@
   until a new point is due (`freshFor` in `charts.js`); fonts and images are cached for a week (`web/StaticCaching`).
 - The server: short caches for what every browser asks at each refresh (`ApiController` series cache), no work per
   request that can be done once at start, bounded pools and queues, no unbounded maps keyed by user input.
-- Measure before and after with realistic data (several environments, a month of history) and give the numbers.
+- Measure before and after with realistic data (several environments, a month of history) and give the numbers:
+  `tools/perf` (a fake busy EBX and people following the screens, per-endpoint percentiles) for the service, a
+  `@Tag("performance")` test for one piece.
 
 ## Security
 
@@ -69,8 +71,14 @@
   and refuses it entirely.
 - **Least privilege:** every screen area and endpoint has a permission (read-write, read-only or hidden) checked by
   the server; the screen only follows it. At least one administrator always remains.
-- Roles: viewer (read) and admin (change). `/api/v1/**` GET for viewers, changes for admins, `/api/v1/admin/**` admin
-  only. Side effects are never GET.
+- Roles (`access/Role`): Administrator (settings, users, permissions), Operator (the control plane, `/api/v1/control/**`)
+  and Viewer (looks). A person has exactly the roles given and may do what each allows (no implied viewer). The
+  security chain checks the role of the path (`/api/v1/**` GET for any role, changes for admins, `/api/v1/admin/**`
+  admin only); then `access/AreaFilter` checks the permission of the screen area (`access/Area`): hidden answers 403
+  to every call, read-only to every change. A new endpoint goes into the paths of its `Area`; a new setting prefix
+  into its settings (`ConfigController.writable`). Side effects are never GET.
+- Shared answers follow the permissions too: what one call gives several screens (`GET /api/v1/config`) leaves out the
+  parts of the areas hidden for the person's roles (`ConfigView.Overview.without`), not only the viewer fields.
 - Cross-site changes refused (`SameOriginFilter`: Sec-Fetch-Site, Origin, Referer); session cookie `HttpOnly`,
   `SameSite=Strict`, cookie-only, `Secure` over HTTPS and behind listed proxies; CSP, `nosniff`, `Permissions-Policy`.
 - Audit trail (`security/AuditTrail`, Events source `audit`): sign-ins, sign-outs, refused passwords, every change and
@@ -80,7 +88,7 @@
   (a password found on this machine stays on the service); a password typed for a Test uses
   `SecretResolver.protectForCheck` (works before the master key exists); files with secrets are created owner-only
   (`SecureFiles`).
-- Viewers never see addresses, accounts, folders, secret references, sign-in settings or recipients.
+- Viewers and operators never see addresses, accounts, folders, secret references, sign-in settings or recipients.
 - JMX to this machine connects through 127.0.0.1 (`collect/LoopbackRmiSockets`).
 - The dashboard runs under a path (`obs.server.context-path`, default `/ebx-observability`): pages use relative
   addresses only (`StaticPathsTest`); full addresses shown to people come from `appBase()`.

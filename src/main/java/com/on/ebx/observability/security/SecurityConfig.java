@@ -22,6 +22,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AuthorizeHttpRequestsConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
@@ -129,21 +130,7 @@ public class SecurityConfig {
                         a.requestMatchers("/actuator/prometheus").hasAnyRole("METRICS", "ADMIN", "OPERATOR", "VIEWER");
                     }
                     a.requestMatchers(HttpMethod.GET, OPEN_FILES).permitAll();
-                    // first-run setup: the controller itself allows it only while needed, from this machine or for an admin
-                    a.requestMatchers("/api/v1/setup/**").permitAll();
-                    a.requestMatchers("/api/v1/admin/**", "/sso/test").hasRole("ADMIN");
-                    // the Java processes of this machine (the environment wizard): listing them attaches to each one
-                    a.requestMatchers("/api/v1/jmx/**").hasRole("ADMIN");
-                    // the control plane: start, stop, restart EBX and CI/CD pipelines, for operators only
-                    a.requestMatchers("/api/v1/control", "/api/v1/control/**").hasRole("OPERATOR");
-                    // a user's own screen preferences: viewers may change them too
-                    a.requestMatchers("/api/v1/me/**").hasAnyRole(Role.any());
-                    // asking the AI for a summary (POST: it spends the token budget); viewers may
-                    a.requestMatchers(HttpMethod.POST, "/api/v1/ai/summary", "/api/v1/ai/explain/*").hasAnyRole(Role.any());
-                    a.requestMatchers(HttpMethod.GET, "/api/**").hasAnyRole(Role.any());
-                    a.requestMatchers("/api/**").hasRole("ADMIN");
-                    a.requestMatchers("/actuator/**").hasRole("ADMIN");
-                    a.anyRequest().hasAnyRole(Role.any());
+                    apiRules(a);
                 })
                 // a password the browser remembers from an earlier sign-in is not checked where it is not needed (open pages,
                 // the first-run setup, a session): an old account must not bring the browser's password box back. First, so a
@@ -181,6 +168,29 @@ public class SecurityConfig {
         comeBack.setRequestMatcher(req -> !forScripts(req) && !"XMLHttpRequest".equals(req.getHeader("X-Requested-With")));
         http.requestCache(c -> c.requestCache(comeBack));
         return http.build();
+    }
+
+    /** Who may call the API, the pages and the actuator: the role of each path, most precise first (then AreaFilter). */
+    private static void apiRules(AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizationManagerRequestMatcherRegistry a) {
+        // first-run setup: the controller itself allows it only while needed, from this machine or for an admin
+        a.requestMatchers("/api/v1/setup/**").permitAll();
+        a.requestMatchers("/api/v1/admin/**", "/sso/test").hasRole("ADMIN");
+        // the Java processes of this machine (the environment wizard): listing them attaches to each one
+        a.requestMatchers("/api/v1/jmx/**").hasRole("ADMIN");
+        // this service's own status and log files (the status bar): administrators and operators, never viewers
+        a.requestMatchers("/api/v1/service", "/api/v1/service/**").hasAnyRole("ADMIN", "OPERATOR");
+        // the EBX logs of the Control tab: every role by role; their screen area (Users and permissions) decides who sees them
+        a.requestMatchers("/api/v1/control/logs", "/api/v1/control/logs/**").hasAnyRole(Role.any());
+        // the control plane: start, stop, restart EBX and CI/CD pipelines, for operators only
+        a.requestMatchers("/api/v1/control", "/api/v1/control/**").hasRole("OPERATOR");
+        // a user's own screen preferences: viewers may change them too
+        a.requestMatchers("/api/v1/me/**").hasAnyRole(Role.any());
+        // asking the AI for a summary (POST: it spends the token budget); viewers may
+        a.requestMatchers(HttpMethod.POST, "/api/v1/ai/summary", "/api/v1/ai/explain/*").hasAnyRole(Role.any());
+        a.requestMatchers(HttpMethod.GET, "/api/**").hasAnyRole(Role.any());
+        a.requestMatchers("/api/**").hasRole("ADMIN");
+        a.requestMatchers("/actuator/**").hasRole("ADMIN");
+        a.anyRequest().hasAnyRole(Role.any());
     }
 
     /**

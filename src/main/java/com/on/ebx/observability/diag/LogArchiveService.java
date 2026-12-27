@@ -230,6 +230,15 @@ public class LogArchiveService {
      * @param toText   last day, the first day when blank
      */
     public Map<String, Object> create(String instanceId, String fromText, String toText, String scopeText, String by) {
+        return create(instanceId, fromText, toText, scopeText, by, true);
+    }
+
+    /**
+     * The same, for a person who may not see where things are (an operator, from the Control tab): with
+     * {@code showFolders} false, the answers and errors name no folder.
+     */
+    public Map<String, Object> create(String instanceId, String fromText, String toText, String scopeText, String by,
+                                      boolean showFolders) {
         ObsConfig.Instance in = instance(instanceId);
         Scope scope = Scope.of(scopeText);
         ZoneId zone = zone(in);
@@ -254,7 +263,7 @@ public class LogArchiveService {
         List<Source> sources = sources(in, scope, from, to, zone);
         if (sources.isEmpty()) {
             throw new IllegalStateException("No log files from " + from + (to.equals(from) ? "" : " to " + to) + " in the "
-                    + folders(in) + ".");
+                    + (showFolders ? folders(in) : "log folders of this environment") + ".");
         }
         Path dir = dir();
         try {
@@ -267,7 +276,7 @@ public class LogArchiveService {
         // worst case the zip is as large as the logs (already compressed files); plain logs shrink about 10 times
         if (free > 0 && free < total + DISK_MARGIN) {
             throw new IllegalStateException("Not enough free disk space for the archive: " + mb(total) + " of logs, "
-                    + mb(free) + " free in " + dir + ". Choose fewer days or the critical logs only.");
+                    + mb(free) + " free" + (showFolders ? " in " + dir : "") + ". Choose fewer days or the critical logs only.");
         }
         Job job = new Job(UUID.randomUUID().toString().replace("-", "").substring(0, 12), in.getId(), scope, from, to, by, Instant.now(), sources);
         jobs.put(job.id, job);

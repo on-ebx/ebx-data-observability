@@ -16,7 +16,8 @@ import java.util.Map;
  * <p>
  * {@link Kind#ADMIN_ONLY} areas show secrets, folders or accounts: only administrators can ever see them.
  * {@link Kind#OPERATOR_ONLY} is the control plane. {@link Kind#LOCKED} is Users and permissions, always read-write for
- * administrators so that nobody can lock everyone out.
+ * administrators so that nobody can lock everyone out. {@link Kind#LOGS} is the EBX logs of the Control tab, and
+ * {@link Kind#FEATURE} a feature switched on or off per role (downloading logs), with no screen or path of its own.
  */
 public enum Area {
     OVERVIEW("overview", "Overview", Kind.SHARED, List.of("/fleet", "/instances", "/series", "/ai/summary", "/ai/explain", "/collect", "/me/layout"), List.of()),
@@ -25,8 +26,9 @@ public enum Area {
             "/hidden-advice", "/admin/hidden-advice", "/me/hidden-advice"), List.of()),
     EVENTS("events", "Events", Kind.SHARED, List.of("/events", "/admin/events"), List.of()),
     KNOWN_ISSUES("known-issues", "Known issues", Kind.SHARED, List.of("/ignore-rules", "/proposals"), List.of("obs.ignore")),
-    DIAGNOSTICS("diagnostics", "Diagnostics", Kind.ADMIN_ONLY, List.of("/admin/diagnostics", "/admin/service"), List.of()),
+    DIAGNOSTICS("diagnostics", "Diagnostics", Kind.ADMIN_ONLY, List.of("/admin/diagnostics"), List.of()),
     CONTROL("control", "Control", Kind.OPERATOR_ONLY, List.of("/control"), List.of()),
+    LOGS("logs", "EBX logs", Kind.LOGS, List.of("/control/logs"), List.of()),
     CONFIG_ENVS("config-envs", "Configuration: Environments", Kind.SHARED, List.of("/config/instances", "/admin/certificate", "/jmx"),
             List.of("obs.environments.", "obs.instances")),
     CONFIG_DATA("config-data", "Configuration: Data health", Kind.SHARED, List.of("/config/checks", "/admin/catalog"),
@@ -44,7 +46,9 @@ public enum Area {
     CONFIG_SIGNIN("config-signin", "Configuration: Sign-in", Kind.ADMIN_ONLY, List.of("/admin/sso"), List.of("obs.security.sso.", "obs.security.embed.")),
     CONFIG_USERS("config-users", "Configuration: Users and permissions", Kind.LOCKED, List.of("/admin/users", "/admin/permissions", "/admin/access"),
             List.of("obs.security.permissions.", "obs.security.operator.")),
-    CONFIG_FILE("config-file", "Configuration: Properties file", Kind.ADMIN_ONLY, List.of("/admin/config-file"), List.of());
+    CONFIG_FILE("config-file", "Configuration: Properties file", Kind.ADMIN_ONLY, List.of("/admin/config-file"), List.of()),
+    /** Downloading log files (EBX logs, Diagnostics, this service's logs), last in the table: checked by LogDownloads. */
+    LOG_DOWNLOAD("log-download", "Download logs", Kind.FEATURE, List.of(), List.of());
 
     /** How an area may be opened up to each role. */
     public enum Kind {
@@ -55,7 +59,11 @@ public enum Area {
         /** always read-write for operators; hidden for everyone else */
         OPERATOR_ONLY,
         /** always read-write for administrators; hidden for the other roles */
-        LOCKED
+        LOCKED,
+        /** read-only (nothing to change there) for administrators and operators, hidden for viewers; any role may be given read-only or hidden */
+        LOGS,
+        /** on (rw) or off (hidden) for each role; on for administrators only by default */
+        FEATURE
     }
 
     /** The API base all paths of the areas are under. */
@@ -86,6 +94,11 @@ public enum Area {
     /** A Configuration pane (shown under the Configuration tab) rather than a tab of its own. */
     public boolean configPane() {
         return id.startsWith("config-");
+    }
+
+    /** A feature switched on or off per role rather than a part of the screens. */
+    public boolean feature() {
+        return kind == Kind.FEATURE;
     }
 
     /** The area with this id (overview, config-envs...), or an error people can act on. */

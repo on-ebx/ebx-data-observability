@@ -25,8 +25,12 @@ import java.util.Set;
 public class AreaFilter extends OncePerRequestFilter {
 
     private static final Set<String> READS = Set.of("GET", "HEAD", "OPTIONS");
-    /** POST calls that only read or are the person's own: allowed in a read-only area. */
-    private static final List<String> OWN_OR_READ = List.of(Area.API + "/me/", Area.API + "/ai/summary", Area.API + "/ai/explain/");
+    /**
+     * POST calls that only read or are the person's own: allowed in a read-only area. A zip of the EBX logs only reads
+     * them (who may download logs is checked by LogDownloads).
+     */
+    private static final List<String> OWN_OR_READ = List.of(Area.API + "/me/", Area.API + "/ai/summary", Area.API + "/ai/explain/",
+            Area.API + "/control/logs/");
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private final Permissions permissions;

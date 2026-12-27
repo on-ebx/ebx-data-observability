@@ -18,6 +18,8 @@ import java.util.Map;
  *   <li>Viewers and operators never change shared settings: at most read-only.</li>
  *   <li>Admin-only areas (passwords, server, sign-in, diagnostics...) are always hidden from the other roles.</li>
  *   <li>Control is for operators only; Users and permissions always stays read-write for administrators.</li>
+ *   <li>EBX logs: read-only for administrators and operators, hidden for viewers, by default; any role may see them.</li>
+ *   <li>Download logs: on for administrators only, by default; any role may be allowed.</li>
  * </ul>
  * The table is worked out once per settings version and kept in memory, so a check is one look-up.
  */
@@ -56,7 +58,7 @@ public class Permissions {
     }
 
     /** One row of the permissions screen: an area, and for each role its level, default and whether it can change. */
-    public record Row(String area, String title, boolean configPane, Map<String, Cell> roles) { }
+    public record Row(String area, String title, boolean configPane, boolean feature, Map<String, Cell> roles) { }
 
     public record Cell(String access, String defaultAccess, boolean editable, List<String> choices) { }
 
@@ -70,7 +72,7 @@ public class Permissions {
                 List<String> choices = editable(r, a) ? choices(r, a) : List.of();
                 cells.put(r.id(), new Cell(t.get(r).get(a).id(), defaultFor(r, a).id(), editable(r, a), choices));
             }
-            out.add(new Row(a.id(), a.title(), a.configPane(), cells));
+            out.add(new Row(a.id(), a.title(), a.configPane(), a.feature(), cells));
         }
         return out;
     }
@@ -92,6 +94,9 @@ public class Permissions {
                         throw new IllegalArgumentException(a.title() + " is always " + describe(defaultFor(r, a)) + " for the " + r.label() + " role.");
                     }
                     return;
+                }
+                if (a.feature() && v == Access.RO) {
+                    throw new IllegalArgumentException(a.title() + " is allowed (rw) or not (hidden), for the " + r.label() + " role.");
                 }
                 if (v.atMost(ceiling(r, a)) != v) {
                     throw new IllegalArgumentException(a.title() + ": the " + r.label() + " role can be at most " + describe(ceiling(r, a)) + ".");
@@ -139,20 +144,34 @@ public class Permissions {
             case SHARED -> r == Role.ADMIN ? Access.RW : Access.RO;
             case ADMIN_ONLY, LOCKED -> r == Role.ADMIN ? Access.RW : Access.HIDDEN;
             case OPERATOR_ONLY -> r == Role.OPERATOR ? Access.RW : Access.HIDDEN;
+            case LOGS -> r == Role.VIEWER ? Access.HIDDEN : Access.RO;
+            case FEATURE -> r == Role.ADMIN ? Access.RW : Access.HIDDEN;
         };
     }
 
     /** The most a role may be given in an area. */
     static Access ceiling(Role r, Area a) {
-        return a.kind() == Area.Kind.SHARED && r != Role.ADMIN ? Access.RO : defaultFor(r, a);
+        return switch (a.kind()) {
+            case SHARED -> r == Role.ADMIN ? Access.RW : Access.RO;
+            case LOGS -> Access.RO;
+            case FEATURE -> Access.RW;
+            default -> defaultFor(r, a);
+        };
     }
 
     /** Whether administrators may change this role's level in this area. */
     static boolean editable(Role r, Area a) {
-        return a.kind() == Area.Kind.SHARED || a.kind() == Area.Kind.ADMIN_ONLY && r == Role.ADMIN;
+        return switch (a.kind()) {
+            case SHARED, LOGS, FEATURE -> true;
+            case ADMIN_ONLY -> r == Role.ADMIN;
+            default -> false;
+        };
     }
 
     private static List<String> choices(Role r, Area a) {
+        if (a.feature()) {
+            return List.of("rw", "hidden");
+        }
         return ceiling(r, a) == Access.RW ? List.of("rw", "ro", "hidden") : List.of("ro", "hidden");
     }
 

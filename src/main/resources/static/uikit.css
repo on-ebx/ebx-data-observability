@@ -268,6 +268,31 @@ input.pwdok { border-color: var(--n-ok) !important; box-shadow: 0 0 0 2px #D6EED
 .term .terr { color: #FF8A80; }
 .logrow { align-items: center; gap: 8px; flex-wrap: wrap; }
 .logrow select { max-width: 220px; }
+/* the on/off switch of the logs: its own width, the text beside it in normal case */
+.logrow .logon { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 8px; margin: 0; cursor: pointer;
+  text-transform: none; letter-spacing: normal; font-size: 13px; font-weight: 600; color: inherit; }
+/* the tools of the logs, shown while they are on: environment, quick search, state, Pause, Wrap, Download */
+.logtools { display: flex; flex: 1 1 auto; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.logsearch { position: relative; display: inline-flex; align-items: center; flex: 0 1 280px; min-width: 160px; }
+.logsearch svg.i { position: absolute; left: 9px; color: var(--muted); pointer-events: none; }
+.logsearch input { width: 100%; padding-left: 28px; }
+.logstate { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
+.logdot { width: 8px; height: 8px; border-radius: 50%; background: var(--n-ok); }
+.logdot.off { background: var(--muted); }
+.logwrap.on { border-color: var(--n-accent); color: var(--n-accent); }
+.loghits { flex: 0 0 auto; }
+.logterm mark { background: #F2C94C; color: #0F1420; border-radius: 2px; padding: 0 1px; }
+.logsplit.nowrap .logterm { white-space: pre; word-break: normal; }
+.loglines { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; }
+.loglines select { width: auto; }
+/* full screen: one log over the whole screen, the tools above it */
+#ctlLogPanel:fullscreen { display: flex; flex-direction: column; margin: 0; padding: 16px; overflow: hidden; background: var(--panel); }
+#ctlLogPanel:fullscreen #ctlLogBody { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+#ctlLogPanel:fullscreen .logsplit { flex: 1; min-height: 0; grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: minmax(0, 1fr) !important; }
+#ctlLogPanel:fullscreen .logdivider, #ctlLogPanel:fullscreen .loggrip,
+#ctlLogPanel.solo-a #ctlPane_b, #ctlLogPanel.solo-b #ctlPane_a { display: none; }
+.logzip { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0 8px; font-size: 13px; }
+.logzip.err { color: var(--n-crit); }
 /* ---- EBX logs side by side (ctllogs.js): a bar between the panes and an edge below them resize them */
 .logsplit { display: grid; grid-template-columns: var(--left, 50%) 10px minmax(0, 1fr); grid-template-rows: var(--h, 420px) 12px; }
 .logpane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -311,3 +336,44 @@ dialog.afdlg .field label { margin-bottom: 3px; }
   .aflabel { flex-basis: 100%; }
   .afhow { margin-left: 0; }
 }
+
+/* ---- the status bar of this service (svcbar.js): bottom right, administrators and operators; the exact figures in tool tips */
+.svcbar { position: fixed; right: 12px; bottom: 10px; z-index: 900; display: flex; align-items: center; gap: 2px; padding: 3px 4px;
+  max-width: calc(100vw - 24px); background: var(--panel); border: 1px solid var(--line); border-radius: 999px;
+  box-shadow: 0 2px 10px rgba(16, 24, 40, .12); font-size: 12px; color: var(--muted); }
+.svcitems { display: flex; align-items: center; gap: 2px; min-width: 0; overflow: hidden; }
+.svcit { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; white-space: nowrap; cursor: default; }
+.svcit:hover, .svcit:focus-visible { background: var(--off-bg); outline: none; }
+.svcit b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.svcit.warn b { color: var(--warn); }
+.svcit.crit b { color: var(--crit); }
+.svcbar button.svcbtn, .svcmenu button.svcbtn { border: 0; background: transparent; color: var(--muted); padding: 3px 8px; border-radius: 999px;
+  font: 600 12px var(--font); gap: 4px; }
+.svcbar button.svcbtn:hover, .svcmenu button.svcbtn:hover, .svcbar button.svcbtn:focus-visible { background: var(--off-bg); color: var(--text); }
+.svcbar.folded .svcitems, .svcbar.folded #svcLogs, .svcbar.folded .svclbl { display: none; }
+.svcbar.folded[data-level="warn"] #svcFold { color: var(--warn); }
+.svcbar.folded[data-level="crit"] #svcFold { color: var(--crit); }
+.svcmenu { position: fixed; right: 12px; bottom: 46px; z-index: 901; display: flex; flex-direction: column; min-width: 180px; padding: 6px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 4px 16px rgba(16, 24, 40, .16); }
+.svcmenu.hidden { display: none; }
+.svcmenu button.svcbtn { justify-content: flex-start; border-radius: 6px; padding: 6px 10px; }
+.svcmenuhead { display: flex; align-items: center; gap: 6px; padding: 4px 10px 6px; font-size: 12px; font-weight: 700; color: var(--text); }
+body.has-svcbar { padding-bottom: 44px; }
+@media (max-width: 760px) { .svcit.opt, .svclbl { display: none; } }
+
+/* a feature (Download logs) under the screen areas of the permissions table */
+.permtable tr.permfeat td { border-top: 2px solid var(--line); }
+/* the second row of the logs' tools (find), a run the logs follow, the lines found in the whole file */
+.logfind { margin-top: 6px; }
+.logrow.logfind > * { flex: 0 0 auto; }
+.logrow.logfind > .logsearch { flex: 0 1 300px; }
+.logrow.logfind > .nfill { flex: 1 1 auto; }
+.loglines { white-space: nowrap; }
+.loglines input[type=time] { width: auto; }
+.logfind select { max-width: 200px; }
+.logterm mark.cur { outline: 2px solid #FF8A80; }
+.logterm .tstamp { color: #7FD1FF; }
+.logrun { display: flex; align-items: center; gap: 6px; margin: 6px 0; padding: 4px 10px; border-radius: 8px; background: var(--n-accent-soft); font-size: 13px; width: fit-content; }
+.logfound { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.logfoundhead { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.logfound .foundterm { max-height: 260px; margin: 4px 0 8px; }

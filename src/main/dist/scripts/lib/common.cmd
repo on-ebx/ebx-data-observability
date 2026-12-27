@@ -1,7 +1,7 @@
 @echo off
 rem Shared by start.bat, stop.bat, restart.bat, status.bat and encrypt.bat.
-rem Usage from those scripts: call "%~dp0bin\common.cmd" :label
-rem APP_HOME: the folder of the scripts (and of jre\ and the jar in the release package).
+rem Usage from those scripts: call "%SCRIPTS%\lib\common.cmd" :label
+rem APP_HOME: the package folder (the jar and jre\ in the release package); the scripts are in its scripts\ folder.
 rem BASE:     the folder of the installation: settings file, start-options.properties (launch\ in the
 rem           project folder), data folder (a relative home= is inside BASE).
 rem           The same folder in the release package. OBS_BASE sets another one: the project's
@@ -184,7 +184,7 @@ for %%f in ("%OBS_HOME%\logs\console-error.log" "%OBS_HOME%\logs\console.log") d
     set "SHOWN=yes"
   )
 )
-if "%SHOWN%"=="no" echo ^(no log was written: Java may not have started; try start.bat --foreground to see why^)
+if "%SHOWN%"=="no" echo ^(no log was written: Java may not have started; try scripts\start.bat --foreground to see why^)
 exit /b 0
 
 rem ---- a one-time token for a setup from another machine ---------------------------

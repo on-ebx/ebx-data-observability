@@ -11,6 +11,19 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /** The defaults of each role, the limits an administrator cannot go past, and a person with several roles. */
 class PermissionsTest {
 
+    @Test
+    void downloadingLogsIsAllowedOrNotForEachRole() {
+        Map<String, Map<String, String>> s = Map.of("viewer", Map.of("log-download", "rw", "logs", "ro"), "admin", Map.of("log-download", "hidden"));
+        assertThat(level(s, Area.LOG_DOWNLOAD, Role.VIEWER)).isEqualTo(Access.RW);
+        assertThat(level(s, Area.LOGS, Role.VIEWER)).isEqualTo(Access.RO);
+        assertThat(level(s, Area.LOG_DOWNLOAD, Role.ADMIN)).isEqualTo(Access.HIDDEN);
+        assertThat(level(Map.of("operator", Map.of("logs", "rw")), Area.LOGS, Role.OPERATOR)).as("logs are read-only at most").isEqualTo(Access.RO);
+        assertThatThrownBy(() -> new Permissions(null).settingsFor(Map.of("operator", Map.of("log-download", "ro"))))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("allowed (rw) or not (hidden)");
+        assertThat(new Permissions(null).settingsFor(Map.of("operator", Map.of("log-download", "rw"))))
+                .containsEntry(Permissions.PREFIX + "operator.log-download", "rw");
+    }
+
     private static Access level(Map<String, Map<String, String>> settings, Area a, Role... roles) {
         Access best = Access.HIDDEN;
         for (Role r : roles) {
@@ -28,6 +41,12 @@ class PermissionsTest {
         assertThat(level(none, Area.CONFIG_SECRETS, Role.ADMIN)).isEqualTo(Access.RW);
         assertThat(level(none, Area.CONTROL, Role.OPERATOR)).isEqualTo(Access.RW);
         assertThat(level(none, Area.CONTROL, Role.ADMIN)).isEqualTo(Access.HIDDEN);
+        assertThat(level(none, Area.LOGS, Role.ADMIN)).as("EBX logs").isEqualTo(Access.RO);
+        assertThat(level(none, Area.LOGS, Role.OPERATOR)).isEqualTo(Access.RO);
+        assertThat(level(none, Area.LOGS, Role.VIEWER)).isEqualTo(Access.HIDDEN);
+        assertThat(level(none, Area.LOG_DOWNLOAD, Role.ADMIN)).as("download logs").isEqualTo(Access.RW);
+        assertThat(level(none, Area.LOG_DOWNLOAD, Role.OPERATOR)).isEqualTo(Access.HIDDEN);
+        assertThat(level(none, Area.LOG_DOWNLOAD, Role.VIEWER)).isEqualTo(Access.HIDDEN);
         assertThat(level(none, Area.CONFIG_USERS, Role.OPERATOR)).isEqualTo(Access.HIDDEN);
     }
 

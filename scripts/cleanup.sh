@@ -9,7 +9,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OBS_BASE="$ROOT"
 APP_HOME="$ROOT/src/main/dist"
-. "$APP_HOME/bin/common.sh"
+. "$APP_HOME/scripts/lib/common.sh"
 read_runfile
 read_settings
 case "${1:-}" in logs|history|all) ;; *) echo "Usage: scripts/cleanup.sh logs | history | all   (data folder: $OBS_HOME)"; exit 1 ;; esac

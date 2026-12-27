@@ -5,4 +5,4 @@
 OBS_REBUILD="$(cd "$(dirname "$0")" && pwd)/build.sh"; export OBS_REBUILD
 . "$(dirname "$0")/build.sh" || exit 1
 OBS_BASE="$ROOT"; export OBS_BASE ROOT
-exec sh "$ROOT/src/main/dist/restart.sh" "$@"
+exec sh "$ROOT/src/main/dist/scripts/restart.sh" "$@"

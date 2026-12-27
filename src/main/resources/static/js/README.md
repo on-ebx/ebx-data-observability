@@ -30,7 +30,10 @@ The dashboard and configuration screens are written as native ES modules, one fi
 | `mypassword.js` | A named user's own password: the key in the top bar, and the dialog that opens by itself when an administrator chose the password |
 | `control.js` · `controlsetup.js` | The Control tab (operators: actions; runs with their terminal output shown and followed line by line); Configuration → Control plane (administrators: on or off, time limits, actions, Duplicate) |
 | `actionform.js` | Configuration → Control plane, the action form: icon tiles for what it does and how it runs, the chosen way's fields in three columns, More options folded; one screen, no scrolling |
-| `ctllogs.js` | The Control tab's EBX logs: application-server console and `kernel.log` side by side, resizable (bar between them, edge below, remembered); one request every 3 s for both, only the new lines appended, 1000 lines kept per pane |
+| `ctllogs.js` | The Control tab's EBX logs, off until **Show logs** is turned on (off again: hidden, no requests, lines let go): application-server console and `kernel.log` side by side, resizable (bar between them, edge below, remembered); one request every 3 s for both, only the new lines appended, 1000 lines kept per pane; quick search (matching lines only, marked), Pause, Wrap |
+| `ctllogfeed.js` | How the EBX logs' new lines come: pushed by the service (server-sent events), or asked for every 3 s when a push cannot be opened; one stream per environment |
+| `ctllogfind.js` | How a log line looks and how to find lines: level, quick search with marks, next and previous match, search of the whole file, go to a time, local time |
+| `ctllogzip.js` | The Control tab's Download: a zip of an environment's logs for a period, critical or full (as Diagnostics), made on the service and downloaded when ready |
 
 ## How the browser gets them
 

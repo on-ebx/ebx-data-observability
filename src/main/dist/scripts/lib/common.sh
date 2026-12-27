@@ -1,6 +1,6 @@
 # Shared by start.sh, stop.sh, restart.sh, status.sh and encrypt.sh. Not meant to be run on its own.
 #
-# APP_HOME: the folder of the scripts (and of jre/ and the jar in the release package).
+# APP_HOME: the package folder (the jar and jre/ in the release package); the scripts are in its scripts/ folder.
 # BASE:     the folder of the installation: settings file, start-options.properties (launch/ in the
 #           project folder), data folder (a relative home= is inside BASE).
 #           The same folder in the release package. OBS_BASE sets another one: the project's
@@ -181,7 +181,7 @@ show_last_lines() {
     tail -n 25 "$f"
     return 0
   done
-  echo "(no log was written: Java may not have started; try ./start.sh --foreground to see why)"
+  echo "(no log was written: Java may not have started; try scripts/start.sh --foreground to see why)"
 }
 
 # --logs: show the log live while the service starts ($1 = from-start | recent).

@@ -9,6 +9,7 @@ import java.io.OutputStream;
 import java.lang.management.ManagementFactory;
 import java.lang.management.MemoryMXBean;
 import java.lang.management.MemoryUsage;
+import java.nio.file.FileStore;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -47,7 +48,10 @@ public class ServiceDiagnostics {
         this.store = store;
     }
 
-    /** Memory of the service (Java heap, other Java memory, history database), threads, uptime and its log folder. */
+    /**
+     * Memory of the service (Java heap, other Java memory, history database), the disk of its data folder (free and
+     * total, and the size of the history file), threads, uptime and its log files. No folder or path.
+     */
     public Map<String, Object> status() {
         Cached c = cached;
         long now = System.currentTimeMillis();
@@ -70,6 +74,7 @@ public class ServiceDiagnostics {
         out.put("storeUsedMb", db.usedBytes() < 0 ? null : mb(db.usedBytes()));
         out.put("storeLimitMb", db.limitBytes() <= 0 ? null : mb(db.limitBytes()));
         out.put("threads", ManagementFactory.getThreadMXBean().getThreadCount());
+        disk(out);
         out.put("logFiles", logs.files().size());
         out.put("logBytes", logs.bytes());
         cached = new Cached(now, out);
@@ -134,6 +139,25 @@ public class ServiceDiagnostics {
             return Files.size(p);
         } catch (IOException e) {
             return 0;
+        }
+    }
+
+    /** The disk that holds the history database: free and total space, and the size of the history file. */
+    private void disk(Map<String, Object> out) {
+        Path file = store.file();
+        try {
+            Path dir = file.toAbsolutePath().getParent();
+            FileStore fs = Files.getFileStore(dir);
+            out.put("diskFreeMb", mb(fs.getUsableSpace()));
+            out.put("diskTotalMb", mb(fs.getTotalSpace()));
+        } catch (IOException | RuntimeException e) {
+            out.put("diskFreeMb", null);
+            out.put("diskTotalMb", null);
+        }
+        try {
+            out.put("storeFileMb", Files.isRegularFile(file) ? mb(Files.size(file)) : null);
+        } catch (IOException e) {
+            out.put("storeFileMb", null);
         }
     }
 

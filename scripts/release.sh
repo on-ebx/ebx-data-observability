@@ -11,7 +11,7 @@
 #   - its release notes are the "## <version>" section of docs/release-notes.md on origin/main (required);
 #   - the tag must not exist yet, here or on the remote; a local main with commits not on the remote stops it;
 #   - when the GitHub CLI (gh) is signed in: the last build of main must have passed, then the release is created
-#     with the notes and the zip built from the tag (mvn package, tests skipped: the build of main ran them).
+#     with the notes and the zip built from the tag (mvn -Prelease verify, tests skipped: the build of main ran them).
 # Nothing is changed before you confirm; a tag that could not be pushed is removed again, so it can be run again.
 set -u
 
@@ -122,7 +122,7 @@ if [ "$GH" != yes ]; then
   echo
   echo "Create the release page: https://github.com/$REPO/releases/new?tag=$TAG"
   echo "  title: EBX Observability $VERSION; notes: the \"## $VERSION\" section of docs/release-notes.md;"
-  echo "  attach target/ebx-data-observability-$VERSION.zip, built with mvn clean package from the tag."
+  echo "  attach target/ebx-data-observability-$VERSION.zip, built with mvn clean verify -Prelease from the tag."
   exit 0
 fi
 
@@ -131,7 +131,7 @@ ZIP=""
 if command -v mvn >/dev/null 2>&1; then
   WORKTREE="$(mktemp -d)/ebx-data-observability-$VERSION"
   echo "Building the release zip from $TAG ..."
-  if git worktree add --quiet --detach "$WORKTREE" "$TAG" && (cd "$WORKTREE" && mvn -q -B -DskipTests -DskipITs package); then
+  if git worktree add --quiet --detach "$WORKTREE" "$TAG" && (cd "$WORKTREE" && mvn -q -B -DskipTests -DskipITs -Prelease verify); then
     ZIP="$WORKTREE/target/ebx-data-observability-$VERSION.zip"
     [ -f "$ZIP" ] || { echo "Warning: the build made no $(basename "$ZIP")."; ZIP=""; }
   else

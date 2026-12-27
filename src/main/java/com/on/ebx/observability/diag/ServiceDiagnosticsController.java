@@ -1,5 +1,6 @@
 package com.on.ebx.observability.diag;
 
+import com.on.ebx.observability.access.LogDownloads;
 import com.on.ebx.observability.store.ObsStore;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -19,17 +20,22 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Map;
 
-/** Diagnostics on this monitoring service itself (the /api/v1/admin/** paths are for administrators only). */
+/**
+ * This monitoring service itself, for the status bar of administrators and operators (SecurityConfig; never viewers):
+ * its memory, disk, threads and uptime, and its own log files as a zip. Nothing here names a folder.
+ */
 @RestController
-@RequestMapping("/api/v1/admin/service")
+@RequestMapping("/api/v1/service")
 public class ServiceDiagnosticsController {
 
     private final ServiceDiagnostics service;
     private final ObsStore store;
+    private final LogDownloads downloads;
 
-    public ServiceDiagnosticsController(ServiceDiagnostics service, ObsStore store) {
+    public ServiceDiagnosticsController(ServiceDiagnostics service, ObsStore store, LogDownloads downloads) {
         this.service = service;
         this.store = store;
+        this.downloads = downloads;
     }
 
     /** Memory used by the service (Java heap and history database), threads, uptime and its log folder. */
@@ -40,7 +46,8 @@ public class ServiceDiagnosticsController {
 
     /** How many log files (and bytes) a download for that period holds, shown before downloading. */
     @GetMapping("/logs/info")
-    public Map<String, Object> logsInfo(@RequestParam(defaultValue = "1") int days) {
+    public Map<String, Object> logsInfo(@RequestParam(defaultValue = "1") int days, Authentication who) {
+        downloads.check(who);
         ServiceDiagnostics.LogFiles files = service.logFiles(checkDays(days));
         return Map.of("files", files.files().size(), "bytes", files.bytes());
     }
@@ -58,11 +65,12 @@ public class ServiceDiagnosticsController {
      */
     @GetMapping("/logs")
     public ResponseEntity<StreamingResponseBody> logs(@RequestParam(defaultValue = "1") int days, Authentication who) {
+        downloads.check(who);
         ServiceDiagnostics.LogFiles files = service.logFiles(checkDays(days));
         if (files.files().isEmpty()) {
             throw new IllegalStateException("No log file of this service " + (days > 0 ? "changed in the last " + days + " day(s)." : "yet."));
         }
-        String by = who == null ? "an administrator" : who.getName();
+        String by = who == null ? "an administrator or operator" : who.getName();
         store.event("service", "diagnostics", "diagnostics", "INFO",
                 "Service logs downloaded by " + by + ": " + files.files().size() + " file(s), " + (days > 0 ? "last " + days + " day(s)" : "all"), null, Instant.now());
         String name = "ebx-observability-logs-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm")) + ".zip";

@@ -908,7 +908,8 @@ Other settings file: `set OBS_CONFIG=C:\path\my.properties` before starting. To 
 | `/api/v1/me/layout`, `/api/v1/me/views` | viewer (their own) | The signed-in user's Overview layout and views: `GET`, `PUT` (a JSON object under 64 KB), `DELETE` |
 | `/actuator/prometheus` | metrics token or viewer (`obs.metrics.prometheus.public=true` opens it) | Prometheus scrape; metrics start with `ebx_obs_` |
 | `/actuator/health` | open | Liveness of the module itself |
-| `/api/v1/admin/diagnostics/{id}/...` | admin | Thread dump, class histogram, garbage collection and flight recording of an environment's EBX JVM |
+| `/api/v1/admin/diagnostics/{id}/jobs` | admin | Background diagnostics (what the screen uses): `POST ?kind=thread-analysis\|thread-dumps\|class-histogram\|gc\|support-bundle` starts one and answers at once (409 while another runs), `GET` lists the results of the last hour (with the step reached, and the histogram's top classes and growth), `GET /{job}/download` downloads the thread dumps, class histogram or support bundle, `DELETE /{job}` cancels a running one |
+| `/api/v1/admin/diagnostics/{id}/...` | admin | Thread dump, class histogram and garbage collection answered when done (for scripts), and the flight recording of an environment's EBX JVM |
 | `GET /api/v1/notify` | viewer (destinations and routes, without addresses) / admin (also addresses, webhook kinds and the mail server) | Alerts and Notifications |
 | `PUT /api/v1/admin/notify`, `POST /api/v1/admin/notify/test` | admin | Saves destinations, routes, delivery, people, rotas, maintenance windows and the mail server at once; sends a test message to one destination, saved or not |
 | `GET /api/v1/admin/notify/who`, `/preview`, `/log`, `/noise`; `POST /sample`, `/fix` | admin | Who would get an alert (`?environment=&rule=&severity=`), its message (`&kind=&language=&type=`), the delivery log (`?hours=`), the noise report (`?days=`); a sample sent for real; the one-click fix of the noise report |
@@ -1014,7 +1015,8 @@ Arrange the **Overview** your way; it is saved for your sign-in (so it follows y
 - **Resize**: drag a card's bottom-right corner. Width snaps to 1, 2 or 3 columns, height in 20 px steps; double-click the corner for the default size. A wide environment card shows its lines in two columns.
 - **Live trends** of an environment: each chart can be moved by its handle and resized by its corner the same way (a taller chart draws its line taller). The order and sizes are saved and apply to every environment.
 - **Layout**: *Standard*, *Compact* (more, smaller cards), *Environments first*, *Charts first*, or *Wall screen* (big text, full width). Tick **Tiles**, **Charts** and **Environments** to show or hide each section. To keep the first screen simple, a new user (or **Reset**) sees the environments only: **Tiles** and **Charts** start unticked, and picking *Charts first* ticks **Charts**. A layout already saved is kept.
-- **Hide**: the eye button next to the handle of a tile, an Overview chart, a frame of an environment's detail (Memory pools, Garbage collectors, the application server's requests and pools, How long each check took...) or a live trend chart takes it off the screen. A **Hidden:** line takes its place, naming what is hidden: click a name to show it again, or **Show all**. A hidden chart is not drawn and asks the server for nothing; its data is still collected and its alerts still raised. **What needs attention** cannot be hidden. What is hidden in an environment's detail is hidden for every environment.
+- **Compact details**: an environment's **Disks** tile shows one card per folder (the EBX repository and log folders may be on different file systems): a small 3D pie of the share used, in a colour that changes with it (green up to 60 %, through amber at 85 % to red at 100 %; a few SVG shapes, no image), the use and free space, then filling, read and write times. The **Memory** tile shows the heap, the memory still in use after garbage collection and the machine RAM with the same pies and colours. With EBX 6, the repository card also shows **Indexes**: the total size of the `indexes*` folders of the repository folder, where EBX keeps its search indexes, and their share of the disk. They are walked in the background every 30 minutes (at most 500,000 files, then shown as "at least"), never during a check. In the Full edition, **JVM details** holds what only matters when tuning Java: one line of figures (heap, non-heap, time spent collecting, classes, threads, sessions) with **Memory pools and garbage collectors** folded under it (the three code caches as one). The real memory pressure stays in the **Memory** tile.
+- **Hide**: the eye button next to the handle of a tile, an Overview chart, a frame of an environment's detail (Disks, JVM details, the application server's requests and pools, How long each check took...) or a live trend chart takes it off the screen. A **Hidden:** line takes its place, naming what is hidden: click a name to show it again, or **Show all**. A hidden chart is not drawn and asks the server for nothing; its data is still collected and its alerts still raised. **What needs attention** cannot be hidden. What is hidden in an environment's detail is hidden for every environment.
 - **No empty space**: the frames of an environment's detail are placed in their order where the columns they need are free highest up. A frame beside a taller one is stretched down to the next frame, and a few columns no other frame could use are given to the frame beside them, so no empty band is left between frames at any width.
 - **Reset layout** goes back to the standard layout: order, sizes and sections, and shows everything hidden.
 
@@ -1079,18 +1081,35 @@ Operators start, stop or restart EBX and run CI/CD pipelines from the **Control*
 
 ## Diagnostics (administrators)
 
-Open an environment on the **Overview**: administrators see a **Diagnostics** section there. Apart from **Log files** (below), it works through the environment's JMX connection, so JMX must be on (local attach or a remote port; a remote JMX user needs `readwrite` access, `readonly` is not enough to run these).
+Open an environment on the **Overview**: administrators see two tabs above its panels, **Overview** and **Diagnostics** (with the number of stuck threads when there are some). The Diagnostics tab has three full-width tiles, each as tall as its content: **Threads**, **Tools** and **Log files**. As on the Overview, each tile can be hidden (the crossed-eye button; **Hidden: ... · Show all** above the tiles brings it back) and dragged to another place, and the choice is kept per person. Apart from **Log files** (below), it works through the environment's JMX connection, so JMX must be on (local attach or a remote port; a remote JMX user needs `readwrite` access, `readonly` is not enough to run these).
 
-- **Thread dump**: every thread, its stack and the locks it holds or waits for, like `jstack -l`; downloaded as a `.txt`. Safe at any time. When EBX is slow or stuck, take two or three a few seconds apart and compare them.
-- **Flight recording (JFR)**: records what EBX spends its time and memory on, for 1, 2, 5 or 10 minutes, with low overhead (the JDK's `default` settings). The page counts down; then **Download recording** gives the `.jfr` file, to open in JDK Mission Control. One recording at a time per environment; a finished one is kept on the EBX machine for an hour, then discarded. **Discard** stops and deletes it.
-- **Class histogram**: which classes fill the heap, like `jcmd GC.class_histogram`; downloaded as a `.txt`. Java runs a full garbage collection first, so EBX pauses briefly.
+Everything that can take more than a moment runs **in the background** on the service: the page gets an answer at once, and the tool's card shows a spinner, the step reached (dump 2 of 3) and the time taken. While one action runs, the other buttons are greyed out and say why. A file asked for on the page is downloaded as soon as it is ready; each result of the last hour (file or figures) stays under **Recent results** for every administrator. Files are written under `obs.home/tmp/diagnostics`, never kept in memory, and deleted after an hour or at the next start.
+
+In the **Overview** tab, a count of **Stuck threads**, **Blocked threads** or **Deadlocked threads** above 0 is a link: it opens the Diagnostics tab on its **Threads** tile.
+
+- **Support bundle**: typically what support asks for, in one zip, in about a minute: three thread dumps 20 seconds apart, the last thread analysis of the hour, the figures of the last check (`environment.json`, as the dashboard shows them: no password or secret) and the critical logs of yesterday and today, with a `README.txt` listing them. The support bundle and the thread dumps can be cancelled while they run (nothing is kept), and need no watching: leave the page and come back, the download waits under **Recent results**, and a message says when it is ready.
+
+### Threads: stuck-thread analysis
+
+The **Threads** tile shows the figures of the last check (threads, stuck, blocked, deadlocked, busy server threads) and what that check found. **Analyse stuck threads** looks at every thread three times, five seconds apart (about ten seconds, in the background), and shows:
+
+- **Thread states**: how many threads run, are blocked, wait or wait with a time limit.
+- **Did not move**: the threads on exactly the same code in all three looks, requests first, with what they wait for (**Database**, **Lock** and the thread holding it, **Outside call**, **Sending to the browser**) or **Running** when they use more than half a processor on the same code. Idle pool threads, threads resting between rounds and this service's own JMX connection are left out, as for the alerts.
+- **Crowded locks**: a lock two or more threads wait for, held by the same thread in the first and the last look.
+- **Busiest threads**: the share of one processor each thread used between the first and the last look (from 5 %).
+
+The analysis only reads the threads: nothing changes in EBX. It does not stop or interrupt threads: Java offers no safe way to stop a thread from outside (it can leave EBX's locks and transactions half done), and remote JMX has no such operation. To free a stuck request, look at what it waits for (often a long query or a lock held by another request), or restart EBX from the **Control** tab as a last resort, with a thread dump taken first.
+
+- **Thread dumps**: three dumps 20 seconds apart in one zip (`thread-dump-1.txt` to `-3.txt`): every thread, its stack and the locks it holds or waits for, like `jstack -l`. A thread on the same lines in all three is stuck. Safe at any time.
+- **Flight recording (JFR)**: records what EBX spends its time and memory on, for 1, 2, 5 or 10 minutes, with low overhead (the JDK's `default` settings). The page shows its progress and says when it is ready, even from another tab; then **Download recording** gives the `.jfr` file, to open in JDK Mission Control. One recording at a time per environment; a finished one is kept on the EBX machine for an hour, then discarded. **Discard** stops and deletes it.
+- **Class histogram**: which classes fill the heap, like `jcmd GC.class_histogram`. The result has its own **Class histogram** tile (hidden or moved like the others): the 10 largest classes by simple name (the full name in the tool tip) and, from the second histogram of an environment on, the 10 that grew most since the previous one, by 1 MB or more (smaller changes are noise; the quickest sign of a leak); the full list is downloaded as a `.txt`. Java runs a full garbage collection first, so EBX pauses briefly.
 - **Garbage collection**: asks Java to free unused memory now and shows the heap before and after. EBX pauses while it runs (longer on a large heap). It rarely helps: Java collects by itself, and memory that stays high after a collection is in use. Use it to confirm a leak (old generation still high afterwards), not as a fix.
 
-Each action asks first where it pauses EBX, runs one at a time per environment, and is recorded in **Events** with who ran it. The files can hold class names, thread names and SQL text from EBX: share them as you would a log.
+Each action asks first where it pauses EBX, runs one at a time per environment (a second one is refused until the first is done), and is recorded in **Events** with who ran it. The files can hold class names, thread names and SQL text from EBX: share them as you would a log.
 
 ### Log files (zip)
 
-**Log files** in the same section zips an environment's logs for a period, so you can send them to support in one file. It reads the log folders set for the environment (the EBX log folder and the application-server log folder), so it works without JMX too.
+**Log files** on the same tab zips an environment's logs for a period, so you can send them to support in one file. It reads the log folders set for the environment (the EBX log folder and the application-server log folder), so it works without JMX too.
 
 - **From / to**: the first and last day, today by default. At most 31 days in one zip (`obs.diagnostics.log-archive-max-days`).
 - **Critical**: the EBX `kernel` and `persistence` logs, and the application-server logs (Tomcat, JBoss or Liberty).
@@ -1175,7 +1194,7 @@ src/main/java/com/on/ebx/observability
   ebx/      EBX REST client and response readers
   collect/  probes (health, database, tables), JMX (remote and local attach),
             EBX and application-server log follower (Tomcat, JBoss, Liberty), collection loop
-  diag/     admin diagnostics: thread dump, class histogram, GC, flight recording (JFR), log zips
+  diag/     admin diagnostics: background jobs (thread analysis, thread dump, class histogram, GC), flight recording (JFR), log zips
   alert/    alert engine and known-issue rules
   notify/   email and webhook
   metrics/  Micrometer metrics (Prometheus / OTLP)

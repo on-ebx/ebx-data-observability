@@ -1,6 +1,7 @@
 package com.on.ebx.observability.diag;
 
 import com.on.ebx.observability.collect.JmxProbe;
+import com.on.ebx.observability.collect.ThreadAnalysis;
 import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.store.ObsStore;
@@ -19,11 +20,16 @@ import java.io.OutputStream;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadInfo;
 import java.lang.management.ThreadMXBean;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.IntConsumer;
 
 /**
  * Admin diagnostics on an environment's EBX JVM, over the JMX connection the service already has
@@ -67,16 +73,36 @@ public class DiagnosticsService {
     /** The same text as jstack -l: every thread, its state, stack and locks. */
     public String threadDump(String instanceId, String by) {
         return exclusive(instanceId, "thread dump", by, (in, c) -> {
-            String text;
-            try {
-                text = (String) c.invoke(new ObjectName(DCMD), "threadPrint", new Object[] {new String[] {"-l"}},
-                        new String[] {String[].class.getName()});
-            } catch (Exception noDcmd) {
-                text = threadDumpFallback(c);   // a JVM without the diagnostic command MBean
-            }
-            text = header(in, "Thread dump") + cap(text);
+            String text = header(in, "Thread dump") + cap(dumpText(c));
             return new Done<>(text, "thread dump taken (" + lines(text) + " lines)");
         });
+    }
+
+    /**
+     * Several thread dumps a while apart (support asks for three, 20 seconds apart): a thread on the same frames in
+     * every dump is stuck. done is told after each dump (1, 2, 3), for the progress on the screen.
+     */
+    public List<String> threadDumps(String instanceId, String by, int count, Duration gap, IntConsumer done) {
+        return exclusive(instanceId, "thread dumps", by, (in, c) -> {
+            List<String> out = new ArrayList<>();
+            for (int n = 1; n <= count; n++) {
+                if (n > 1) {
+                    Thread.sleep(gap.toMillis());
+                }
+                out.add(header(in, "Thread dump " + n + " of " + count) + cap(dumpText(c)));
+                done.accept(n);
+            }
+            return new Done<>(out, count + " thread dumps taken, " + gap.toSeconds() + " s apart");
+        });
+    }
+
+    private static String dumpText(MBeanServerConnection c) throws IOException {
+        try {
+            return (String) c.invoke(new ObjectName(DCMD), "threadPrint", new Object[] {new String[] {"-l"}},
+                    new String[] {String[].class.getName()});
+        } catch (Exception noDcmd) {
+            return threadDumpFallback(c);   // a JVM without the diagnostic command MBean
+        }
     }
 
     /** Classes by instances and bytes. The JVM runs a full garbage collection first (counts live objects only). */
@@ -86,6 +112,20 @@ public class DiagnosticsService {
                     new String[] {String[].class.getName()});
             text = header(in, "Class histogram (live objects, after a full garbage collection)") + cap(text);
             return new Done<>(text, "class histogram taken (" + lines(text) + " lines)");
+        });
+    }
+
+    // ---------------------------------------------------------------- stuck-thread analysis
+    /** Three looks at the threads five seconds apart: what did not move, the busiest threads and the crowded locks. */
+    public ThreadAnalysis.Result analyseThreads(String instanceId, String by) {
+        return analyseThreads(instanceId, by, ThreadAnalysis.LOOKS, ThreadAnalysis.GAP);
+    }
+
+    ThreadAnalysis.Result analyseThreads(String instanceId, String by, int looks, Duration gap) {
+        return exclusive(instanceId, "thread analysis", by, (in, c) -> {
+            ThreadAnalysis.Result r = ThreadAnalysis.run(c, looks, gap);
+            return new Done<>(r, "thread analysis: " + r.unchanged().size() + " threads did not move in " + r.seconds() + " s, "
+                    + r.locks().size() + " crowded locks");
         });
     }
 
@@ -278,6 +318,11 @@ public class DiagnosticsService {
             return d.result();
         } catch (IllegalStateException | IllegalArgumentException e) {
             throw e;
+        } catch (InterruptedException e) {
+            // cancelled from the screen (thread dumps, support bundle): not a failure
+            Thread.currentThread().interrupt();
+            event(in, what + " cancelled (started by " + by + ")", "INFO");
+            throw new CancellationException(what + " cancelled.");
         } catch (Exception e) {
             String m = what + " failed: " + message(e);
             event(in, m + " (asked by " + by + ")", "WARN");
@@ -285,6 +330,15 @@ public class DiagnosticsService {
         } finally {
             lock.unlock();
         }
+    }
+
+    /** Refuses at once an unknown environment, or one without JMX, before a background action is queued for it. */
+    public String checkReady(String instanceId) {
+        ObsConfig.Instance in = instance(instanceId);
+        if (!jmx.enabled(in)) {
+            throw new IllegalStateException("Memory and threads monitoring (JMX) is off for " + in.displayName() + ": turn it on in its environment settings first.");
+        }
+        return in.getId();
     }
 
     private ObsConfig.Instance instance(String id) {

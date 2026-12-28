@@ -402,4 +402,19 @@ class AccessControlIT {
             admin(HttpMethod.DELETE, "/api/v1/admin/control/actions/ci", null);
         }
     }
+
+    @Test
+    void diagnosticsRunInTheBackgroundForAdministratorsOnly() {
+        String jobs = "/api/v1/admin/diagnostics/it/jobs";
+        assertThat(viewer(HttpMethod.POST, jobs + "?kind=thread-analysis").status()).isEqualTo(403);
+        assertThat(operator(HttpMethod.POST, jobs + "?kind=thread-analysis", null).status()).isEqualTo(403);
+        assertThat(call(null, null, HttpMethod.GET, jobs, null).status()).isEqualTo(401);
+        assertThat(admin(HttpMethod.POST, jobs + "?kind=kill-thread", null).status()).isEqualTo(400);
+        Res noJmx = admin(HttpMethod.POST, jobs + "?kind=thread-analysis", null);
+        assertThat(noJmx.status()).as("JMX is off for this environment: refused at once, nothing queued").isEqualTo(409);
+        assertThat(noJmx.body().path("error").asString()).contains("JMX");
+        Res list = admin(HttpMethod.GET, jobs, null);
+        assertThat(list.status()).isEqualTo(200);
+        assertThat(list.body().size()).isZero();
+    }
 }

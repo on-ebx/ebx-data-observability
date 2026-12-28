@@ -76,6 +76,23 @@ class DiagnosticsServiceTest {
     }
 
     @Test
+    void theThreadAnalysisLooksTwiceAndIsRecordedAsAnEvent() {
+        var r = diag.analyseThreads("prod", "admin", 2, java.time.Duration.ofMillis(50));
+        assertThat(r.looks()).isEqualTo(2);
+        assertThat(r.total()).isPositive();
+        verify(store).event(eq("prod"), eq("diagnostics"), eq("diagnostics"), eq("INFO"), matches("thread analysis: \\d+ threads did not move .* by admin"), any(), any());
+    }
+
+    @Test
+    void threadDumpsAreTakenApartAndCounted() {
+        List<Integer> steps = new java.util.ArrayList<>();
+        List<String> dumps = diag.threadDumps("prod", "admin", 2, java.time.Duration.ofMillis(20), steps::add);
+        assertThat(dumps).hasSize(2);
+        assertThat(dumps.get(1)).startsWith("Thread dump 2 of 2 of Production").contains("\"main\"");
+        assertThat(steps).containsExactly(1, 2);
+    }
+
+    @Test
     void unknownEnvironmentsAreRefused() {
         assertThatThrownBy(() -> diag.threadDump("nowhere", "admin")).isInstanceOf(IllegalArgumentException.class);
     }

@@ -102,6 +102,13 @@ public class Snapshot {
      * fillMbPerHour: how fast the free space shrinks (negative: it grows), over the last hour; slowInARow: checks in a
      * row that were slow or did not answer. No path: viewers see this.
      */
+    /**
+     * The search indexes EBX 6 keeps in its repository folder (the indexes* folders), measured in the background every
+     * 30 minutes: their size, folders and files. approximate: the count stopped at its limit of files, so the size is
+     * at least this.
+     */
+    public record Indexes(long sizeMb, int folders, long files, boolean approximate, Instant measuredAt, long tookMs) { }
+
     public record Disk(String kind, String status, Long totalMb, Long freeMb, Double usedPercent, Double readMs, Double writeMs,
                        Double fillMbPerHour, boolean writeTest, String error, int slowInARow) { }
 
@@ -267,6 +274,7 @@ public class Snapshot {
     private DeepDatabase deepDatabase;
     private Reclaim reclaim;
     private List<Disk> disks = new ArrayList<>();
+    private Indexes indexes;
     private Ebx ebx;
     private Threads threads;
     private Connections connections;
@@ -316,6 +324,8 @@ public class Snapshot {
     public Ebx getEbx() { return ebx; }
     public void setEbx(Ebx ebx) { this.ebx = ebx; }
     public List<Disk> getDisks() { return disks; }
+    public Indexes getIndexes() { return indexes; }
+    public void setIndexes(Indexes indexes) { this.indexes = indexes; }
     public void setDisks(List<Disk> disks) { this.disks = disks == null ? new ArrayList<>() : disks; }
     public Reclaim getReclaim() { return reclaim; }
     public void setReclaim(Reclaim reclaim) { this.reclaim = reclaim; }

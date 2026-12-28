@@ -1,13 +1,61 @@
 /* Shared building blocks of the sober screens (Alerts and Notifications, Data health): coloured icon badges, avatars,
  * a small form dialog, toggle chips, select options, and sections that open one at a time (accordion) with a one-line
  * summary when closed. Styles in notify.css (.nui scope). */
-import { $, esc, ic } from './core.js';
+import { $, esc, grip, hider, ic } from './core.js';
 
 /** A coloured square with an icon. */
 export function nBadge(icon, color, small) {
   return '<span class="nbadge nb-' + color + (small ? ' sm' : '') + '">' + ic(icon, small ? 'sm' : '') + '</span>';
 }
 
+/**
+ * A tile of a drill-down grid in the sober look: a coloured icon badge and the title, extra controls on the right, Hide
+ * (brought back by the "Hidden" line above the grid) and the drag handle, a one-line hint, then the body. key: its data-key (order and size kept per person); span: 4, 6, 8 or 12.
+ */
+export function nTile(key, span, icon, color, title, hint, body, extra) {
+  return '<section class="panel tile ntile span-' + span + '" data-key="' + esc(key) + '"><div class="th"><h3>' + nBadge(icon, color, true) +
+    '<span>' + esc(title) + '</span></h3>' + (extra || '') + hider(title) + grip() + '</div>' + (hint ? '<div class="hint nthint">' + esc(hint) + '</div>' : '') +
+    body + '</section>';
+}
+
+/**
+ * The colour of a share used, changing with it: green up to 60 %, through amber at 85 % to red at 100 % (the bars turn
+ * amber at 85 % and red at 95 %, so both tell the same story). A hue of the HSL wheel: 145 green, 40 amber, 0 red.
+ */
+export function shareHue(p) {
+  p = Math.min(100, Math.max(0, p || 0));
+  return Math.round(p <= 60 ? 145 : p <= 85 ? 145 - (p - 60) * 105 / 25 : 40 - (p - 85) * 40 / 15);
+}
+/** A point of the pie's top ellipse, deg clockwise from 12 o'clock; dy moves it down to the pie's bottom edge. */
+function piePt(deg, dy) {
+  var t = deg * Math.PI / 180;
+  return (30 + 26 * Math.sin(t)).toFixed(2) + ',' + (19 - 13 * Math.cos(t) + (dy || 0)).toFixed(2);
+}
+/**
+ * A 3D pie (inline SVG, a few shapes, the same for the disks and the memory): the share used as a slice from 12 o'clock, its visible edge darker, in the
+ * colour of that share; the free share grey.
+ */
+export function pie3d(p) {
+  var f = Math.min(1, Math.max(0, (p || 0) / 100)), h = shareHue(p), top = 'hsl(' + h + ',62%,50%)', side = 'hsl(' + h + ',60%,34%)';
+  var deg = 360 * f, D = 8;
+  var out = '<svg class="dk3d" viewBox="0 0 60 42" aria-hidden="true">' +
+    // the whole pie: its edge, then its top (free share)
+    '<path d="M4,19 v' + D + ' A26,13 0 0 0 56,' + (19 + D) + ' v-' + D + ' Z" fill="#B9C0CD"/>' +
+    '<ellipse cx="30" cy="' + (19 + D) + '" rx="26" ry="13" fill="#B9C0CD"/>' +
+    '<ellipse cx="30" cy="19" rx="26" ry="13" fill="#E3E7EE" stroke="#C9CFDA" stroke-width=".8"/>';
+  if (f >= 0.999) {
+    out += '<path d="M4,19 v' + D + ' A26,13 0 0 0 56,' + (19 + D) + ' v-' + D + ' Z" fill="' + side + '"/>' +
+      '<ellipse cx="30" cy="19" rx="26" ry="13" fill="' + top + '"/>';
+  } else if (f > 0) {
+    // the slice's edge shows where it covers the front half of the pie (90 to 270 degrees)
+    var edge = Math.min(270, deg);
+    if (edge > 90) {
+      out += '<path d="M' + piePt(90) + ' A26,13 0 0 1 ' + piePt(edge) + ' L' + piePt(edge, D) + ' A26,13 0 0 0 ' + piePt(90, D) + ' Z" fill="' + side + '"/>';
+    }
+    out += '<path d="M30,19 L' + piePt(0) + ' A26,13 0 ' + (deg > 180 ? 1 : 0) + ' 1 ' + piePt(deg) + ' Z" fill="' + top + '"/>';
+  }
+  return out + '<ellipse cx="30" cy="16" rx="17" ry="5" fill="#fff" opacity=".18"/></svg>';
+}
 var AVATAR_COLORS = ['violet', 'teal', 'blue', 'orange', 'pink', 'green', 'indigo', 'amber'];
 
 /** A round avatar with the initials of a name, always the same colour for the same name. */

@@ -377,6 +377,31 @@ public class LogArchiveService {
         return out;
     }
 
+    /**
+     * Adds an environment's critical logs of the given days to a zip made elsewhere (the support bundle), under prefix,
+     * streamed as the log zips are. Returns the list of what was added and skipped, for the bundle's README. An
+     * environment without log folders adds nothing.
+     */
+    public String addCriticalLogs(String instanceId, ZipOutputStream zip, String prefix, LocalDate from, LocalDate to) throws IOException {
+        ObsConfig.Instance in = config.get().findInstance(instanceId);
+        if (in == null || folder(in.getLogDir()) == null && folder(in.getServer() == null ? null : in.getServer().getLogDir()) == null) {
+            return "No log folder is set for this environment: no logs added.\n";
+        }
+        List<Source> files = sources(in, Scope.CRITICAL, from, to, zone(in));
+        Job j = new Job("bundle", in.getId(), Scope.CRITICAL, from, to, "bundle", Instant.now(), files);
+        byte[] buf = new byte[BUFFER];
+        List<String> skipped = new ArrayList<>();
+        StringBuilder list = new StringBuilder();
+        for (Source s : files) {
+            long copied = add(zip, new Source(s.path(), prefix + s.entry(), s.size()), buf, j, skipped);
+            if (copied >= 0) {
+                list.append(String.format(Locale.ROOT, "%12d  %s%s%n", copied, prefix, s.entry()));
+            }
+        }
+        skipped.forEach(x -> list.append("    skipped  ").append(x).append('\n'));
+        return list.length() == 0 ? "No critical log was written during " + from + (to.equals(from) ? "" : " to " + to) + ".\n" : list.toString();
+    }
+
     /** kernel and persistence logs, current and rotated (kernel.log, kernel.log.2026-11-11, persistence.2026-11-11.log) */
     static boolean critical(String name) {
         String n = name.toLowerCase(Locale.ROOT);

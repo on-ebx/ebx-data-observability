@@ -109,6 +109,13 @@ public class Snapshot {
      */
     public record Indexes(long sizeMb, int folders, long files, boolean approximate, Instant measuredAt, long tookMs) { }
 
+    /**
+     * The size of an EBX folder itself (kind: repository or logs), as opposed to the use of its disk: all its files,
+     * measured in the background every 30 minutes with the index folders. approximate: the count stopped at its limit
+     * of files, so the size is at least this. No path: viewers see this.
+     */
+    public record FolderSize(String kind, long sizeMb, long files, boolean approximate, Instant measuredAt, long tookMs) { }
+
     public record Disk(String kind, String status, Long totalMb, Long freeMb, Double usedPercent, Double readMs, Double writeMs,
                        Double fillMbPerHour, boolean writeTest, String error, int slowInARow) { }
 
@@ -275,6 +282,7 @@ public class Snapshot {
     private Reclaim reclaim;
     private List<Disk> disks = new ArrayList<>();
     private Indexes indexes;
+    private List<FolderSize> folderSizes = new ArrayList<>();
     private Ebx ebx;
     private Threads threads;
     private Connections connections;
@@ -326,6 +334,8 @@ public class Snapshot {
     public List<Disk> getDisks() { return disks; }
     public Indexes getIndexes() { return indexes; }
     public void setIndexes(Indexes indexes) { this.indexes = indexes; }
+    public List<FolderSize> getFolderSizes() { return folderSizes; }
+    public void setFolderSizes(List<FolderSize> folderSizes) { this.folderSizes = folderSizes == null ? new ArrayList<>() : folderSizes; }
     public void setDisks(List<Disk> disks) { this.disks = disks == null ? new ArrayList<>() : disks; }
     public Reclaim getReclaim() { return reclaim; }
     public void setReclaim(Reclaim reclaim) { this.reclaim = reclaim; }

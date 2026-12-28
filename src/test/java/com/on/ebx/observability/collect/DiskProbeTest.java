@@ -180,4 +180,40 @@ class DiskProbeTest {
         assertThat(ix.sizeMb()).isEqualTo(2);
         probe.stop();
     }
+
+    @Test
+    void theFoldersOwnSizeIsTheirFilesNotTheUseOfTheirDisk() throws Exception {
+        Path repo = Files.createDirectories(dir.resolve("ebxRepository"));
+        Files.write(Files.createDirectories(repo.resolve("indexes-a")).resolve("f1"), new byte[3 * 1024 * 1024]);
+        Files.write(Files.createDirectories(repo.resolve("archives/old")).resolve("big"), new byte[5 * 1024 * 1024]);
+        DiskProbe.Walk w = DiskProbe.walk(DiskProbe.REPOSITORY, repo, 1000);
+        assertThat(w.folder().sizeMb()).as("every file of the folder, the index folders included").isEqualTo(8);
+        assertThat(w.folder().files()).isEqualTo(2);
+        assertThat(w.folder().approximate()).isFalse();
+        assertThat(w.indexes().sizeMb()).as("the same walk gives the index folders apart").isEqualTo(3);
+        Path logs = Files.createDirectories(dir.resolve("ebxLog"));
+        Files.write(logs.resolve("kernel.log"), new byte[2 * 1024 * 1024]);
+        Files.write(Files.createDirectories(logs.resolve("indexes-x")).resolve("not-an-index"), new byte[1024 * 1024]);
+        DiskProbe.Walk l = DiskProbe.walk(DiskProbe.LOGS, logs, 1000);
+        assertThat(l.folder().sizeMb()).isEqualTo(3);
+        assertThat(l.indexes()).as("only the repository has index folders").isNull();
+        assertThat(DiskProbe.walk(DiskProbe.LOGS, logs, 1).folder().approximate()).as("stopped at the limit of files").isTrue();
+    }
+
+    @Test
+    void theFolderSizesAreMeasuredInTheBackgroundWithTheIndexes() throws Exception {
+        Path repo = Files.createDirectories(dir.resolve("repo2"));
+        Files.write(Files.createDirectories(repo.resolve("indexes-x")).resolve("f"), new byte[2 * 1024 * 1024]);
+        Files.write(repo.resolve("other"), new byte[1024 * 1024]);
+        DiskProbe probe = new DiskProbe(mock(com.on.ebx.observability.store.ObsStore.class));
+        ObsConfig.Instance in = instance(null, null, repo, false);
+        assertThat(probe.folderSizes(in)).as("before the first walk").isEmpty();
+        probe.indexes(in);
+        for (int i = 0; i < 100 && probe.folderSizes(in).isEmpty(); i++) {
+            Thread.sleep(20);
+        }
+        assertThat(probe.folderSizes(in)).extracting(Snapshot.FolderSize::kind, Snapshot.FolderSize::sizeMb)
+                .contains(org.assertj.core.groups.Tuple.tuple(DiskProbe.REPOSITORY, 3L));
+        probe.stop();
+    }
 }

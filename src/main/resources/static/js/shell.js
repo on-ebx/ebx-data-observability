@@ -42,9 +42,12 @@ export function init() {
   // ------------------------------------------------------------------ theme
   api('GET', 'api/v1/theme').then(function (t) {
     var root = document.documentElement.style;
-    // only colours the server actually sends; a missing one keeps the default from app.css
+    // only colours set for the company (obs.theme.*): the EBX defaults are left to app.css and themes.css, so the Dark
+    // theme keeps its own lighter accent; a company colour applies in both themes
+    var DEFAULTS = { '--main': '#7F17FF', '--sub': '#07073C', '--btn': '#5FFFB7', '--btn-border': '#33837A' };
     [['--main', t.main], ['--sub', t.subHeader], ['--btn', t.button], ['--btn-border', t.buttonBorder]].forEach(function (c) {
-      if (c[1] && /^#[0-9a-fA-F]{3,8}$|^rgb/.test(String(c[1]).trim())) root.setProperty(c[0], String(c[1]).trim());
+      var v = c[1] ? String(c[1]).trim() : '';
+      if (v && v.toUpperCase() !== DEFAULTS[c[0]] && /^#[0-9a-fA-F]{3,8}$|^rgb/.test(v)) root.setProperty(c[0], v);
     });
   }).catch(function () { });
   window.addEventListener('hashchange', function () { show(location.hash.replace('#', '') || 'overview'); });

@@ -36,6 +36,7 @@ import { init as init_users } from './users.js';
 import { init as init_control } from './control.js';
 import { init as init_controlsetup } from './controlsetup.js';
 import { init as init_cfgviews } from './cfgviews.js';
+import { showTheme, init as init_themepick } from './themepick.js';
 import { applyAreas, visibleTab } from './access.js';
 import { showPasswordChange } from './mypassword.js';
 import { init as init_fieldhints } from './fieldhints.js';
@@ -84,6 +85,7 @@ init_fieldhints();
 init_control();
 init_controlsetup();
 init_cfgviews();
+init_themepick();
 init_svcbar();
 
 /** The roles in the top bar: admin, operator, viewer (every role may view, so viewer only when it is the only one). */
@@ -101,6 +103,7 @@ loadLayoutFromServer().then(function () {
 });
 api('GET', 'api/v1/me').then(function (me) {
   state.me = me;
+  showTheme(me);
   // the full name when one is set, with the user name and roles on hover; otherwise the user name and roles
   $('user').textContent = me.fullName || me.user + ' · ' + roleText(me);
   $('user').title = me.user + ' · ' + roleText(me);

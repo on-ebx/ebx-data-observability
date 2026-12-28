@@ -7,12 +7,15 @@ import { nBadge } from './uikit.js';
 var opened = {};    // environment + tip: open
 var answers = {};   // environment + tip: the last answer of the AI service
 
-/** The bulb and its advice (text, never translated: it holds names and commands); ai: the tip's name for the AI, or none. */
-export function bulbTip(instance, key, text, ai) {
+/**
+ * The bulb and its advice; ai: the tip's name for the AI, or none. The text is not translated (it holds names and
+ * commands from the server), unless translated is set: a fixed sentence of the screen, with its key in messages.
+ */
+export function bulbTip(instance, key, text, ai, translated) {
   var id = instance + '|' + key, open = !!opened[id];
   return '<div class="bulb' + (open ? ' open' : '') + '" data-bulb="' + esc(id) + '">' +
     '<button type="button" class="bulbbtn" aria-expanded="' + open + '">' + nBadge('bulb', 'amber', true) + '<span>Tip</span>' + ic('chevd', 'sm bulbchev') + '</button>' +
-    '<div class="bulbbody"><p translate="no">' + esc(text) + '</p>' +
+    '<div class="bulbbody"><p' + (translated ? '' : ' translate="no"') + '>' + esc(text) + '</p>' +
     (ai ? '<button type="button" class="secondary small" data-bulb-ai="' + esc(ai) + '">' + ic('spark', 'sm') + 'Explain with AI</button><div class="bulbai"></div>' : '') +
     '</div></div>';
 }

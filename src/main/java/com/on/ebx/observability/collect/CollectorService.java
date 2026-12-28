@@ -453,7 +453,8 @@ public class CollectorService {
         }
         s.setLogs(logResult);
         s.setDisks(timed(s, "Disks", () -> disks.check(cfg, in, force)));
-        s.setIndexes(disks.indexes(in));   // the last measure, at once: the walk of the index files runs in the background
+        s.setIndexes(disks.indexes(in));   // the last measure, at once: the walk of the folders runs in the background
+        s.setFolderSizes(disks.folderSizes(in));
         // kernel.log, within a time limit (the folder may be a network share): the last figures while it does not answer
         Snapshot.Ebx before = prev == null ? null : prev.getEbx();
         s.setEbx(timed(s, "License and start-up", () -> files.within(in.getId() + "|kernel-log", FileReads.LIMIT,

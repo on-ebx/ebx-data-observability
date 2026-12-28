@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
 /** The disks of EBX: space, fill rate and the disk test in a disk-test folder of its own inside each folder. */
 class DiskProbeTest {
@@ -147,5 +148,36 @@ class DiskProbeTest {
         assertThat(DiskProbe.over(1.99, Duration.ofMillis(2))).isFalse();
         assertThat(DiskProbe.over(null, Duration.ofMillis(2))).isFalse();
         assertThat(DiskProbe.ms(1_234_567)).isEqualTo(1.23);
+    }
+
+    @Test
+    void theEbx6IndexFoldersAreAddedUpAndOtherFoldersLeftOut() throws Exception {
+        Path repo = Files.createDirectories(dir.resolve("ebxRepository"));
+        assertThat(DiskProbe.indexSize(repo, 1000)).as("no indexes folder: another EBX version").isNull();
+        Files.write(Files.createDirectories(repo.resolve("indexes-a/seg")).resolve("f1"), new byte[3 * 1024 * 1024]);
+        Files.write(Files.createDirectories(repo.resolve("indexes-b")).resolve("f2"), new byte[1024 * 1024]);
+        Files.write(Files.createDirectories(repo.resolve("archives")).resolve("big"), new byte[5 * 1024 * 1024]);
+        Snapshot.Indexes ix = DiskProbe.indexSize(repo, 1000);
+        assertThat(ix.sizeMb()).isEqualTo(4);
+        assertThat(ix.folders()).isEqualTo(2);
+        assertThat(ix.files()).isEqualTo(2);
+        assertThat(ix.approximate()).isFalse();
+        assertThat(DiskProbe.indexSize(repo, 1).approximate()).as("stopped at the limit of files").isTrue();
+    }
+
+    @Test
+    void theIndexSizeIsMeasuredInTheBackgroundAndGivenAtTheNextCheck() throws Exception {
+        Path repo = Files.createDirectories(dir.resolve("repo"));
+        Files.write(Files.createDirectories(repo.resolve("indexes-x")).resolve("f"), new byte[2 * 1024 * 1024]);
+        DiskProbe probe = new DiskProbe(mock(com.on.ebx.observability.store.ObsStore.class));
+        ObsConfig.Instance in = instance(null, null, repo, false);
+        Snapshot.Indexes ix = probe.indexes(in);
+        for (int i = 0; i < 100 && ix == null; i++) {
+            Thread.sleep(20);
+            ix = probe.indexes(in);
+        }
+        assertThat(ix).isNotNull();
+        assertThat(ix.sizeMb()).isEqualTo(2);
+        probe.stop();
     }
 }

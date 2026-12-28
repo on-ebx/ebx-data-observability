@@ -30,9 +30,11 @@ public class DiagnosticsController {
     private final DiagnosticsService diag;
     private final LogArchiveService archives;
     private final LogDownloads downloads;
+    private final DiagJobs jobs;
 
-    public DiagnosticsController(DiagnosticsService diag, LogArchiveService archives, LogDownloads downloads) {
+    public DiagnosticsController(DiagnosticsService diag, LogArchiveService archives, LogDownloads downloads, DiagJobs jobs) {
         this.downloads = downloads;
+        this.jobs = jobs;
         this.diag = diag;
         this.archives = archives;
     }
@@ -79,6 +81,38 @@ public class DiagnosticsController {
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
                 .body(new FileSystemResource(d.file()));
     }
+
+    // ---------------------------------------------------------------- background actions (what the screen uses)
+
+    /** Starts thread-analysis, thread-dumps, class-histogram, gc or support-bundle in the background; answers at once with its state. */
+    @PostMapping("/jobs")
+    public Map<String, Object> startJob(@PathVariable String id, @RequestParam String kind, Authentication who) {
+        return jobs.start(id, kind, user(who));
+    }
+
+    @GetMapping("/jobs")
+    public List<Map<String, Object>> jobs(@PathVariable String id) {
+        return jobs.list(id);
+    }
+
+    /** Cancels a running background action (nothing is kept); an action already done is left as it is. */
+    @DeleteMapping("/jobs/{job}")
+    public Map<String, Object> cancelJob(@PathVariable String id, @PathVariable String job) {
+        return jobs.cancel(id, job);
+    }
+
+    @GetMapping("/jobs/{job}/download")
+    public ResponseEntity<Resource> downloadJob(@PathVariable String id, @PathVariable String job) {
+        DiagJobs.Download d = jobs.download(id, job);
+        MediaType type = d.name().endsWith(".zip") ? MediaType.parseMediaType("application/zip") : new MediaType("text", "plain", StandardCharsets.UTF_8);
+        return ResponseEntity.ok()
+                .contentType(type)
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(d.name()).build().toString())
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(new FileSystemResource(d.file()));
+    }
+
+    // ---------------------------------------------------------------- the same, answered when done (scripts and older screens)
 
     @PostMapping("/thread-dump")
     public ResponseEntity<byte[]> threadDump(@PathVariable String id, Authentication who) {
@@ -129,11 +163,12 @@ public class DiagnosticsController {
     }
 
     private static ResponseEntity<byte[]> text(String body, String file) {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
         return ResponseEntity.ok()
                 .contentType(new MediaType("text", "plain", StandardCharsets.UTF_8))
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(file).build().toString())
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
-                .body(body.getBytes(StandardCharsets.UTF_8));
+                .body(bytes);
     }
 
     private static String user(Authentication who) {

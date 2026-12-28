@@ -15,12 +15,16 @@ The dashboard and configuration screens are written as native ES modules, one fi
 | `tips.js` | What each figure means: the hover, focus and tap explanations (`data-tip`), translated when shown |
 | `charts.js` | History charts: lazy loading, one request for the charts that need points (`/api/v1/instances/{id}/charts`), points kept until a new one is due (`freshFor`), time axis, batched painting, chart modal |
 | `detail.js` | Drill-down for one environment (memory pools, application server, stuck threads and long tasks, the memory forecast, database connections per data source) |
-| `diagnostics.js` | Thread dump, flight recording, histogram, GC, log zip; this service's memory and logs |
+| `detaildisks.js` | The Disks tile of the Overview: one compact line per disk, folders on the same disk together |
+| `detailjvm.js` | The JVM details tile (Full edition): one summary line, memory pools and garbage collectors folded |
+| `diagnostics.js` | The Diagnostics tab of an environment (administrators): its tiles, the Tools tile (thread dump, flight recording, class histogram, GC) and their recent results; starts and polls the background actions |
+| `diagthreads.js` | The Threads tile of the Diagnostics tab: figures of the last check, the stuck-thread analysis (what did not move, crowded locks, busiest threads) |
+| `diaglogs.js` | The Log files tile of the Diagnostics tab: zips of the EBX and application-server logs made in the background |
 | `alerts.js` · `events.js` · `known.js` | The Alerts (with Acknowledge), Events and Known issues views |
 | `mynotify.js` | My notifications (the bell in the top bar), and the page the links of alert messages open (`?alert=&action=ack\|mute`, `?env=`, `?action=mine`) |
 | `views.js` | My views: the user's own screens of charts comparing several environments |
 | `config.js` | Configuration panes, `saveValues`, `loadConfig` |
-| `uikit.js` | Building blocks of the sober screens (Data health, Alerts and Notifications): icon badges, avatars, the form dialog, toggle chips, sections that open one at a time; styles in `uikit.css` |
+| `uikit.js` | Building blocks of the sober screens (Data health, Alerts and Notifications, the Diagnostics tab): icon badges, drill-down tiles (`nTile`), avatars, the form dialog, toggle chips, sections that open one at a time; styles in `uikit.css` |
 | `datahealth.js` (Data health: choose data from EBX, watched tables as cards) · `settings.js` (Monitoring: Standard or Advanced, its sections and Save) · `notify.js` (Alerts and Notifications: load, save, destinations, section summaries) with `notifyroutes.js` (who gets what), `notifywizard.js` (the add-destination wizard), `notifyflow.js` (names and looks of kinds and destinations, its sections), `notifyplus.js` (people and on-call rotas), `notifytimes.js` (maintenance windows, delivery options) and `notifytools.js` (who would get this, preview, sample, delivery log, noise report) · `aisetup.js` (AI form) with `aipresets.js` (providers), `aimodels.js` (model picker), `aistatus.js` (status and budget) and `aiwizard.js` (step-by-step set-up) · `failover.js` · `sso.js` · `server.js` · `secrets.js` · `rawfile.js` | One Configuration tab each |
 | `wizard.js` | Environment wizard, including finding EBX on this machine |
 | `access.js` | What this person may see and change: the permission of each screen area (`/api/v1/me` `areas`) applied to the tabs, the Configuration panes and anything with `data-area`; read-only areas get a note and no change buttons (`area-ro`) |

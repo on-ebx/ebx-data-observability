@@ -237,7 +237,7 @@ var masonryGrids = [];
 function baseSpan(el, cols) {
   var m = /\bspan-(\d+)\b/.exec(el.className), n = m ? Number(m[1]) : cols;
   if (window.matchMedia('(max-width: 760px)').matches) n = cols;
-  else if (n === 4 && window.matchMedia('(max-width: 1150px)').matches) n = 6;
+  else if ((n === 4 || n === 8) && window.matchMedia('(max-width: 1150px)').matches) n = n === 4 ? 6 : 12;
   return Math.min(n, cols);
 }
 /** The height the tile's content needs (not the stretched height). */
@@ -292,7 +292,8 @@ export function packTiles(tiles, cols) {
 }
 function pack(grid) {
   grid._masonry.queued = false;
-  if (!grid.isConnected) return;
+  // a hidden grid (the other tab of an environment) keeps the places it had: packed again when shown
+  if (!grid.isConnected || !grid.offsetWidth) return;
   var gap = grid._masonry.gap, cols = columns(grid);
   var tiles = Array.prototype.filter.call(grid.children, function (el) {
     return el.nodeType === 1 && !el.classList.contains('dragging') && getComputedStyle(el).display !== 'none';

@@ -13,17 +13,22 @@ import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.DirectoryStream;
+import java.nio.file.FileVisitResult;
 import java.nio.file.FileStore;
 import java.nio.file.Files;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
@@ -78,6 +83,13 @@ public class DiskProbe {
     private final Map<String, Integer> slowInARow = new ConcurrentHashMap<>();
     private final Map<String, Long> lastRun = new ConcurrentHashMap<>();
     private final Map<String, List<Snapshot.Disk>> last = new ConcurrentHashMap<>();
+    /** The EBX 6 index folders (indexes*) are measured this often: a walk of their files, never on the check's thread. */
+    static final Duration INDEX_EVERY = Duration.ofMinutes(30);
+    /** The walk stops after this many files (the size is then "at least"), so a huge or slow share is never walked for long. */
+    static final int INDEX_MAX_FILES = 500_000;
+    private final Map<String, Snapshot.Indexes> indexes = new ConcurrentHashMap<>();
+    private final Map<String, Long> indexAt = new ConcurrentHashMap<>();
+    private final Set<String> indexRunning = ConcurrentHashMap.newKeySet();
 
     public DiskProbe(ObsStore store) {
         this.store = store;
@@ -113,10 +125,88 @@ public class DiskProbe {
         return out;
     }
 
+    /**
+     * The size of the EBX 6 index folders of the repository (indexes*): the last measure at once (null before the first
+     * one, or when there are none, as with other EBX versions), and a new walk started in the background when due.
+     */
+    public Snapshot.Indexes indexes(ObsConfig.Instance in) {
+        String repo = repositoryDir(in);
+        String id = in.getId();
+        if (repo == null) {
+            return null;
+        }
+        Long at = indexAt.get(id);
+        long now = System.currentTimeMillis();
+        if ((at == null || now - at >= INDEX_EVERY.toMillis()) && indexRunning.add(id)) {
+            indexAt.put(id, now);
+            try {
+                pool.submit(() -> {
+                    try {
+                        Snapshot.Indexes r = indexSize(Path.of(repo), INDEX_MAX_FILES);
+                        if (r == null) {
+                            indexes.remove(id);
+                        } else {
+                            indexes.put(id, r);
+                        }
+                    } catch (Exception e) {
+                        LOG.debug("Index folders of {} not measured: {}", id, e.toString());
+                    } finally {
+                        indexRunning.remove(id);
+                    }
+                });
+            } catch (RejectedExecutionException e) {
+                indexRunning.remove(id);
+                indexAt.remove(id);   // the disk threads are busy: tried again at the next check
+            }
+        }
+        return indexes.get(id);
+    }
+
+    /** The indexes* folders directly under the repository folder, walked and added up; null when there are none. */
+    static Snapshot.Indexes indexSize(Path repo, int maxFiles) throws IOException {
+        long t0 = System.nanoTime();
+        List<Path> dirs = new ArrayList<>();
+        try (DirectoryStream<Path> ds = Files.newDirectoryStream(repo, p -> Files.isDirectory(p) && p.getFileName().toString().startsWith("indexes"))) {
+            ds.forEach(dirs::add);
+        }
+        if (dirs.isEmpty()) {
+            return null;
+        }
+        long[] bytes = {0};
+        long[] files = {0};
+        boolean[] cut = {false};
+        for (Path d : dirs) {
+            if (cut[0]) {
+                break;
+            }
+            Files.walkFileTree(d, new SimpleFileVisitor<>() {
+                @Override
+                public FileVisitResult visitFile(Path file, BasicFileAttributes a) {
+                    if (a.isRegularFile()) {
+                        bytes[0] += a.size();
+                        if (++files[0] >= maxFiles) {
+                            cut[0] = true;
+                            return FileVisitResult.TERMINATE;
+                        }
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult visitFileFailed(Path file, IOException e) {
+                    return FileVisitResult.CONTINUE;   // a file EBX removed while it was walked
+                }
+            });
+        }
+        return new Snapshot.Indexes(bytes[0] / MB, dirs.size(), files[0], cut[0], Instant.now(), (System.nanoTime() - t0) / 1_000_000);
+    }
+
     /** Forgets an environment (removed from the settings). */
     public void forget(String instanceId) {
         lastRun.remove(instanceId);
         last.remove(instanceId);
+        indexes.remove(instanceId);
+        indexAt.remove(instanceId);
     }
 
     /** The folders of an environment: the repository folder (set, or read from ebx.properties) and the log folder. */

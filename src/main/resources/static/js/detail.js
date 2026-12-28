@@ -3,11 +3,14 @@ import { $, RANGES, ago, api, chip, dur, envOpt, esc, gb, grip, hider, ic, level
 import { applyOrder, fitItems, isOff, masonry, offBarHtml, orderedKeys, patch, swap } from './layout.js';
 import { loadFleet, statusChip } from './fleet.js';
 import { alertingButton, alertsOffText, wireAlerting, wouldRaiseText } from './alerting.js';
-import { COL, changeBar, donut, hbars, stackbar } from './minicharts.js';
+import { COL, changeBar, donut } from './minicharts.js';
 import { renderEnvs } from './glance.js';
-import { diagBody, wireDiag } from './diagnostics.js';
+import { diagSections, wireDiag } from './diagnostics.js';
 import { loadCharts, loadDataCharts, openModal } from './charts.js';
-import { gcTip, tipAttr, tipFor, tipText } from './tips.js';
+import { tipAttr, tipFor, tipText } from './tips.js';
+import { nBadge, pie3d, shareHue } from './uikit.js';
+import { disksBody } from './detaildisks.js';
+import { jvmBody, wireJvm } from './detailjvm.js';
 
 // ------------------------------------------------------------------ drill-down for one environment
 /**
@@ -27,13 +30,12 @@ function ebxFacts(s) {
 /** A fact whose value is already HTML (built with esc()). */
 function factHtml(icon, k, html) { return '<span class="ic">' + ic(icon, 'sm') + '</span><span class="k"' + tipAttr(k.replace(/ \(last \d+\)$/, '')) + '>' + esc(k) + '</span><span class="v">' + html + '</span>'; }
 export function fact(icon, k, v) { return '<span class="ic">' + ic(icon, 'sm') + '</span><span class="k"' + tipAttr(k) + '>' + esc(k) + '</span><span class="v">' + (v === null || v === undefined || v === '' ? '<span class="muted">-</span>' : esc(v)) + '</span>'; }
+/** A share of memory: the 3D pie and colour of the Disks tile, the share large, what it is, and a line under it. */
 function ring(p, label, sub, tip) {
-  var r = 32, c = 2 * Math.PI * r, v = Math.min(100, Math.max(0, p || 0));
-  var col = level(p) === 'crit' ? 'var(--crit)' : level(p) === 'warn' ? '#E3A008' : 'var(--main)';
-  return '<div class="gauge"' + tipAttr(tip) + '><svg viewBox="0 0 84 84"><circle cx="42" cy="42" r="' + r + '" fill="none" stroke="#EEEEF2" stroke-width="10"/>' +
-    '<circle cx="42" cy="42" r="' + r + '" fill="none" stroke="' + col + '" stroke-width="10" stroke-linecap="round" stroke-dasharray="' + (c * v / 100).toFixed(1) + ' ' + c.toFixed(1) + '" transform="rotate(-90 42 42)"/>' +
-    '<text x="42" y="47" text-anchor="middle" font-size="15" font-weight="700" fill="var(--text)">' + (p === null || p === undefined ? '-' : Math.round(p) + '%') + '</text></svg>' +
-    '<div><div class="gv">' + esc(label) + '</div><div class="gl">' + sub + '</div></div></div>';
+  var known = p !== null && p !== undefined;
+  return '<div class="gauge"' + tipAttr(tip) + '>' + pie3d(known ? p : 0) + '<div>' +
+    '<div class="gv"><span class="dkpct" style="color:' + (known ? 'hsl(' + shareHue(p) + ',65%,36%)' : 'var(--muted)') + '">' + (known ? pct(p) : '-') + '</span> ' +
+    '<span>' + esc(label) + '</span></div><div class="gl">' + sub + '</div></div></div>';
 }
 export var CHARTS = [
   ['EBX response', 'health_latency_ms', ' ms'], ['Database response', 'db_latency_ms', ' ms'], ['Heap used', 'jvm_heap_percent', ' %'],
@@ -43,27 +45,6 @@ export var CHARTS = [
   ['Repository disk read', 'disk_repository_read_ms', ' ms'], ['Repository disk write', 'disk_repository_write_ms', ' ms'],
   ['Log disk used', 'disk_logs_used_percent', ' %']
 ];
-var DISK_NAMES = { repository: 'EBX repository folder', logs: 'EBX log folder' };
-/** A disk time: 0.42 ms, 3.1 ms, 45 ms. */
-function diskMs(v) { return v === null || v === undefined ? null : (v < 1 ? v.toFixed(2) : v < 10 ? v.toFixed(1) : String(Math.round(v))) + ' ms'; }
-/** One disk of EBX: how full, how fast it fills, and the read and write times of the disk test. */
-function diskBlock(d) {
-  var head = '<div class="dkhead"><b>' + esc(DISK_NAMES[d.kind] || d.kind) + '</b>' + (d.status === 'OK' ? '' : ' ' + chip('ERROR')) + '</div>';
-  if (d.status !== 'OK') return '<div class="disk">' + head + '<div class="hint tcrit">' + esc(d.error || '') + '</div></div>';
-  var r = d.fillMbPerHour;
-  var fill = r === null || r === undefined ? 'measured after 30 minutes' : Math.abs(r) < 1 ? 'stable' : r < 0 ? 'not filling'
-    : '+' + gb(r * 24) + ' a day' + (d.freeMb ? ' · full in about ' + dur(Math.round(d.freeMb / r * 3600)) : '');
-  return '<div class="disk">' + head +
-    '<div class="inline">' + meter(d.usedPercent) + '<span>' + pct(d.usedPercent) + ' used · ' + gb(d.freeMb) + ' free of ' + gb(d.totalMb) + '</span></div>' +
-    '<div class="facts" style="margin-top:8px">' +
-    fact('chart', 'Filling', fill) +
-    fact('file', 'Read time', diskMs(d.readMs)) +
-    fact('zap', 'Write time', d.writeTest ? (d.writeMs === null || d.writeMs === undefined ? 'failed' : diskMs(d.writeMs)) : 'off') +
-    '</div>' + (d.error ? '<div class="hint twarn" style="margin-top:6px">' + esc(d.error) + '</div>' : '') +
-    (!d.writeTest ? '<div class="hint" style="margin-top:6px"><span>The disk test is off for this environment (Configuration, Environments, Edit).</span></div>' : '') +
-    (d.slowInARow > 0 ? '<div class="hint twarn"><span>Slow</span> <span translate="no">' + esc(d.slowInARow) + '</span> <span>checks in a row</span></div>' : '') +
-    '</div>';
-}
 /** Space the repository database could give back (Full edition), from its statistics; nothing is cleaned by this service. */
 function reclaimBody(r) {
   if (r.status === 'OFF') return '<div class="muted">' + esc(r.error || 'Not available for this database type') + '</div>';
@@ -104,19 +85,25 @@ function deadlockFact(j, t) {
       : 'JMX did not answer the question: it is asked again every minute.';
     return factHtml('alert', 'Deadlocked threads', '<span class="muted" title="' + esc(why) + '">not checked</span>');
   }
-  return fact('alert', 'Deadlocked threads', j.deadlocked);
+  return j.deadlocked > 0 ? factHtml('alert', 'Deadlocked threads', toDiag(j.deadlocked, '<span class="tcrit"><b>' + esc(j.deadlocked) + '</b></span>'))
+    : fact('alert', 'Deadlocked threads', j.deadlocked);
+}
+/** A count above 0 that opens the Diagnostics tab on its Threads tile (administrators), to see which threads and why. */
+function toDiag(n, html) {
+  if (!state.me.admin || !(n > 0)) return html;
+  return '<button type="button" class="linkcount" data-dtab="diag" data-dfocus="dxthreads" title="See them in Diagnostics">' + html + ic('chev', 'sm') + '</button>';
 }
 /** Stuck request threads and threads blocked on a lock, once the threads have been looked at. */
 function threadFacts(t) {
   if (!t || !t.checked) return '';
   var n = (t.stuck || []).length;
-  return factHtml('timer', 'Stuck threads', '<span class="' + (n >= 10 ? 'tcrit' : n ? 'twarn' : '') + '">' + (n ? '<b>' + n + '</b>' : '0') + '</span>') +
-    fact('lock', 'Blocked threads', t.blocked);
+  return factHtml('timer', 'Stuck threads', toDiag(n, '<span class="' + (n >= 10 ? 'tcrit' : n ? 'twarn' : '') + '">' + (n ? '<b>' + n + '</b>' : '0') + '</span>')) +
+    (t.blocked > 0 ? factHtml('lock', 'Blocked threads', toDiag(t.blocked, '<span class="twarn"><b>' + esc(t.blocked) + '</b></span>')) : fact('lock', 'Blocked threads', t.blocked));
 }
 function threadsWorthShowing(t) {
   return !!t && t.checked && ((t.stuck || []).length > 0 || (t.longRequests || []).length > 0 || (t.longTasks || []).length > 0 || t.busiestLockWaiters >= 2);
 }
-var CAUSES = { database: 'Database', lock: 'Lock', network: 'Outside call', sending: 'Sending to the browser', waiting: 'Another thread', running: 'Running' };
+export var CAUSES = { database: 'Database', lock: 'Lock', network: 'Outside call', sending: 'Sending to the browser', waiting: 'Another thread', running: 'Running' };
 /** One stuck thread or long task: what, for how long, waiting on what, where, and its stack on demand. */
 function stuckRow(x) {
   var cause = CAUSES[x.cause] || 'Running';
@@ -133,7 +120,7 @@ function stuckTable(list) {
     list.map(stuckRow).join('') + '</tbody></table></div>';
 }
 /** The threads section: stuck requests (alerted on), the busiest lock, and long EBX tasks (for information). */
-function threadsBody(t) {
+export function threadsBody(t) {
   var stuck = t.stuck || [], reqs = t.longRequests || [], longs = t.longTasks || [], out = '';
   if (stuck.length) out += '<div class="mlhead"><b>Stuck requests</b></div>' + stuckTable(stuck);
   if (t.busiestLockWaiters >= 2) out += '<div class="hint" style="margin-top:8px">' + ic('lock', 'sm') + ' <span>' + esc(t.busiestLockWaiters + ' threads wait for a lock held by ') + '</span><b translate="no">' + esc(t.busiestLockOwner || '?') + '</b></div>';
@@ -310,31 +297,20 @@ function timingText(ms) {
   return (ms < 1 ? ms.toFixed(2) : String(Math.round(ms))) + ' ms';
 }
 
-export function renderDetail(id, scroll) {
-  var box = $('detail');
-  var s = id && (state.fleet.instances || []).filter(function (x) { return x.id === id; })[0];
-  if (!s) { box.classList.add('hidden'); box.dataset.id = ''; return; }
-  box.classList.remove('hidden');
+/** The colour of each Overview tile's badge: one hue per kind of figure, the same on every environment. */
+var TILE_COLORS = { platform: 'indigo', memory: 'blue', jvm: 'slate', activity: 'teal', threads: 'orange', attention: 'rose', trends: 'violet', data: 'green',
+  pools: 'blue', gc: 'cyan', requests: 'indigo', disks: 'amber', connections: 'teal', dbspace: 'magenta', timings: 'orange', lasterror: 'rose' };
+/** The tiles of the Overview tab: what the last check saw, the trends, and the details of the Full edition. */
+function overviewSections(s) {
   var p = s.platform || {}, j = s.jvm || {}, t = s.tomcat || {}, d = s.jvmDetail;
   var heapMax = p.maxHeapMb || j.heapMaxMb, heapUsed = p.usedHeapMb || j.heapUsedMb;
   var ramUsedPct = p.machineRamMb && p.machineFreeRamMb !== null && p.machineFreeRamMb !== undefined ? 100 * (p.machineRamMb - p.machineFreeRamMb) / p.machineRamMb : null;
   var adv = s.advice || [];
-  if (Date.now() - hidesAt > 60000) refreshHides(s.id);
-  // the environment's name: a tile in the colour of its state, the name large (opens EBX), its chips
-  var tone = s.overall === 'OK' ? 'OK' : s.overall === 'WARNING' ? 'WARNING' : s.overall === 'CRITICAL' ? 'CRITICAL' : 'OFF';
-  var head = '<div class="row" style="align-items:center"><div class="envhead"><span class="envtile ' + tone + '">' + ic('monitor') + '</span><div class="envtext"><h2 class="envname">' +
-    '<a href="' + safeUrl(s.ebxUrl) + '" target="_blank" rel="noopener noreferrer" title="Open EBX" translate="no">' + esc(nm(s.id)) + ic('ext', 'sm') + '</a>' +
-    '<span class="envchips">' + chip(s.environment, 'envtag') + chip(s.overall) +
-    (s.alertsOff ? '<span class="chip mutechip">' + ic('mute', 'sm') + 'Alerts off</span>' : '') + '</span></h2>' +
-    '<div class="hint">Checked ' + ago(s.collectedAt) + ' · took ' + esc(s.cycleMs) + ' ms' + (s.dataCollectedAt ? ' · data checked ' + ago(s.dataCollectedAt) : '') +
-    (s.alertsOff ? '<span> · </span><span>' + esc(alertsOffText(s.alertsOff)) + '</span><span> · </span><span>' + esc(wouldRaiseText(s.alertsOff)) + '</span>' : '') + '</div></div></div>' +
-    (s.ebx && s.ebx.license ? '<div class="licslot"' + tipAttr('License') + '>' + licenseBadge(s.ebx.license) + '</div>' : '') +
-    '<div class="auto">' + alertingButton(s.id, nm(s.id), !!s.alertsOff) + '</div>' +
-    '<div class="auto"><button class="secondary" id="aiOne">' + ic('spark', 'sm') + 'AI summary</button></div><div class="auto"><button class="secondary" id="closeDetail">Close</button></div></div>';
-
   var secs = [];
+  // the same tiles as the Diagnostics tab: a coloured icon badge per kind of figure, Hide and the handle always seen
   function sec(key, span, icon, title, body, extra) {
-    secs.push('<section class="panel tile span-' + span + '" data-key="' + key + '"><div class="th"><h3' + tipAttr(title) + '>' + ic(icon, 'sm') + esc(title) + '</h3>' + (extra || '') + (key === 'attention' ? '' : hider(title)) + grip() + '</div>' + body + '</section>');
+    secs.push('<section class="panel tile ntile span-' + span + '" data-key="' + key + '"><div class="th"><h3' + tipAttr(title) + '>' + nBadge(icon, TILE_COLORS[key] || 'slate', true) +
+      '<span>' + esc(title) + '</span></h3>' + (extra || '') + (key === 'attention' ? '' : hider(title)) + grip() + '</div>' + body + '</section>');
   }
   sec('platform', 4, 'box', 'Platform', '<div class="facts">' +
     fact('layers', 'EBX version', p.ebxVersion) + fact('globe', 'Application server', p.tomcatVersion) + fact('coffee', 'Java', p.javaVersion ? p.javaVersion + (p.javaVendor ? ' (' + p.javaVendor + ')' : '') : null) +
@@ -350,7 +326,10 @@ export function renderDetail(id, scroll) {
     deadlockFact(j, s.threads) + threadFacts(s.threads) + fact('server', srvName(s) + ' threads busy', j.tomcatBusyThreads !== null && j.tomcatBusyThreads !== undefined ? j.tomcatBusyThreads + (j.tomcatMaxThreads ? ' of ' + j.tomcatMaxThreads : '') : null) +
     fact('globe', 'Requests (last interval)', t.enabled ? t.requests : null) + fact('warn', 'HTTP 5xx / 4xx', t.enabled ? t.errors5xx + ' / ' + t.errors4xx : null) +
     fact('file', 'Log errors (last interval)', s.logs && s.logs.enabled ? s.logs.errors : null) + '</div>');
-  if (threadsWorthShowing(s.threads)) sec('threads', 12, 'flow', 'Stuck threads and long tasks', threadsBody(s.threads));
+  if (threadsWorthShowing(s.threads)) {
+    sec('threads', 12, 'flow', 'Stuck threads and long tasks', threadsBody(s.threads),
+      state.me.admin ? '<button class="secondary small" type="button" data-dtab="diag">' + ic('search', 'sm') + 'Analyse in Diagnostics</button>' : '');
+  }
   sec('attention', 12, 'alert', 'What needs attention', attentionBody(s, adv));
   // "What needs attention" cannot be hidden: hiding the list of problems would defeat the dashboard
   var chartsOff = offBarHtml('charts');
@@ -367,18 +346,11 @@ export function renderDetail(id, scroll) {
     var dh = dataHealth(s);
     sec('data', 12, 'shield', 'Business data health', dh.body, dh.tools);
     if (d) {
-      sec('pools', 4, 'mem', 'Memory pools', memoryPools(d.pools || []));
-      var gcs = d.collectors || [];
-      sec('gc', 4, 'refresh', 'Garbage collectors and classes', (gcs.length ? '<div class="mhead"><span' + tipAttr('Time spent collecting') + '>Time spent collecting</span></div>' + hbars(gcs.map(function (g) {
-        return { label: g.name.replace(/^G1 /, ''), value: g.timeMs || 0, color: 'var(--blue)', tip: gcTip(g.name), note: g.name, text: num(g.timeMs) + ' ms <span class="muted">· ' + num(g.count) + ' runs</span>' };
-      })) : '') + '<div class="facts" style="margin-top:12px">' +
-        fact('box', 'Classes loaded', num(d.classesLoaded)) + fact('flow', 'Peak / daemon threads', (d.peakThreads || '-') + ' / ' + (d.daemonThreads || '-')) +
-        fact('file', 'Open files', d.openFiles !== null ? num(d.openFiles) + (d.maxFiles ? ' of ' + num(d.maxFiles) : '') : null) + fact('server', 'Active web sessions', d.activeSessions) + '</div>');
       sec('requests', 4, 'globe', srvName(s) + ' requests and pools', tomcatPools(d.requests || [], d.connectionPools || []));
     }
   }
 
-  if ((s.disks || []).length) sec('disks', 6, 'db', 'Disks', s.disks.map(diskBlock).join(''));
+  if ((s.disks || []).length) sec('disks', 6, 'db', 'Disks', disksBody(s.disks, s.indexes));
   if (s.connections && (s.connections.dataSources || []).length) sec('connections', 6, 'db', 'Database connections', connectionsBody(s.connections));
   if (s.reclaim) sec('dbspace', 6, 'layers', 'Database space', reclaimBody(s.reclaim));
   // microseconds when the service sends them, so a check under 1 ms reads 0.42 ms instead of 0 ms
@@ -391,20 +363,82 @@ export function renderDetail(id, scroll) {
     return '<span class="k"' + tipAttr(k) + '>' + (slow ? ic('warn', 'sm') + ' ' : '') + esc(k) + '</span><span class="bar' + (slow ? ' slow' : '') + '"><i style="width:' + Math.max(2, 100 * ms / maxMs).toFixed(1) + '%"></i></span><span class="v' + (slow ? ' slow' : '') + '">' + timingText(ms) + '</span>';
   }).join('') + '</div><div class="hint" style="margin-top:8px">Every call has a time limit, so EBX is never kept busy. Anything slower than ' + Math.round(slowMs / 1000) + ' s raises a warning.</div>');
 
-  if (state.me.admin) sec('diag', 12, 'cpu', 'Diagnostics', diagBody(s));
+  // the JVM's internals (pools, collectors): for tuning, folded under one summary line, last
+  if (s.edition === 'full' && d) sec('jvm', 12, 'mem', 'JVM details', jvmBody(d));
   if (s.logs && s.logs.lastError) sec('lasterror', 6, 'file', 'Last error in the EBX logs', '<div class="mono logline">' + esc(s.logs.lastError) + '</div>');
-  // frame refresh: the panel is built once per environment; afterwards only the sections that changed are replaced,
-  // and never one being worked in (a date being picked in Log files, a list open, text selected)
-  var sort = 'detail-' + (s.edition === 'full' ? 'full' : 'lite');
-  var grid = box.querySelector(':scope > .dgrid');
-  var fresh = box.dataset.id !== s.id || !grid || grid.dataset.sort !== sort;
+  return secs;
+}
+/** Overview and Diagnostics (administrators): the environment's figures, or the tools to look into its Java process. */
+function detailTabs(s, tab) {
+  if (!state.me.admin) return '';
+  var n = s.threads && s.threads.checked ? (s.threads.stuck || []).length : 0;
+  function b(key, icon, label, extra) {
+    return '<button type="button" role="tab" class="dtab' + (tab === key ? ' on' : '') + '" aria-selected="' + (tab === key) + '" data-dtab="' + key + '">' +
+      ic(icon, 'sm') + '<span>' + label + '</span>' + (extra || '') + '</button>';
+  }
+  return '<div class="dtabs" role="tablist">' + b('overview', 'grid', 'Overview') +
+    b('diag', 'gauge', 'Diagnostics', n ? '<span class="dtabn" title="Stuck threads" translate="no">' + n + '</span>' : '') + '</div>';
+}
+
+/**
+ * Shows another tab of the environment without moving the page: the tab bar stays where it was on the screen (the
+ * new tab's grid is given at least the height below it, so a shorter tab cannot pull the page up), and keeps the focus.
+ */
+function switchTab(id, to, focus) {
+  var bar = document.querySelector('#detail .dtabs'), y = bar ? bar.getBoundingClientRect().top : 0;
+  document.querySelectorAll('#detail .dtabpane > .dgrid').forEach(function (g) { g.style.minHeight = ''; });
+  state.detailTab = to;
+  renderDetail(id, false);
+  bar = document.querySelector('#detail .dtabs');
+  var grid = document.querySelector('#detail .dtabpane[data-tab="' + to + '"] > .dgrid');
+  if (!bar || !grid) return;
+  var below = grid.getBoundingClientRect().top - bar.getBoundingClientRect().top;
+  grid.style.minHeight = Math.max(0, window.innerHeight - y - below) + 'px';
+  window.scrollBy(0, bar.getBoundingClientRect().top - y);
+  var on = bar.querySelector('.dtab.on');
+  if (on) on.focus({ preventScroll: true });
+  // from a count of the Activity tile: straight to the tile that explains it
+  var tile = focus && grid.querySelector('[data-key="' + focus + '"]');
+  if (tile) tile.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+export function renderDetail(id, scroll) {
+  var box = $('detail');
+  var s = id && (state.fleet.instances || []).filter(function (x) { return x.id === id; })[0];
+  if (!s) { box.classList.add('hidden'); box.dataset.id = ''; return; }
+  box.classList.remove('hidden');
+  if (Date.now() - hidesAt > 60000) refreshHides(s.id);
+  var tab = state.me.admin && state.detailTab === 'diag' ? 'diag' : 'overview';
+  // the environment's name: a tile in the colour of its state, the name large (opens EBX), its chips
+  var tone = s.overall === 'OK' ? 'OK' : s.overall === 'WARNING' ? 'WARNING' : s.overall === 'CRITICAL' ? 'CRITICAL' : 'OFF';
+  var head = '<div class="row" style="align-items:center"><div class="envhead"><span class="envtile ' + tone + '">' + ic('monitor') + '</span><div class="envtext"><h2 class="envname">' +
+    '<a href="' + safeUrl(s.ebxUrl) + '" target="_blank" rel="noopener noreferrer" title="Open EBX" translate="no">' + esc(nm(s.id)) + ic('ext', 'sm') + '</a>' +
+    '<span class="envchips">' + chip(s.environment, 'envtag') + chip(s.overall) +
+    (s.alertsOff ? '<span class="chip mutechip">' + ic('mute', 'sm') + 'Alerts off</span>' : '') + '</span></h2>' +
+    '<div class="hint">Checked ' + ago(s.collectedAt) + ' · took ' + esc(s.cycleMs) + ' ms' + (s.dataCollectedAt ? ' · data checked ' + ago(s.dataCollectedAt) : '') +
+    (s.alertsOff ? '<span> · </span><span>' + esc(alertsOffText(s.alertsOff)) + '</span><span> · </span><span>' + esc(wouldRaiseText(s.alertsOff)) + '</span>' : '') + '</div></div></div>' +
+    (s.ebx && s.ebx.license ? '<div class="licslot"' + tipAttr('License') + '>' + licenseBadge(s.ebx.license) + '</div>' : '') +
+    '<div class="auto">' + alertingButton(s.id, nm(s.id), !!s.alertsOff) + '</div>' +
+    '<div class="auto"><button class="secondary" id="aiOne">' + ic('spark', 'sm') + 'AI summary</button></div><div class="auto"><button class="secondary" id="closeDetail">Close</button></div></div>' +
+    detailTabs(s, tab);
+
+  var secs = tab === 'diag' ? diagSections(s) : overviewSections(s);
+  // frame refresh: the panel is built once per environment, with one grid per tab (the other one only hidden, so a tab
+  // switch keeps both, their charts and the scroll); afterwards only the sections that changed are replaced, and never
+  // one being worked in (a date being picked in Log files, a list open, text selected)
+  var sortOv = 'detail-' + (s.edition === 'full' ? 'full' : 'lite');
+  var first = box.querySelector(':scope > .dtabpane > .dgrid');
+  var fresh = box.dataset.id !== s.id || !first || first.dataset.sort !== sortOv;
   if (fresh) {
     box.innerHTML = '<div class="panel"><div id="dHead"></div><div id="aiOneOut" class="ai hidden" style="margin-top:12px"></div></div>' +
-      '<div class="dgrid" data-sort="' + sort + '"></div>';
+      '<div class="dtabpane" data-tab="overview"><div class="dgrid" data-sort="' + sortOv + '"></div></div>' +
+      '<div class="dtabpane" data-tab="diag"><div class="dgrid" data-sort="detail-diag"></div></div>';
     box.dataset.id = s.id;
-    grid = box.querySelector(':scope > .dgrid');
-    masonry(grid);
+    box.querySelectorAll('.dtabpane > .dgrid').forEach(function (g) { masonry(g); });
   }
+  // each tab in its own pane, with its "Hidden: ..." line, so hiding a pane hides both
+  var grid = box.querySelector('.dtabpane[data-tab="' + tab + '"] > .dgrid');
+  box.querySelectorAll(':scope > .dtabpane').forEach(function (p) { p.classList.toggle('hidden', p.dataset.tab !== tab); });
+  fresh = fresh || !grid.children.length;   // a tab shown for the first time loads all its charts
   swap($('dHead'), head);
   patch(grid, secs.join(''), function (el) {
     // charts inside a section that was put in: their own order and handles
@@ -415,7 +449,9 @@ export function renderDetail(id, scroll) {
   // handlers: plain assignments, so wiring again after a refresh never doubles them
   $('aiOne').onclick = function () { aiSummary(s.id, $('aiOneOut')); };
   wireAlerting(box, function () { loadFleet(); });
-  if (state.me.admin) wireDiag(s);
+  if (tab === 'diag') wireDiag(s);
+  else wireJvm(box);
+  box.querySelectorAll('[data-dtab]').forEach(function (b) { b.onclick = function () { switchTab(s.id, b.dataset.dtab, b.dataset.dfocus); }; });
   wireHides(s);
   $('closeDetail').onclick = function () { state.selected = null; renderEnvs(state.fleet.instances); renderDetail(null); };
   box.querySelectorAll('.charttools [data-range]').forEach(function (b) { b.onclick = function () { state.range = Number(b.dataset.range); renderDetail(s.id, false); }; });
@@ -487,47 +523,6 @@ export function fillInstanceSelects(list) {
     sel._src = html;
     sel.value = cur;
   });
-}
-// ---- memory pools: heap and non-heap, each pool on one line with a bar against its limit
-var POOL_ORDER = ['eden', 'survivor', 'old', 'tenured', 'metaspace', 'compressed class', 'codeheap'];
-function poolRank(name) {
-  var n = name.toLowerCase();
-  for (var i = 0; i < POOL_ORDER.length; i++) { if (n.indexOf(POOL_ORDER[i]) >= 0) return i; }
-  return POOL_ORDER.length;
-}
-function poolLabel(name) {
-  var n = String(name || ''), l = n.toLowerCase();
-  if (l.indexOf('eden') >= 0) return 'Eden (new objects)';
-  if (l.indexOf('survivor') >= 0) return 'Survivor';
-  if (l.indexOf('old') >= 0 || l.indexOf('tenured') >= 0) return 'Old generation';
-  if (l.indexOf("'non-nmethods'") >= 0) return 'Code cache (JVM internals)';
-  if (l.indexOf("'profiled nmethods'") >= 0) return 'Code cache (profiled code)';
-  if (l.indexOf("'non-profiled nmethods'") >= 0) return 'Code cache (optimized code)';
-  if (l.indexOf('compressed class') >= 0) return 'Class space';
-  return n.replace(/^(G1|PS|ZGC|Shenandoah) /, '');
-}
-function memoryPools(pools) {
-  if (!pools.length) return '<div class="muted">not available</div>';
-  var groups = [['HEAP', 'Heap'], ['NON_HEAP', 'Non-heap']];
-  return groups.map(function (g) {
-    var list = pools.filter(function (m) { return (m.type || '').toUpperCase().replace('-', '_') === g[0]; })
-      .sort(function (a, b) { return poolRank(a.name) - poolRank(b.name) || a.name.localeCompare(b.name); });
-    if (!list.length) return '';
-    var used = list.reduce(function (t, m) { return t + (m.usedMb || 0); }, 0);
-    var PAL = ['var(--main)', 'var(--blue)', '#4DE1FF', '#E3A008', '#1F9D6B', '#D46C62', '#8A8A99'];
-    var comp = list.map(function (m, i) { return [poolLabel(m.name), m.usedMb || 0, PAL[i % PAL.length]]; });
-    return '<div class="mgroup"><div class="mhead"><span' + tipAttr(g[1]) + '>' + g[1] + '</span><b>' + gb(used) + ' used</b></div>' +
-      stackbar(comp, gb) + '<div class="legend mini">' + comp.map(function (x) { return '<span class="li"><i style="background:' + x[2] + '"></i><span>' + esc(x[0]) + '</span></span>'; }).join('') + '</div>' +
-      list.map(function (m) {
-        var bar = m.percent !== null && m.percent !== undefined
-          ? '<span class="meter ' + level(m.percent) + '"><i style="width:' + Math.min(100, Math.max(1, m.percent)) + '%"></i></span>'
-          : '<span class="nolimit">no limit</span>';
-        var val = gb(m.usedMb) + (m.maxMb ? '<small>of ' + gb(m.maxMb) + '</small>' : '');
-        var label = poolLabel(m.name);
-        return '<div class="mrow"><span class="mname"' + tipAttr(label, label === m.name ? null : m.name) + '>' + esc(label) + '</span>' + bar +
-          '<span class="mpct">' + (m.percent !== null && m.percent !== undefined ? pct(m.percent) : '') + '</span><span class="mval">' + val + '</span></div>';
-      }).join('') + '</div>';
-  }).join('');
 }
 // ---- the application server's name: Tomcat, JBoss or Liberty
 export function srvName(s) { return (s && s.appServerName) || 'Tomcat'; }

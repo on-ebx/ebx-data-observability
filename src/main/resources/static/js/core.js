@@ -1,6 +1,6 @@
 /* Shared state and small helpers used everywhere: escaping, chips and icons, durations and sizes, toasts, the API call. */
 
-export var state = { cache: {}, fleet: null, me: { admin: false }, selected: null, tab: 'overview', range: 5, cfg: null, editingId: null, timer: null,
+export var state = { cache: {}, fleet: null, me: { admin: false }, selected: null, detailTab: 'overview', tab: 'overview', range: 5, cfg: null, editingId: null, timer: null,
   pick: { env: null, space: null, set: null, chosen: {} } };
 export var $ = function (id) { return document.getElementById(id); };
 /** The address of this service as the browser sees it, with its path (obs.server.context-path), without a trailing /. */

@@ -102,7 +102,7 @@ else {
 }
 // every text a person sees in these modules has a translation key: its words are an English text in messages.properties,
 // whole or as the fixed part of a text with {0} (the screens translate text nodes, titles and placeholders by these)
-const TRANSLATED = ['access.js', 'users.js', 'userdlg.js', 'userio.js', 'permissions.js', 'mypassword.js', 'fieldhints.js', 'pwdrules.js', 'ctllogs.js', 'ctllogzip.js', 'ctllogfind.js', 'ctllogfeed.js', 'svcbar.js', 'actionform.js', 'control.js', 'controlsetup.js', 'alerting.js', 'uikit.js', 'datahealth.js', 'settings.js', 'notifyflow.js', 'notifyroutes.js', 'notifywizard.js', 'notifyplus.js', 'notifytimes.js', 'notifytools.js', 'mynotify.js', 'diagnostics.js', 'diagthreads.js', 'diaglogs.js', 'diaghist.js', 'detaildisks.js', 'detailjvm.js'];
+const TRANSLATED = ['access.js', 'users.js', 'userdlg.js', 'userio.js', 'permissions.js', 'mypassword.js', 'fieldhints.js', 'pwdrules.js', 'ctllogs.js', 'ctllogzip.js', 'ctllogfind.js', 'ctllogfeed.js', 'svcbar.js', 'actionform.js', 'control.js', 'controlsetup.js', 'alerting.js', 'uikit.js', 'datahealth.js', 'settings.js', 'notifyflow.js', 'notifyroutes.js', 'notifywizard.js', 'notifyplus.js', 'notifytimes.js', 'notifytools.js', 'mynotify.js', 'diagnostics.js', 'diagthreads.js', 'diaglogs.js', 'diaghist.js', 'detaildisks.js', 'detailjvm.js', 'cfgviews.js', 'tipbulb.js'];
 const NOT_TEXT = new Set(['Enter', 'Escape', 'Tab', 'ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown']);
 const en = fs.readFileSync(path.join(__dirname, '../../src/main/resources/static/i18n/messages.properties'), 'utf8')
   .split(/\r?\n/).filter(l => l.startsWith('ui.') && l.includes('=')).map(l => l.slice(l.indexOf('=') + 1).trim());

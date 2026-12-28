@@ -294,6 +294,8 @@ Rule for new tests: do not assert on elapsed time in a `*Test` or `*IT`; put tim
 
 All settings are in `ebx-data-observability.properties`, in the folder you start from. To use another file, set `OBS_CONFIG=/path/to/file`. The file is split into 16 numbered sections, each explained in place; commented `#obs....` lines are examples you switch on by removing the `#`. The Configuration screen edits the same file and keeps your comments (a setting switched on from a screen replaces its commented example). Warnings about the configuration appear on every screen.
 
+Every Configuration tab but **Environments**, **Data health** and **Properties file** opens in **Standard**, its essentials; **Advanced** shows everything, as numbered sections that open one at a time with a one-line summary. On **Alerts and Notifications** and **Monitoring** the choice is a setting (`obs.notify.mode`, `obs.thresholds.mode`); on the other tabs it only changes what is shown, and the **Advanced** choice counts the settings there that differ from their defaults.
+
 **Configuration → Properties file** shows the whole file as text, colour-coded as you type: setting names, values (numbers and durations, true or false, addresses, `ENC(...)` and `env:` / `file:` / `vault:` references each in their own colour), comments, section titles, `(restart)`, and commented examples in grey. After **Validate and save**, the lines of the settings that got a warning or an error are marked in amber or red. The colouring is done in the browser on the text box itself (no library), so typing, copy and paste and undo work as in any text box.
 
 ### Passwords: encrypted by default
@@ -903,6 +905,7 @@ Other settings file: `set OBS_CONFIG=C:\path\my.properties` before starting. To 
 | `/signin`, `/signed-out` | open | The sign-in page, and the page shown after **Sign out**. No page address has `.html`: `signin.html`, `signed-out.html`, `sso-test-done.html` and `index.html` send you on to `/signin`, `/signed-out`, `/sso-test-done` and `/` |
 | `/api/v1/...` | viewer (GET) / admin (changes), within the permissions of each screen area | Same data as JSON. Viewers get `/api/v1/config` without addresses, accounts, folders, secret references or recipients |
 | `POST /api/v1/ai/summary?instance=`, `POST /api/v1/ai/explain/{alertId}` | viewer | AI summary of the fleet or one environment, and explanation of an alert (POST: they spend the daily token budget) |
+| `POST /api/v1/ai/explain/tip/{tip}?instance=` | viewer | A tip of an environment's details explained by the AI (`db-space`); its figures are read on the server, the built-in tip comes back when the AI is off, out of budget or fails |
 | `GET /api/v1/series?metric=&instances=&minutes=` | viewer | One measure for up to 20 environments in one request (My views) |
 | `GET /api/v1/about` | viewer (version) / admin (also folders, settings file, Java, OS, ports) | About this service |
 | `GET /api/v1/ai/status` | viewer | AI summaries on or off, provider and model, tokens used today against the budget, last answer and last error (no address or key) |

@@ -402,6 +402,13 @@ class ApplicationIT {
         // a link or an image on another site cannot ask any more
         assertThat(viewer().getForEntity("/api/v1/ai/summary").getStatusCode().is2xxSuccessful()).isFalse();
         assertThat(anonymous().postForEntity("/api/v1/ai/summary", null).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        // a tip: viewers may ask; only known tips, with figures (none on this Lite test service): 400 with a sentence
+        Res tip = viewer().postForEntity("/api/v1/ai/explain/tip/db-space?instance=it", null);
+        assertThat(tip.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(mapper.readTree(tip.getBody()).path("error").asString()).startsWith("No database space figures");
+        assertThat(mapper.readTree(viewer().postForEntity("/api/v1/ai/explain/tip/other?instance=it", null).getBody()).path("error").asString())
+                .startsWith("No tip named other");
+        assertThat(anonymous().postForEntity("/api/v1/ai/explain/tip/db-space?instance=it", null).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     }
 
     @Test

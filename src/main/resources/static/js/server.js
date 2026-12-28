@@ -3,6 +3,7 @@ import { $, api, esc, ic, num, state, toast } from './core.js';
 import { loadAbout } from './about.js';
 import { saveValues, val } from './config.js';
 import { renderWarnings } from './fleet.js';
+import { refreshCfgViews } from './cfgviews.js';
 
 // server ports and storage
 export function size(b) { return b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : (b || 0) + ' B'; }
@@ -33,6 +34,7 @@ export function loadServer() {
     $('srvKsPwd').value = ''; $('srvKsPwd').placeholder = r.keyStorePassword !== '(not set)' ? 'keep ' + r.keyStorePassword : 'not set';
     var p = r.runningProblem || r.keyStoreProblem;
     $('srvMsg').innerHTML = p ? '<div class="pathbad" style="margin:6px 0">' + ic('warn', 'sm') + esc(p) + '</div>' : (r.httpsEnabled ? '<div class="pathok" style="margin:6px 0">' + ic('check', 'sm') + 'Certificate opens with this password.</div>' : '');
+    refreshCfgViews();
   }).catch(function (e) { toast(e.message, true); });
   api('GET', 'api/v1/admin/storage').then(function (r) {
     var d = r.data, l = r.logs, rows = d.rows || {};
@@ -44,6 +46,7 @@ export function loadServer() {
       line('gear', 'Settings', r.configFile, 'kept outside the service folder');
     $('stoKeep').value = d.retention || ''; $('stoAudit').value = d.auditRetention || ''; $('stoRaw').value = d.rawRetention || ''; $('stoMem').value = d.memoryLimit || '';
     $('logKeep').value = l.keepDays; $('logMax').value = l.maxTotalSize || ''; var lv = String(l.level || 'off').toLowerCase(); $('logLevel').value = lv === 'info' || lv === 'debug' ? lv : 'off';
+    refreshCfgViews();
   }).catch(function (e) { toast(e.message, true); });
 }
 

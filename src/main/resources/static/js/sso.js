@@ -2,6 +2,7 @@
 import { $, ago, api, appBase, esc, ic, toast } from './core.js';
 import { saveValues, val } from './config.js';
 import { fact } from './detail.js';
+import { refreshCfgViews } from './cfgviews.js';
 
 // single sign-on (Configuration > Sign-in): choose, check, save (and restart for a new provider), test, switch on
 var ssoSaved = {};
@@ -51,6 +52,7 @@ function ssoState() {
           Object.keys(t.attributes || {}).map(function (k) { return '<tr><td translate="no">' + esc(k) + '</td><td translate="no">' + esc(t.attributes[k]) + '</td></tr>'; }).join('') + '</table></details>'
         : ssoLine({ level: 'error', item: 'Test failed', text: t.error })) +
       '<div class="hint">Tested ' + ago(t.at) + (st.tested ? '' : ' with other settings than the ones loaded now: test again') + '.</div></div>';
+    refreshCfgViews();
     return st;
   }).catch(function () { });
 }

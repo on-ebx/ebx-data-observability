@@ -15,6 +15,7 @@ import { renderMonitoring } from './settings.js';
 import { visiblePane } from './access.js';
 import { loadUsers } from './users.js';
 import { loadControlSetup } from './controlsetup.js';
+import { refreshCfgViews } from './cfgviews.js';
 
 // ------------------------------------------------------------------ configuration
 function cfgPane(name) {
@@ -28,6 +29,7 @@ function cfgPane(name) {
   if (name === 'server') loadServer();
   if (name === 'users') loadUsers();
   if (name === 'control') loadControlSetup();
+  refreshCfgViews();
 }
 export function val(id) { return $(id).value.trim(); }
 export function saveValues(values, msg) {
@@ -81,7 +83,7 @@ export function loadConfig() {
     $('aiKey').value = ''; $('aiKey').placeholder = ai.apiKey && ai.apiKey !== '(not set)' ? 'keep ' + ai.apiKey : 'not set';
     $('aiProxy').value = ai.proxy || ''; $('aiVer').value = ai.apiVersion || ''; $('aiTimeout').value = ai.timeout || ''; $('aiBudget').value = ai.dailyTokenBudget || '';
     $('aiEffort').value = ai.reasoningEffort || ''; aiPresetShow(); aiLoaded(ai);
-    $('aiLogs').checked = ai.allowLogText !== false; $('aiHeaders').value = ''; $('aiHeaders').placeholder = (ai.headers || []).length ? 'configured: ' + ai.headers.join(', ') + ' (type to replace)' : $('aiHeaders').placeholder;
+    $('aiLogs').checked = ai.allowLogText !== false; $('aiHeaders').value = ''; $('aiHeaders').dataset.set = String((ai.headers || []).length); $('aiHeaders').placeholder = (ai.headers || []).length ? 'configured: ' + ai.headers.join(', ') + ' (type to replace)' : $('aiHeaders').placeholder;
     $('cfgMcp').innerHTML = '<div class="facts">' + fact('plug', 'MCP server', ai.mcpEnabled ? appBase() + (ai.mcpPath || '/mcp') : 'off') + fact('server', 'Clients', (ai.mcpClients || []).join(', ') || 'none') +
       fact('edit', 'Assistants may propose known issues', ai.writeTools ? 'yes (admin approves)' : 'no') + '</div>';
     $('mcpOn').checked = !!ai.mcpEnabled;

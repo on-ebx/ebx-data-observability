@@ -418,8 +418,7 @@
           <span class="nfill"></span><button type="button" class="link nadv" id="mExpand">Open all</button></div>
         <p class="hint nmodenote hidden" id="mModeNote"><span>The limits you set are kept, but not used while Standard is on.</span></p>
         <div class="nacclist" id="mAcc">
-          <details class="nacc" data-sec="edition" name="macc" data-group="macc"><summary><span class="nnum"></span><span class="nbadge sm nb-blue"><svg class="i sm"><use href="#i-pulse"/></svg></span><b class="ntitle">Edition and how often</b><span class="nsum" id="mSum-edition"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary>
-            <div class="naccbody">
+          <details class="nacc" data-sec="edition" name="macc" data-group="macc"><summary><span class="nnum"></span><span class="nbadge sm nb-blue"><svg class="i sm"><use href="#i-pulse"/></svg></span><b class="ntitle">Edition and how often</b><span class="nsum" id="mSum-edition"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
               <div class="lgrid">
                 <div class="field"><label>Edition</label><select id="edSel"><option value="lite">EBX Observability (platform and application server)</option><option value="full">EBX Data Observability (adds data health)</option></select><div class="hint" id="edHint"></div></div>
                 <div class="field"><label>Platform health every</label><input id="iPlatform" placeholder="5s"><div class="hint">EBX, database ping, logs, JMX. 5s by default.</div></div>
@@ -427,8 +426,7 @@
               </div>
               <p class="hint std-only nstdnote"><span>Limits: the recommended defaults.</span> <span>Choose Advanced to change when a check raises a warning or a critical alert.</span></p>
               <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
-          <details class="nacc nadv" data-sec="ebx" name="macc" data-group="macc"><summary><span class="nnum"></span><span class="nbadge sm nb-indigo"><svg class="i sm"><use href="#i-globe"/></svg></span><b class="ntitle">EBX and database</b><span class="nsum" id="mSum-ebx"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary>
-            <div class="naccbody">
+          <details class="nacc nadv" data-sec="ebx" name="macc" data-group="macc"><summary><span class="nnum"></span><span class="nbadge sm nb-indigo"><svg class="i sm"><use href="#i-globe"/></svg></span><b class="ntitle">EBX and database</b><span class="nsum" id="mSum-ebx"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
               <p class="hint"><span>Where there are two boxes, the first is for a warning and the second for a critical alert.</span></p>
               <div class="lgrid">
                 <div class="field"><label>Slow check after</label><input id="tSlow" placeholder="10s"><div class="hint">Any single check slower than this is reported.</div></div>
@@ -436,8 +434,7 @@
                 <div class="field"><label>Time allowed to start</label><input id="tStart" placeholder="10m"><div class="hint">While EBX starts within this time, it shows Starting instead of a critical alert. Needs JMX.</div></div>
               </div>
               <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
-          <details class="nacc nadv" data-sec="memory" name="macc" data-group="macc"><summary><span class="nnum"></span><span class="nbadge sm nb-violet"><svg class="i sm"><use href="#i-mem"/></svg></span><b class="ntitle">Memory and requests</b><span class="nsum" id="mSum-memory"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary>
-            <div class="naccbody">
+          <details class="nacc nadv" data-sec="memory" name="macc" data-group="macc"><summary><span class="nnum"></span><span class="nbadge sm nb-violet"><svg class="i sm"><use href="#i-mem"/></svg></span><b class="ntitle">Memory and requests</b><span class="nsum" id="mSum-memory"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
               <div class="lgrid">
                 <div class="field"><label>Heap warning / critical %</label><div class="row"><input id="tHeapW" placeholder="85"><input id="tHeapC" placeholder="95"></div></div>
                 <div class="field"><label>GC time %</label><input id="tGc" placeholder="10"></div>
@@ -447,267 +444,260 @@
                 <div class="field"><label>Idle transaction after</label><input id="tIdleTx" placeholder="10m"></div>
               </div>
               <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
-          <details class="nacc nadv" data-sec="disks" name="macc" data-group="macc"><summary><span class="nnum"></span><span class="nbadge sm nb-slate"><svg class="i sm"><use href="#i-box"/></svg></span><b class="ntitle">Disks</b><span class="nsum" id="mSum-disks"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary>
-            <div class="naccbody">
+          <details class="nacc nadv" data-sec="disks" name="macc" data-group="macc"><summary><span class="nnum"></span><span class="nbadge sm nb-slate"><svg class="i sm"><use href="#i-box"/></svg></span><b class="ntitle">Disks</b><span class="nsum" id="mSum-disks"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
               <div class="lgrid">
                 <div class="field"><label>Disk used warning / critical %</label><div class="row"><input id="tDiskW" placeholder="85"><input id="tDiskC" placeholder="95"></div></div>
                 <div class="field"><label>Disk read slow after</label><input id="tDiskRead" placeholder="2ms"></div>
                 <div class="field"><label>Disk write slow after</label><input id="tDiskWrite" placeholder="10ms"><div class="hint">Times of the disk test. 3 slow checks in a row raise a warning.</div></div>
               </div>
               <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
-          <details class="nacc nadv" data-sec="license" name="macc" data-group="macc"><summary><span class="nnum"></span><span class="nbadge sm nb-amber"><svg class="i sm"><use href="#i-key"/></svg></span><b class="ntitle">EBX license</b><span class="nsum" id="mSum-license"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary>
-            <div class="naccbody">
+          <details class="nacc nadv" data-sec="license" name="macc" data-group="macc"><summary><span class="nnum"></span><span class="nbadge sm nb-amber"><svg class="i sm"><use href="#i-key"/></svg></span><b class="ntitle">EBX license</b><span class="nsum" id="mSum-license"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
               <div class="lgrid">
                 <div class="field"><label>Enterprise license: warning / critical (days left)</label><div class="row"><input id="tLicW"><input id="tLicC"></div><div class="hint">Read from kernel.log in the EBX log folder. Expired or missing: critical.</div></div>
                 <div class="field"><label>Evaluation or trial license: warning / critical (days left)</label><div class="row"><input id="tLicTW"><input id="tLicTC"></div><div class="hint">A license whose text says Trial or Evaluation. Each environment can have its own limits (Environments).</div></div>
               </div>
               <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
-          <details class="nacc nadv" data-sec="metrics" name="macc" data-group="macc"><summary><span class="nnum"></span><span class="nbadge sm nb-teal"><svg class="i sm"><use href="#i-chart"/></svg></span><b class="ntitle">Metrics for other tools</b><span class="nsum" id="mSum-metrics"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary>
-            <div class="naccbody">
+          <details class="nacc nadv" data-sec="metrics" name="macc" data-group="macc"><summary><span class="nnum"></span><span class="nbadge sm nb-teal"><svg class="i sm"><use href="#i-chart"/></svg></span><b class="ntitle">Metrics for other tools</b><span class="nsum" id="mSum-metrics"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
               <div id="cfgMetrics"></div>
               <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
-          <details class="nacc nadv full-only" data-sec="full" name="macc" data-group="macc"><summary><span class="nnum"></span><span class="nbadge sm nb-green"><svg class="i sm"><use href="#i-star"/></svg></span><b class="ntitle">Data Observability features</b><span class="nsum" id="mSum-full"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary>
-            <div class="naccbody">
+          <details class="nacc nadv full-only" data-sec="full" name="macc" data-group="macc"><summary><span class="nnum"></span><span class="nbadge sm nb-green"><svg class="i sm"><use href="#i-star"/></svg></span><b class="ntitle">Data Observability features</b><span class="nsum" id="mSum-full"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
               <div id="cfgFull"></div>
               <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
         </div>
         <div class="nflowbar admin-only"><span class="nfill"><span id="mDirty" class="muted hidden">Changes not saved yet.</span></span><button type="button" id="saveMonitoring"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div>
       </div>
 
-      <!-- failover -->
-      <div data-cfgpane="failover" class="hidden">
-        <div class="panel">
-          <h2><svg class="i"><use href="#i-swap"/></svg>Failover</h2>
-          <p class="hint" style="margin-top:-8px">Each environment chooses how its standby takes over: Manual (the default), with Activate now, or Automatic. Automatic failover starts only when the main EBX stays down for the failed checks below, its repository database answers, and no live EBX still holds the repository. EBX makes the hand-over safe: the main EBX, if it still runs, shuts down cleanly first.</p>
-          <div class="fgrid bottom">
-            <div class="field"><label>Failed checks</label><input id="foAfter" placeholder="5" inputmode="numeric"></div>
-            <div class="field"><label>Cooldown</label><input id="foCool" placeholder="30m"></div>
-            <div class="field"><label>Wait for take-over</label><input id="foWait" placeholder="5m"></div>
-          </div>
+      <!-- failover: Standard (standby per environment) or Advanced (also when automatic failover starts), sections that open one at a time (js/failover.js, js/cfgviews.js) -->
+      <div data-cfgpane="failover" class="hidden nui" id="foPane">
+        <div class="nacclist">
+          <details class="nacc" data-sec="standby" name="foacc" data-group="foacc"><summary><span class="nnum"></span><span class="nbadge sm nb-blue"><svg class="i sm"><use href="#i-server"/></svg></span><b class="ntitle">Standby per environment</b><span class="nsum" id="foSum-standby"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
+              <p class="hint">Each environment chooses how its standby takes over: Manual (the default), with Activate now, or Automatic. Automatic failover starts only when the main EBX stays down for the failed checks below, its repository database answers, and no live EBX still holds the repository. EBX makes the hand-over safe: the main EBX, if it still runs, shuts down cleanly first.</p>
+              <p class="hint">Optional. <b>Remote activation</b> wakes a hot standby that already runs with <code>ebx.repository.ownership.mode=failoverstandby</code>, using the main EBX's activation key. Nothing is started or stopped by this service.</p>
+              <div class="sbbar"><span class="hint" id="foCount"></span><span class="sbgap"></span><button class="secondary small" type="button" id="foExpand">Expand all</button><button class="secondary small" type="button" id="foCollapse">Collapse all</button></div>
+              <div class="sblist" id="foCards"></div>
+              <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
+          <details class="nacc nadv" data-sec="auto" name="foacc" data-group="foacc"><summary><span class="nnum"></span><span class="nbadge sm nb-amber"><svg class="i sm"><use href="#i-timer"/></svg></span><b class="ntitle">When automatic failover starts</b><span class="nsum" id="foSum-auto"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
+              <p class="hint"><span>For environments set to Automatic only.</span> <span>The standby takes over after this many failed checks in a row.</span></p>
+              <div class="fgrid"><div class="field"><label>Failed checks</label><input id="foAfter" placeholder="5" inputmode="numeric"></div>
+              <div class="field"><label>Cooldown</label><input id="foCool" placeholder="30m"></div>
+              <div class="field"><label>Wait for take-over</label><input id="foWait" placeholder="5m"></div></div>
+              <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
         </div>
-        <div class="panel">
-          <div class="sbbar">
-            <h3><svg class="i sm"><use href="#i-server"/></svg>Standby per environment</h3><span class="sbgap"></span>
-            <span class="hint" id="foCount"></span>
-            <button class="secondary small" type="button" id="foExpand">Expand all</button>
-            <button class="secondary small" type="button" id="foCollapse">Collapse all</button>
-          </div>
-          <p class="hint" style="margin-top:-4px">Optional. <b>Remote activation</b> wakes a hot standby that already runs with <code>ebx.repository.ownership.mode=failoverstandby</code>, using the main EBX's activation key. Nothing is started or stopped by this service.</p>
-          <div class="sblist" id="foCards"></div>
-          <div class="row" style="align-items:center"><div class="hint" id="foState"></div><div class="auto admin-only"><button id="saveFailover"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
-        </div>
+        <div class="nflowbar admin-only"><span class="nfill"><span class="hint" id="foState"></span></span><button id="saveFailover"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div>
       </div>
 
-      <!-- AI -->
-      <div data-cfgpane="ai" class="hidden">
-        <div class="panel">
-          <h2><svg class="i"><use href="#i-spark"/></svg>Enterprise AI</h2>
-          <p class="hint" style="margin-top:-8px">Used for plain-language incident summaries. Point it at your company's approved AI provider or AI gateway; only alert and event text is sent, with emails and secrets masked.</p>
-          <div class="aistatus" id="aiStatus"></div>
-          <div class="row admin-only aistart"><div class="hint"><span>New to this? Set it up step by step: provider, key, model, test.</span></div><div class="auto"><button type="button" id="aiWizardOpen"><svg class="i sm"><use href="#i-spark"/></svg>Set up step by step</button></div></div>
-          <div class="grid3 aisetup">
-            <div class="field"><label>Quick setup</label><select id="aiPreset"><option value="">Company gateway or other provider</option><option value="gemini">Google Gemini (free tier)</option><option value="groq">Groq (free tier)</option><option value="openrouter">OpenRouter (free and paid models)</option><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option><option value="ollama">Ollama (on your own server)</option></select></div>
-            <div class="field hint" id="aiPresetHint"></div>
-          </div>
-          <div class="grid3">
-            <div class="field"><label>Provider</label><select id="aiProv"><option value="none">None (built-in summaries)</option><option value="openai-compatible">OpenAI-compatible (company gateway, Gemini, Groq)</option><option value="azure-openai">Azure OpenAI</option><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option><option value="ollama">Ollama (on premises)</option></select></div>
-            <div class="field"><label>Endpoint</label><input id="aiEndpoint" placeholder="https://ai-gateway.company.com/v1"></div>
-            <div class="field"><label>API key</label><input id="aiKey" type="password" autocomplete="new-password"></div>
-            <div class="field"><label>Model / deployment</label><div class="aimodelrow"><input id="aiModel"><button type="button" class="secondary small admin-only" id="aiLoad"><svg class="i sm"><use href="#i-list"/></svg>Load models</button></div></div>
-          </div>
-          <div class="aimodels hidden" id="aiModels"></div>
-          <div class="grid3">
-            <div class="field"><label>Daily token budget</label><input id="aiBudget" placeholder="200000"></div>
-            <div class="field"><label class="plain"><input type="checkbox" id="aiLogs"> Allow log and alert text to be sent</label></div>
-          </div>
-          <details class="aiadv" id="aiAdv"><summary>Advanced <span class="muted">(proxy, timeout, reasoning effort, Azure, gateway headers)</span></summary>
-          <div class="grid3" style="margin-top:8px">
-            <div class="field"><label>Outbound proxy</label><input id="aiProxy" placeholder="proxy.company.com:8080"></div>
-            <div class="field"><label>Timeout</label><input id="aiTimeout" placeholder="60s"></div>
-            <div class="field"><label>Reasoning effort</label><select id="aiEffort"><option value="">Model default</option><option value="none">None</option><option value="minimal">Minimal</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></div>
-            <div class="field"><label>Azure api-version</label><input id="aiVer" placeholder="2024-10-21"></div>
-          </div>
-          <div class="field"><label>Extra headers (one per line: Name=reference)</label><textarea id="aiHeaders" rows="3" placeholder="X-Tenant=env:AI_TENANT&#10;Ocp-Apim-Subscription-Key=vault:secret/ai/apim"></textarea><div class="hint">For gateways that authenticate with headers. Values may be plain text, ENC(...) or env:/vault:/file: references.</div></div>
-          </details>
-          <div class="row admin-only" style="margin-top:10px"><div class="hint" id="aiMsg"></div><div class="auto"><button class="secondary" id="aiTest"><svg class="i sm"><use href="#i-zap"/></svg>Test connection</button></div><div class="auto"><button id="saveAi"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
+      <!-- AI: Standard (provider and model, what may be sent, MCP) or Advanced (also connection details and a backup model) (js/aisetup.js, js/cfgviews.js) -->
+      <div data-cfgpane="ai" class="hidden nui" id="aiPane">
+        <div class="nacclist">
+          <details class="nacc" data-sec="provider" name="aiacc" data-group="aiacc"><summary><span class="nnum"></span><span class="nbadge sm nb-violet"><svg class="i sm"><use href="#i-spark"/></svg></span><b class="ntitle">Provider and model</b><span class="nsum" id="aiSum-provider"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
+              <div class="aistatus" id="aiStatus"></div>
+              <div class="row admin-only aistart"><div class="hint"><span>New to this? Set it up step by step: provider, key, model, test.</span></div><div class="auto"><button type="button" id="aiWizardOpen"><svg class="i sm"><use href="#i-spark"/></svg>Set up step by step</button></div></div>
+              <div class="grid3 aisetup">
+              <div class="field"><label>Quick setup</label><select id="aiPreset"><option value="">Company gateway or other provider</option><option value="gemini">Google Gemini (free tier)</option><option value="groq">Groq (free tier)</option><option value="openrouter">OpenRouter (free and paid models)</option><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option><option value="ollama">Ollama (on your own server)</option></select></div>
+              <div class="field hint" id="aiPresetHint"></div>
+              </div>
+              <div class="grid3">
+              <div class="field"><label>Provider</label><select id="aiProv"><option value="none">None (built-in summaries)</option><option value="openai-compatible">OpenAI-compatible (company gateway, Gemini, Groq)</option><option value="azure-openai">Azure OpenAI</option><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option><option value="ollama">Ollama (on premises)</option></select></div>
+              <div class="field"><label>Endpoint</label><input id="aiEndpoint" placeholder="https://ai-gateway.company.com/v1"></div>
+              <div class="field"><label>API key</label><input id="aiKey" type="password" autocomplete="new-password"></div>
+              <div class="field"><label>Model / deployment</label><div class="aimodelrow"><input id="aiModel"><button type="button" class="secondary small admin-only" id="aiLoad"><svg class="i sm"><use href="#i-list"/></svg>Load models</button></div></div>
+              </div>
+              <div class="aimodels hidden" id="aiModels"></div>
+              <div class="nacts left admin-only"><button class="secondary" id="aiTest"><svg class="i sm"><use href="#i-zap"/></svg>Test connection</button><span class="hint" id="aiMsg"></span></div>
+              <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
+          <details class="nacc" data-sec="sent" name="aiacc" data-group="aiacc"><summary><span class="nnum"></span><span class="nbadge sm nb-teal"><svg class="i sm"><use href="#i-shield"/></svg></span><b class="ntitle">What may be sent</b><span class="nsum" id="aiSum-sent"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
+              <p class="hint">Used for plain-language incident summaries. Point it at your company's approved AI provider or AI gateway; only alert and event text is sent, with emails and secrets masked.</p>
+              <div class="grid3"><div class="field"><label>Daily token budget</label><input id="aiBudget" placeholder="200000"></div><div class="field"><label class="plain"><input type="checkbox" id="aiLogs" data-default="true"> Allow log and alert text to be sent</label></div></div>
+              <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
+          <details class="nacc" data-sec="mcp" name="aiacc" data-group="aiacc"><summary><span class="nnum"></span><span class="nbadge sm nb-blue"><svg class="i sm"><use href="#i-plug"/></svg></span><b class="ntitle">AI assistants (MCP)</b><span class="nsum" id="aiSum-mcp"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
+              <div id="cfgMcp"></div>
+              <div class="row admin-only" style="margin-top:12px;align-items:center"><div class="field"><label class="plain"><input type="checkbox" id="mcpOn"> MCP server on</label><div class="hint">AI assistants with a token read the dashboard through it. Off: it answers no one. Takes effect at once, no restart.</div></div><div class="auto"><button id="saveMcp"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
+              <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
+          <details class="nacc nadv" data-sec="conn" name="aiacc" data-group="aiacc"><summary><span class="nnum"></span><span class="nbadge sm nb-slate"><svg class="i sm"><use href="#i-globe"/></svg></span><b class="ntitle">Connection details</b><span class="nsum" id="aiSum-conn"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
+              <p class="hint"><span>Proxy, timeout, reasoning effort, Azure and gateway headers.</span> <span>Leave them empty to use the defaults.</span></p>
+              <div class="grid3"><div class="field"><label>Outbound proxy</label><input id="aiProxy" placeholder="proxy.company.com:8080"></div>
+              <div class="field"><label>Timeout</label><input id="aiTimeout" placeholder="60s"></div>
+              <div class="field"><label>Reasoning effort</label><select id="aiEffort" data-default=""><option value="">Model default</option><option value="none">None</option><option value="minimal">Minimal</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></div>
+              <div class="field"><label>Azure api-version</label><input id="aiVer" placeholder="2024-10-21"></div>
+              </div>
+              <div class="field"><label>Extra headers (one per line: Name=reference)</label><textarea id="aiHeaders" rows="3" placeholder="X-Tenant=env:AI_TENANT&#10;Ocp-Apim-Subscription-Key=vault:secret/ai/apim"></textarea><div class="hint">For gateways that authenticate with headers. Values may be plain text, ENC(...) or env:/vault:/file: references.</div></div>
+              <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
+          <details class="nacc nadv" data-sec="backup" name="aiacc" data-group="aiacc"><summary><span class="nnum"></span><span class="nbadge sm nb-amber"><svg class="i sm"><use href="#i-refresh"/></svg></span><b class="ntitle">Backup model</b><span class="nsum" id="aiSum-backup"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
+              <p class="hint"><span>Answers when the main model fails (rate limit, quota, overloaded, unreachable).</span> <span>The summary says which one answered.</span></p>
+              <div id="aiBackup"></div>
+              <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
         </div>
-        <div class="panel"><h3><svg class="i sm"><use href="#i-refresh"/></svg>Backup model</h3>
-          <p class="hint" style="margin-top:-4px"><span>Answers when the main model fails (rate limit, quota, overloaded, unreachable).</span> <span>The summary says which one answered.</span></p>
-          <div id="aiBackup"></div></div>
-        <div class="panel"><h3><svg class="i sm"><use href="#i-plug"/></svg>AI assistants (MCP)</h3><div id="cfgMcp"></div>
-          <div class="row admin-only" style="margin-top:12px"><div class="field"><label class="plain"><input type="checkbox" id="mcpOn"> MCP server on</label><div class="hint">AI assistants with a token read the dashboard through it. Off: it answers no one. Takes effect at once, no restart.</div></div><div class="auto"><button id="saveMcp"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div></div>
+        <div class="nflowbar admin-only"><span class="nfill"><span class="hint">Provider, model, what may be sent and connection details.</span></span><button id="saveAi"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div>
       </div>
 
-      <!-- raw file -->
-      <div data-cfgpane="server" class="hidden">
-        <div class="panel" id="aboutPanel">
-          <div class="row" style="align-items:flex-start"><div><h2 style="margin:0"><svg class="i"><use href="#i-info"/></svg>About this service</h2><div class="hint" id="aboutHead"></div></div>
-            <div class="auto"><button type="button" class="secondary small" id="aboutCopy"><svg class="i sm"><use href="#i-copy"/></svg>Copy support details</button></div></div>
-          <div class="facts" id="aboutFacts" style="margin-top:12px"></div>
-        </div>
-        <div class="panel">
-          <h2><svg class="i"><use href="#i-globe"/></svg>Web addresses of the dashboard</h2>
-          <p class="hint" style="margin-top:-8px">Ports are read when the service starts: after saving, run <code>scripts\restart.cmd</code>. The key store holds the HTTPS certificate (PKCS12 <code>.p12</code>/<code>.pfx</code>, or JKS).</p>
-          <div class="facts" id="srvNow" style="margin-bottom:14px"></div>
-          <div class="grid3">
-            <div class="field"><label class="plain"><input type="checkbox" id="srvHttpOn"> HTTP on</label></div>
-            <div class="field"><label>HTTP port</label><input id="srvPort" inputmode="numeric" placeholder="48090"></div>
-            <div class="field"><label>Listen on address</label><input id="srvAddr" placeholder="all addresses"></div>
-            <div class="field"><label class="plain"><input type="checkbox" id="srvHttpsOn"> HTTPS on</label></div>
-            <div class="field"><label>HTTPS port</label><input id="srvHttpsPort" inputmode="numeric" placeholder="8443"></div>
-            <div class="field"><label class="plain"><input type="checkbox" id="srvRedirect"> Send HTTP visitors to HTTPS</label></div>
-            <div class="field" style="grid-column:span 2"><label>Key store file</label><input id="srvKs" placeholder="C:/on/ebx/observability/secrets/obs-https.p12"></div>
-            <div class="field"><label>Key store type</label><select id="srvKsType"><option>PKCS12</option><option>JKS</option></select></div>
-            <div class="field"><label>Key store password</label><input id="srvKsPwd" type="password" autocomplete="new-password"></div>
-            <div class="field"><label>Certificate alias (optional)</label><input id="srvAlias"></div>
-            <div class="field"><label>Path of the dashboard</label><input id="srvCtx" placeholder="the root of the port"></div>
-          </div>
-          <div id="srvMsg"></div>
-          <details class="hint" style="margin:8px 0 12px"><summary>Create a test certificate</summary>
-            <pre class="mono">keytool -genkeypair -alias obs -keyalg RSA -keysize 2048 -validity 825 -storetype PKCS12 ^
+      <!-- server and storage: Standard (about, where the data is kept) or Advanced (also web addresses and HTTPS, the dashboard inside EBX, fine-tuning) (js/server.js, js/about.js, js/cfgviews.js) -->
+      <div data-cfgpane="server" class="hidden nui" id="srvPane">
+        <div class="nacclist">
+          <details class="nacc" data-sec="about" name="srvacc" data-group="srvacc"><summary><span class="nnum"></span><span class="nbadge sm nb-blue"><svg class="i sm"><use href="#i-info"/></svg></span><b class="ntitle">About this service</b><span class="nsum" id="srvSum-about"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
+              <div id="aboutPanel">
+              <div class="row" style="align-items:flex-start"><div><div class="hint" id="aboutHead"></div></div>
+              <div class="auto"><button type="button" class="secondary small" id="aboutCopy"><svg class="i sm"><use href="#i-copy"/></svg>Copy support details</button></div></div>
+              <div class="facts" id="aboutFacts" style="margin-top:12px"></div>
+              </div>
+              <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
+          <details class="nacc" data-sec="data" name="srvacc" data-group="srvacc"><summary><span class="nnum"></span><span class="nbadge sm nb-teal"><svg class="i sm"><use href="#i-db"/></svg></span><b class="ntitle">Where the data is kept</b><span class="nsum" id="srvSum-data"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
+              <p class="hint">Everything the service writes lives in one folder (<code>obs.home</code>), split by purpose. Deleting that folder while the service is stopped resets it completely; settings are in the properties file, not there.</p>
+              <div class="store nadv" id="stoTree"></div>
+              <div class="grid3" style="margin-top:14px">
+              <div class="field"><label>Keep history for</label><input id="stoKeep" placeholder="30d"></div>
+              <div class="field nadv"><label>Keep full detail for</label><input id="stoRaw" placeholder="48h"><div class="hint">then one-minute averages</div></div>
+              <div class="field"><label>Keep the audit trail for</label><input id="stoAudit" placeholder="365d"><div class="hint">sign-ins and changes, at least as long as the history</div></div>
+              <div class="field nadv"><label>Store memory limit</label><input id="stoMem" placeholder="512MB"></div>
+              <div class="field nadv"><label>Keep log files for (days)</label><input id="logKeep" placeholder="14"></div>
+              <div class="field nadv"><label>Log files, total size at most</label><input id="logMax" placeholder="1GB"></div>
+              <div class="field"><label>Service log</label><select id="logLevel"><option value="off">Off (errors only)</option><option value="info">Info: start, alerts sent, stop</option><option value="debug">Debug: also every check</option></select></div>
+              </div>
+              <div class="row">
+              <div class="hint">Old history and log files are removed automatically. The service log is one file, <code>logs/ebx-data-observability.log</code>, started again at 100 MB; lines about an environment carry <code>[env=&lt;id&gt; "&lt;name&gt;"]</code> to filter on. Log detail applies at once, file sizes after a restart.</div>
+              <div class="auto nadv"><button class="secondary" id="stoLogs"><svg class="i sm"><use href="#i-file"/></svg>Delete old log files</button></div>
+              <div class="auto"><button class="danger" id="stoClear"><svg class="i sm"><use href="#i-trash"/></svg>Clear history</button></div>
+              <div class="auto"><button id="stoSave"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div>
+              </div>
+              <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
+          <details class="nacc nadv" data-sec="web" name="srvacc" data-group="srvacc"><summary><span class="nnum"></span><span class="nbadge sm nb-indigo"><svg class="i sm"><use href="#i-globe"/></svg></span><b class="ntitle">Web addresses of the dashboard</b><span class="nsum" id="srvSum-web"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
+              <p class="hint">Ports are read when the service starts: after saving, run <code>scripts\restart.cmd</code>. The key store holds the HTTPS certificate (PKCS12 <code>.p12</code>/<code>.pfx</code>, or JKS).</p>
+              <div class="facts" id="srvNow" style="margin-bottom:14px"></div>
+              <div class="grid3">
+              <div class="field"><label class="plain"><input type="checkbox" id="srvHttpOn" data-default="true"> HTTP on</label></div>
+              <div class="field"><label>HTTP port</label><input id="srvPort" inputmode="numeric" placeholder="48090"></div>
+              <div class="field"><label>Listen on address</label><input id="srvAddr" placeholder="all addresses"></div>
+              <div class="field"><label class="plain"><input type="checkbox" id="srvHttpsOn" data-default="false"> HTTPS on</label></div>
+              <div class="field"><label>HTTPS port</label><input id="srvHttpsPort" inputmode="numeric" placeholder="8443"></div>
+              <div class="field"><label class="plain"><input type="checkbox" id="srvRedirect" data-default="false"> Send HTTP visitors to HTTPS</label></div>
+              <div class="field" style="grid-column:span 2"><label>Key store file</label><input id="srvKs" placeholder="C:/on/ebx/observability/secrets/obs-https.p12"></div>
+              <div class="field"><label>Key store type</label><select id="srvKsType"><option>PKCS12</option><option>JKS</option></select></div>
+              <div class="field"><label>Key store password</label><input id="srvKsPwd" type="password" autocomplete="new-password"></div>
+              <div class="field"><label>Certificate alias (optional)</label><input id="srvAlias"></div>
+              <div class="field"><label>Path of the dashboard</label><input id="srvCtx" placeholder="the root of the port"></div>
+              </div>
+              <div id="srvMsg"></div>
+              <details class="hint" style="margin:8px 0 12px"><summary>Create a test certificate</summary>
+              <pre class="mono">keytool -genkeypair -alias obs -keyalg RSA -keysize 2048 -validity 825 -storetype PKCS12 ^
   -keystore C:/on/ebx/observability/secrets/obs-https.p12 -dname "CN=localhost" -ext san=dns:localhost,ip:127.0.0.1</pre>
-            Browsers warn about a self-signed certificate; for real use, ask your PKI team for a certificate in PKCS12 format.</details>
-          <div class="row"><div></div><div class="auto"><button id="srvSave"><svg class="i sm"><use href="#i-check"/></svg>Save (applies after restart)</button></div></div>
-        </div>
-        <div class="panel">
-          <h2><svg class="i"><use href="#i-monitor"/></svg>Show the dashboard inside EBX</h2>
-          <p class="hint" style="margin-top:-8px">Other web applications, such as EBX, may show these screens in a frame (iframe) only when listed here. By default no other site may.</p>
-          <div class="grid3">
-            <div class="field" style="grid-column:span 2"><label for="embSites">Sites allowed to show the dashboard in a frame</label><input id="embSites" placeholder="https://ebx.mycompany.com:8443, https://*.mycompany.com">
+              Browsers warn about a self-signed certificate; for real use, ask your PKI team for a certificate in PKCS12 format.</details>
+              <div class="row"><div></div><div class="auto"><button id="srvSave"><svg class="i sm"><use href="#i-check"/></svg>Save (applies after restart)</button></div></div>
+              <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
+          <details class="nacc nadv" data-sec="embed" name="srvacc" data-group="srvacc"><summary><span class="nnum"></span><span class="nbadge sm nb-violet"><svg class="i sm"><use href="#i-monitor"/></svg></span><b class="ntitle">Show the dashboard inside EBX</b><span class="nsum" id="srvSum-embed"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
+              <p class="hint">Other web applications, such as EBX, may show these screens in a frame (iframe) only when listed here. By default no other site may.</p>
+              <div class="grid3">
+              <div class="field" style="grid-column:span 2"><label for="embSites">Sites allowed to show the dashboard in a frame</label><input id="embSites" placeholder="https://ebx.mycompany.com:8443, https://*.mycompany.com">
               <div class="hint">Comma separated: the address of the EBX page that holds the frame, up to the port. Applies at once.</div></div>
-            <div class="field"><label class="plain"><input type="checkbox" id="embCross"> On another domain</label>
+              <div class="field"><label class="plain"><input type="checkbox" id="embCross" data-default="false"> On another domain</label>
               <div class="hint">EBX on another domain than this dashboard, not just another port or sub-domain. Needs HTTPS; applies after restart.</div></div>
-          </div>
-          <details class="hint" style="margin:8px 0 12px"><summary>Frame addresses</summary>
-            <div class="facts" style="grid-template-columns:auto 1fr;margin-top:8px">
+              </div>
+              <details class="hint" style="margin:8px 0 12px"><summary>Frame addresses</summary>
+              <div class="facts" style="grid-template-columns:auto 1fr;margin-top:8px">
               <span class="k"><code>/?embed=1</code></span><span class="v">The screens without the top bar</span>
               <span class="k"><code>/?embed=1&amp;tabs=0#alerts</code></span><span class="v">One view only: overview, alerts, events, known or config</span>
               <span class="k"><code>/?embed=1&amp;env=ID</code></span><span class="v">The overview with one environment open</span>
-            </div>
-            <p>With single sign-on, people sign in once in a new window, then reload the frame.</p></details>
-          <div class="row"><div></div><div class="auto"><button id="embSave"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
-        </div>
-        <div class="panel">
-          <h2><svg class="i"><use href="#i-db"/></svg>Where the data is kept</h2>
-          <p class="hint" style="margin-top:-8px">Everything the service writes lives in one folder (<code>obs.home</code>), split by purpose. Deleting that folder while the service is stopped resets it completely; settings are in the properties file, not there.</p>
-          <div class="store" id="stoTree"></div>
-          <div class="grid3" style="margin-top:14px">
-            <div class="field"><label>Keep history for</label><input id="stoKeep" placeholder="30d"></div>
-            <div class="field"><label>Keep full detail for</label><input id="stoRaw" placeholder="48h"><div class="hint">then one-minute averages</div></div>
-            <div class="field"><label>Keep the audit trail for</label><input id="stoAudit" placeholder="365d"><div class="hint">sign-ins and changes, at least as long as the history</div></div>
-            <div class="field"><label>Store memory limit</label><input id="stoMem" placeholder="512MB"></div>
-            <div class="field"><label>Keep log files for (days)</label><input id="logKeep" placeholder="14"></div>
-            <div class="field"><label>Log files, total size at most</label><input id="logMax" placeholder="1GB"></div>
-            <div class="field"><label>Service log</label><select id="logLevel"><option value="off">Off (errors only)</option><option value="info">Info: start, alerts sent, stop</option><option value="debug">Debug: also every check</option></select></div>
-          </div>
-          <div class="row">
-            <div class="hint">Old history and log files are removed automatically. The service log is one file, <code>logs/ebx-data-observability.log</code>, started again at 100 MB; lines about an environment carry <code>[env=&lt;id&gt; "&lt;name&gt;"]</code> to filter on. Log detail applies at once, file sizes after a restart.</div>
-            <div class="auto"><button class="secondary" id="stoLogs"><svg class="i sm"><use href="#i-file"/></svg>Delete old log files</button></div>
-            <div class="auto"><button class="danger" id="stoClear"><svg class="i sm"><use href="#i-trash"/></svg>Clear history</button></div>
-            <div class="auto"><button id="stoSave"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div>
-          </div>
+              </div>
+              <p>With single sign-on, people sign in once in a new window, then reload the frame.</p></details>
+              <div class="row"><div></div><div class="auto"><button id="embSave"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
+              <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
         </div>
       </div>
 
-      <div data-cfgpane="secrets" class="hidden">
-        <div class="panel">
-          <h2><svg class="i"><use href="#i-lock"/></svg>How passwords are kept</h2>
-          <p class="hint" style="margin-top:-8px"><span>Passwords are encrypted by default (AES-256-GCM), with a master key kept outside the settings file and readable by the service's account only.</span> <span>For the most sensitive ones, a reference to a secret store (env:, file: or vault:) is better still; references work in both modes.</span></p>
-          <div class="modes" id="secModes">
-            <label class="mode"><input type="radio" name="secMode" value="encrypted"><span><b>Encrypted (default)</b><small>Passwords are stored as ENC(...) or references. What you type is encrypted before it is saved, and a plain one found in the file is encrypted at once.</small></span></label>
-            <label class="mode"><input type="radio" name="secMode" value="plain"><span><b>Plain text</b><small>Passwords are used as written. Test machines only.</small></span></label>
-          </div>
-          <div class="facts" id="secKey" style="margin-top:14px"></div>
-          <div class="row" style="margin-top:12px">
-            <div class="hint" id="secMsg"></div>
-            <div class="auto"><button class="secondary" id="secKeyFile"><svg class="i sm"><use href="#i-key"/></svg>Create a master key file</button></div>
-            <div class="auto"><button class="secondary" id="secEncAll"><svg class="i sm"><use href="#i-lock"/></svg>Encrypt all plain passwords</button></div>
-            <div class="auto"><button id="secSave"><svg class="i sm"><use href="#i-check"/></svg>Save mode</button></div>
-          </div>
-        </div>
-        <div class="panel">
-          <h3><svg class="i sm"><use href="#i-key"/></svg>Encrypt one password</h3>
-          <div class="row">
-            <div class="field" style="flex:2 1 300px"><label>Password</label><input id="secPlain" type="password" autocomplete="new-password" placeholder="type the password"></div>
-            <div class="auto field"><button id="secEnc"><svg class="i sm"><use href="#i-lock"/></svg>Encrypt</button></div>
-          </div>
-          <div class="encout hidden" id="secOutBox"><code id="secOut"></code><button class="secondary small" id="secCopy"><svg class="i sm"><use href="#i-copy"/></svg>Copy</button></div>
-          <div class="hint">Paste the result as the value, for example <code>obs.instances[0].password=ENC(v1:...)</code>. From a command prompt: <code>scripts\encrypt.cmd</code> (asks for the password without showing it), <code>scripts\encrypt.cmd genkey C:\secure\master.key</code> to create a key file.</div>
-        </div>
-        <div class="panel">
-          <h3><svg class="i sm"><use href="#i-list"/></svg>Every password in the configuration</h3>
-          <p class="hint" style="margin-top:-4px">Fix or Change sets a password here directly: what you type is stored encrypted in Encrypted mode (as typed in Plain text mode). You can also enter a reference instead: <code>env:NAME</code>, <code>file:C:/path.txt</code> or <code>vault:path#field</code>. It applies at once.</p>
-          <div class="scrollx"><table><thead><tr><th>Setting</th><th>Stored as</th><th>Usable here</th><th></th></tr></thead><tbody id="secRows"></tbody></table></div>
+      <div data-cfgpane="secrets" class="hidden nui" id="secPane">
+        <div class="nacclist">
+          <details class="nacc" data-sec="mode" name="secacc" data-group="secacc"><summary><span class="nnum"></span><span class="nbadge sm nb-blue"><svg class="i sm"><use href="#i-lock"/></svg></span><b class="ntitle">How passwords are kept</b><span class="nsum" id="secSum-mode"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
+              <p class="hint"><span>Passwords are encrypted by default (AES-256-GCM), with a master key kept outside the settings file and readable by the service's account only.</span> <span>For the most sensitive ones, a reference to a secret store (env:, file: or vault:) is better still; references work in both modes.</span></p>
+              <div class="modes" id="secModes">
+              <label class="mode"><input type="radio" name="secMode" value="encrypted"><span><b>Encrypted (default)</b><small>Passwords are stored as ENC(...) or references. What you type is encrypted before it is saved, and a plain one found in the file is encrypted at once.</small></span></label>
+              <label class="mode"><input type="radio" name="secMode" value="plain"><span><b>Plain text</b><small>Passwords are used as written. Test machines only.</small></span></label>
+              </div>
+              <div class="facts" id="secKey" style="margin-top:14px"></div>
+              <div class="row" style="margin-top:12px">
+              <div class="hint" id="secMsg"></div>
+              <div class="auto"><button class="secondary" id="secKeyFile"><svg class="i sm"><use href="#i-key"/></svg>Create a master key file</button></div>
+              <div class="auto"><button class="secondary" id="secEncAll"><svg class="i sm"><use href="#i-lock"/></svg>Encrypt all plain passwords</button></div>
+              <div class="auto"><button id="secSave"><svg class="i sm"><use href="#i-check"/></svg>Save mode</button></div>
+              </div>
+              <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
+          <details class="nacc" data-sec="all" name="secacc" data-group="secacc"><summary><span class="nnum"></span><span class="nbadge sm nb-teal"><svg class="i sm"><use href="#i-list"/></svg></span><b class="ntitle">Every password in the configuration</b><span class="nsum" id="secSum-all"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
+              <p class="hint">Fix or Change sets a password here directly: what you type is stored encrypted in Encrypted mode (as typed in Plain text mode). You can also enter a reference instead: <code>env:NAME</code>, <code>file:C:/path.txt</code> or <code>vault:path#field</code>. It applies at once.</p>
+              <div class="scrollx"><table><thead><tr><th>Setting</th><th>Stored as</th><th>Usable here</th><th></th></tr></thead><tbody id="secRows"></tbody></table></div>
+              <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
+          <details class="nacc nadv" data-sec="one" name="secacc" data-group="secacc"><summary><span class="nnum"></span><span class="nbadge sm nb-amber"><svg class="i sm"><use href="#i-key"/></svg></span><b class="ntitle">Encrypt one password</b><span class="nsum" id="secSum-one"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
+              <div class="row">
+              <div class="field" style="flex:2 1 300px"><label>Password</label><input id="secPlain" type="password" autocomplete="new-password" placeholder="type the password"></div>
+              <div class="auto field"><button id="secEnc"><svg class="i sm"><use href="#i-lock"/></svg>Encrypt</button></div>
+              </div>
+              <div class="encout hidden" id="secOutBox"><code id="secOut"></code><button class="secondary small" id="secCopy"><svg class="i sm"><use href="#i-copy"/></svg>Copy</button></div>
+              <div class="hint">Paste the result as the value, for example <code>obs.instances[0].password=ENC(v1:...)</code>. From a command prompt: <code>scripts\encrypt.cmd</code> (asks for the password without showing it), <code>scripts\encrypt.cmd genkey C:\secure\master.key</code> to create a key file.</div>
+              <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
         </div>
       </div>
 
-      <div data-cfgpane="signin" class="hidden">
-        <div class="panel">
-          <h2><svg class="i"><use href="#i-key"/></svg>How people sign in</h2>
-          <p class="hint" style="margin-top:-8px">With single sign-on, people use their company account (Microsoft Entra ID, Okta, Ping, ADFS, Keycloak, Google...). Only login ids mapped to the admin, operator or viewer role below get in. Set it up step by step: nothing changes for anyone until you switch it on, and the built-in accounts can stay as a direct way in.</p>
-          <ol class="ssosteps" id="ssoSteps"></ol>
-          <div class="modes" id="ssoModes">
-            <label class="mode"><input type="radio" name="ssoType" value="none"><span><b>Built-in accounts only</b><small>The admin and viewer accounts of the properties file.</small></span></label>
-            <label class="mode"><input type="radio" name="ssoType" value="oidc"><span><b>OpenID Connect (OIDC)</b><small>Entra ID, Okta, Auth0, Keycloak, Google, Ping. Needs an issuer URL, a client id and a secret.</small></span></label>
-            <label class="mode"><input type="radio" name="ssoType" value="saml2"><span><b>SAML 2.0</b><small>ADFS, Entra ID, Okta, Ping, Shibboleth. Needs the identity provider's metadata, and HTTPS.</small></span></label>
-          </div>
-        </div>
-        <div class="panel sso-on">
-          <h3><svg class="i sm"><use href="#i-globe"/></svg>1. Register this service at your identity provider</h3>
-          <p class="hint" style="margin-top:-4px">Give these to whoever manages your identity provider. They follow the address you use now; behind a proxy, open this page through the proxy's address.</p>
-          <div class="facts" id="ssoUrls"></div>
-        </div>
-        <div class="panel sso-on">
-          <h3><svg class="i sm"><use href="#i-plug"/></svg>2. Identity provider</h3>
-          <div class="grid3 sso-oidc">
-            <div class="field" style="grid-column:span 2"><label>Issuer URL</label><input id="ssoIssuer" placeholder="https://login.microsoftonline.com/<tenant id>/v2.0"></div>
-            <div class="field"><label>Client id</label><input id="ssoClient"></div>
-            <div class="field"><label>Client secret</label><input id="ssoSecret" type="password" autocomplete="new-password"></div>
-            <div class="field"><label>Scopes</label><input id="ssoScopes" placeholder="openid,profile,email"></div>
-            <div class="field"><label>User name claim (the login id)</label><input id="ssoUserClaim" placeholder="preferred_username"></div>
-          </div>
-          <div class="grid3 sso-saml2">
-            <div class="field" style="grid-column:span 2"><label>Identity provider metadata (URL or file)</label><input id="ssoMeta" placeholder="https://idp.company.com/FederationMetadata/2007-06/FederationMetadata.xml"></div>
-            <div class="field"><label>Entity id of this service (optional)</label><input id="ssoEntity" placeholder="default: the metadata address above"></div>
-            <div class="field"><label>Signing key file, PEM (optional)</label><input id="ssoSignKey" placeholder="C:/on/ebx/observability/secrets/sp-key.pem"></div>
-            <div class="field"><label>Signing certificate file, PEM (optional)</label><input id="ssoSignCert" placeholder="C:/on/ebx/observability/secrets/sp-cert.pem"></div>
-          </div>
-          <div class="grid3">
-            <div class="field"><label>Name of the sign-in button (optional)</label><input id="ssoLabel" placeholder="Sign in with Microsoft"></div>
-          </div>
-          <div class="row" style="align-items:center"><div class="hint">Check reads the identity provider from this server, with the values as typed; nobody signs in.</div>
-            <div class="auto"><button class="secondary" id="ssoCheck"><svg class="i sm"><use href="#i-zap"/></svg>Check settings</button></div></div>
-          <div id="ssoCheckOut"></div>
-        </div>
-        <div class="panel sso-on">
-          <h3><svg class="i sm"><use href="#i-shield"/></svg>3. Who may do what</h3>
-          <p class="hint" style="margin-top:-4px">Only these get in. A login id is the user name (the name id in SAML) or the e-mail address, ignoring case; separate several with commas. Groups (names or ids; Entra ID sends ids unless set to send names) work too. Everyone else is told they are not authorized and need their login id mapped to the admin, operator or viewer role. These apply at once, without a restart.</p>
-          <div class="grid3">
-            <div class="field"><label>Administrator login ids</label><input id="ssoAdminUsers" placeholder="jane.doe@company.com, jdoe"></div>
-            <div class="field"><label>Viewer login ids</label><input id="ssoViewerUsers" placeholder="ops1@company.com, ops2 (* = everyone)"></div>
-            <div class="field"><label>Claims or attributes holding the groups</label><input id="ssoGroupsAttr"></div>
-            <div class="field"><label>Administrator groups (optional)</label><input id="ssoAdminGroups" placeholder="EBX-Observability-Admins"></div>
-            <div class="field"><label>Viewer groups (optional)</label><input id="ssoViewerGroups" placeholder="EBX-Observability-Viewers"></div>
-            <div class="field"><label>Operator login ids</label><input id="ssoOperatorUsers" placeholder="ops.lead@company.com"></div>
-            <div class="field"><label>Operator groups (optional)</label><input id="ssoOperatorGroups" placeholder="EBX-Observability-Operators"></div>
-            <div class="field full"><label>Sign-out address of the identity provider (optional)</label><input id="ssoLogout" placeholder="https://login.microsoftonline.com/<tenant id>/oauth2/v2.0/logout?post_logout_redirect_uri={return}"></div>
-            <div class="field"><label>Direct sign-in with the built-in accounts</label><select id="ssoDirect">
+      <!-- sign-in: Standard (the essentials of each step) or Advanced (also scopes, claims, groups, SAML signing, sign-out, direct sign-in) (js/sso.js, js/cfgviews.js) -->
+      <div data-cfgpane="signin" class="hidden nui" id="ssoPane">
+        <div class="nacclist">
+          <details class="nacc" data-sec="mode" name="ssoacc" data-group="ssoacc"><summary><span class="nnum"></span><span class="nbadge sm nb-blue"><svg class="i sm"><use href="#i-key"/></svg></span><b class="ntitle">How people sign in</b><span class="nsum" id="ssoSum-mode"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
+              <p class="hint">With single sign-on, people use their company account (Microsoft Entra ID, Okta, Ping, ADFS, Keycloak, Google...). Only login ids mapped to the admin, operator or viewer role below get in. Set it up step by step: nothing changes for anyone until you switch it on, and the built-in accounts can stay as a direct way in.</p>
+              <ol class="ssosteps" id="ssoSteps"></ol>
+              <div class="modes" id="ssoModes">
+              <label class="mode"><input type="radio" name="ssoType" value="none"><span><b>Built-in accounts only</b><small>The admin and viewer accounts of the properties file.</small></span></label>
+              <label class="mode"><input type="radio" name="ssoType" value="oidc"><span><b>OpenID Connect (OIDC)</b><small>Entra ID, Okta, Auth0, Keycloak, Google, Ping. Needs an issuer URL, a client id and a secret.</small></span></label>
+              <label class="mode"><input type="radio" name="ssoType" value="saml2"><span><b>SAML 2.0</b><small>ADFS, Entra ID, Okta, Ping, Shibboleth. Needs the identity provider's metadata, and HTTPS.</small></span></label>
+              </div>
+              <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
+          <details class="nacc sso-on" data-sec="register" name="ssoacc" data-group="ssoacc"><summary><span class="nnum"></span><span class="nbadge sm nb-indigo"><svg class="i sm"><use href="#i-globe"/></svg></span><b class="ntitle">Register this service at your identity provider</b><span class="nsum" id="ssoSum-register"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
+              <p class="hint">Give these to whoever manages your identity provider. They follow the address you use now; behind a proxy, open this page through the proxy's address.</p>
+              <div class="facts" id="ssoUrls"></div>
+              <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
+          <details class="nacc sso-on" data-sec="idp" name="ssoacc" data-group="ssoacc"><summary><span class="nnum"></span><span class="nbadge sm nb-violet"><svg class="i sm"><use href="#i-plug"/></svg></span><b class="ntitle">Identity provider</b><span class="nsum" id="ssoSum-idp"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
+              <div class="grid3 sso-oidc">
+              <div class="field" style="grid-column:span 2"><label>Issuer URL</label><input id="ssoIssuer" placeholder="https://login.microsoftonline.com/<tenant id>/v2.0"></div>
+              <div class="field"><label>Client id</label><input id="ssoClient"></div>
+              <div class="field"><label>Client secret</label><input id="ssoSecret" type="password" autocomplete="new-password"></div>
+              <div class="field nadv"><label>Scopes</label><input id="ssoScopes" placeholder="openid,profile,email"></div>
+              <div class="field nadv"><label>User name claim (the login id)</label><input id="ssoUserClaim" placeholder="preferred_username"></div>
+              </div>
+              <div class="grid3 sso-saml2">
+              <div class="field" style="grid-column:span 2"><label>Identity provider metadata (URL or file)</label><input id="ssoMeta" placeholder="https://idp.company.com/FederationMetadata/2007-06/FederationMetadata.xml"></div>
+              <div class="field nadv"><label>Entity id of this service (optional)</label><input id="ssoEntity" placeholder="default: the metadata address above"></div>
+              <div class="field nadv"><label>Signing key file, PEM (optional)</label><input id="ssoSignKey" placeholder="C:/on/ebx/observability/secrets/sp-key.pem"></div>
+              <div class="field nadv"><label>Signing certificate file, PEM (optional)</label><input id="ssoSignCert" placeholder="C:/on/ebx/observability/secrets/sp-cert.pem"></div>
+              </div>
+              <div class="grid3">
+              <div class="field nadv"><label>Name of the sign-in button (optional)</label><input id="ssoLabel" placeholder="Sign in with Microsoft"></div>
+              </div>
+              <div class="row" style="align-items:center"><div class="hint">Check reads the identity provider from this server, with the values as typed; nobody signs in.</div>
+              <div class="auto"><button class="secondary" id="ssoCheck"><svg class="i sm"><use href="#i-zap"/></svg>Check settings</button></div></div>
+              <div id="ssoCheckOut"></div>
+              <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
+          <details class="nacc sso-on" data-sec="who" name="ssoacc" data-group="ssoacc"><summary><span class="nnum"></span><span class="nbadge sm nb-teal"><svg class="i sm"><use href="#i-shield"/></svg></span><b class="ntitle">Who may do what</b><span class="nsum" id="ssoSum-who"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
+              <p class="hint">Only these get in. A login id is the user name (the name id in SAML) or the e-mail address, ignoring case; separate several with commas. Groups (names or ids; Entra ID sends ids unless set to send names) work too. Everyone else is told they are not authorized and need their login id mapped to the admin, operator or viewer role. These apply at once, without a restart.</p>
+              <div class="grid3">
+              <div class="field"><label>Administrator login ids</label><input id="ssoAdminUsers" placeholder="jane.doe@company.com, jdoe"></div>
+              <div class="field"><label>Viewer login ids</label><input id="ssoViewerUsers" placeholder="ops1@company.com, ops2 (* = everyone)"></div>
+              <div class="field nadv"><label>Claims or attributes holding the groups</label><input id="ssoGroupsAttr"></div>
+              <div class="field nadv"><label>Administrator groups (optional)</label><input id="ssoAdminGroups" placeholder="EBX-Observability-Admins"></div>
+              <div class="field nadv"><label>Viewer groups (optional)</label><input id="ssoViewerGroups" placeholder="EBX-Observability-Viewers"></div>
+              <div class="field"><label>Operator login ids</label><input id="ssoOperatorUsers" placeholder="ops.lead@company.com"></div>
+              <div class="field nadv"><label>Operator groups (optional)</label><input id="ssoOperatorGroups" placeholder="EBX-Observability-Operators"></div>
+              <div class="field full nadv"><label>Sign-out address of the identity provider (optional)</label><input id="ssoLogout" placeholder="https://login.microsoftonline.com/<tenant id>/oauth2/v2.0/logout?post_logout_redirect_uri={return}"></div>
+              <div class="field nadv"><label>Direct sign-in with the built-in accounts</label><select id="ssoDirect" data-default="any">
               <option value="any">Allowed: people choose on the sign-in page; scripts and tools keep working</option>
               <option value="local">From this machine only (a way in when the identity provider is down)</option>
               <option value="off">Off: single sign-on only</option></select></div>
-          </div>
-          <div class="row" style="align-items:center"><div class="hint" id="ssoMsg"></div><div class="auto"><button id="ssoSave"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
-        </div>
-        <div class="panel sso-on">
-          <h3><svg class="i sm"><use href="#i-key"/></svg>4. Test a sign-in, then switch on</h3>
-          <p class="hint" style="margin-top:-4px">Test opens your identity provider in a new window: sign in there with the account to try. You stay signed in here as yourself; the result shows the login id, the groups and the role it gets. Single sign-on can be switched on once a test went through.</p>
-          <div class="row" style="align-items:center">
-            <div class="auto"><button class="secondary" id="ssoTest"><svg class="i sm"><use href="#i-ext"/></svg>Test sign-in</button></div>
-            <div class="auto"><button id="ssoOn"><svg class="i sm"><use href="#i-check"/></svg>Switch single sign-on on</button></div>
-            <div class="auto"><button class="danger" id="ssoOff">Switch off</button></div>
-            <div class="hint" id="ssoSwitchMsg"></div>
-          </div>
-          <div id="ssoTestOut"></div>
+              </div>
+              <div class="row" style="align-items:center"><div class="hint" id="ssoMsg"></div><div class="auto"><button id="ssoSave"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
+              <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
+          <details class="nacc sso-on" data-sec="test" name="ssoacc" data-group="ssoacc"><summary><span class="nnum"></span><span class="nbadge sm nb-green"><svg class="i sm"><use href="#i-zap"/></svg></span><b class="ntitle">Test a sign-in, then switch on</b><span class="nsum" id="ssoSum-test"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
+              <p class="hint">Test opens your identity provider in a new window: sign in there with the account to try. You stay signed in here as yourself; the result shows the login id, the groups and the role it gets. Single sign-on can be switched on once a test went through.</p>
+              <div class="row" style="align-items:center">
+              <div class="auto"><button class="secondary" id="ssoTest"><svg class="i sm"><use href="#i-ext"/></svg>Test sign-in</button></div>
+              <div class="auto"><button id="ssoOn"><svg class="i sm"><use href="#i-check"/></svg>Switch single sign-on on</button></div>
+              <div class="auto"><button class="danger" id="ssoOff">Switch off</button></div>
+              <div class="hint" id="ssoSwitchMsg"></div>
+              </div>
+              <div id="ssoTestOut"></div>
+              <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
         </div>
       </div>
 
@@ -735,6 +725,7 @@
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
     <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+    <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1V18h6v-1.2c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z"/></symbol>
     <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
     <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
     <symbol id="i-rota" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M12 7v5l3 2"/></symbol>

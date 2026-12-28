@@ -38,6 +38,15 @@ public class SummaryService {
             + "the most likely cause given the facts, and the next 1-3 checks. Do not invent facts. "
             + "If everything is healthy, say so in one sentence.";
 
+    /** For a tip of the screen: the facts behind it, explained for the administrator of this EBX and its database. */
+    private static final String TIP_SYSTEM = "You are a database and operations assistant for ON EBX master data environments. "
+            + "Explain the facts below to an EBX administrator in plain language: what they mean, whether to act now or plan it, "
+            + "the safe steps for this database product with the exact commands, and the risks (locks, time, disk space). "
+            + "Do not invent facts or tables. Keep it under 200 words.";
+
+    /** The tips the AI may explain: their facts are read here, on the server, never taken from the request. */
+    public static final List<String> TIPS = List.of("db-space");
+
     private final ConfigService config;
     private final CollectorService collector;
     private final AlertEngine alerts;
@@ -121,7 +130,46 @@ public class SummaryService {
         return answer(redact(f.toString()), fallback);
     }
 
+    /**
+     * Explains a tip of an environment's details with the AI (the built-in tip when the AI is off, out of budget or
+     * fails). Only the tips in TIPS: unknown ones, environments or tips without data are refused (400).
+     */
+    public Map<String, Object> explainTip(String tip, String instanceId) {
+        if (!TIPS.contains(tip)) {
+            throw new IllegalArgumentException("No tip named " + tip + ". Known tips: " + String.join(", ", TIPS) + ".");
+        }
+        Snapshot s = instanceId == null ? null : collector.latest(instanceId);
+        if (s == null) {
+            throw new IllegalArgumentException("No environment with id " + instanceId + ".");
+        }
+        Snapshot.Reclaim r = s.getReclaim();
+        if (r == null || !"OK".equals(r.status())) {
+            throw new IllegalArgumentException("No database space figures for " + s.getLabel() + " yet.");
+        }
+        StringBuilder f = new StringBuilder();
+        f.append("Environment ").append(s.getLabel()).append(" (").append(s.getEnvironment()).append("), repository database ")
+                .append(r.product()).append('\n');
+        f.append("Space that could be given back, estimated from the database statistics: ").append(mb(r.reclaimableMb()))
+                .append(" of ").append(mb(r.databaseMb())).append('\n');
+        f.append("Tables (name, size, could give back, dead rows, last cleaned or analysed):\n");
+        for (Snapshot.ReclaimTable t : r.tables()) {
+            f.append("- ").append(t.table()).append(", ").append(mb(t.sizeMb())).append(", ").append(mb(t.reclaimableMb())).append(", ")
+                    .append(t.deadRows() == null ? "-" : t.deadRows()).append(", ").append(t.lastCleaned() == null ? "never" : t.lastCleaned()).append('\n');
+        }
+        f.append("Built-in advice: ").append(r.how() == null ? "-" : r.how()).append('\n');
+        f.append("This monitoring service only reads the statistics; it never cleans the database.\n");
+        return answer(TIP_SYSTEM, redact(f.toString()), r.how() == null ? "" : r.how());
+    }
+
+    private static String mb(Double v) {
+        return v == null ? "-" : Math.round(v) + " MB";
+    }
+
     private Map<String, Object> answer(String facts, String fallback) {
+        return answer(SYSTEM, facts, fallback);
+    }
+
+    private Map<String, Object> answer(String system, String facts, String fallback) {
         ObsConfig cfg = config.get();
         Map<String, Object> out = new LinkedHashMap<>();
         resetBudgetIfNewDay();
@@ -133,7 +181,7 @@ public class SummaryService {
         if (why == null) {
             String error;
             try {
-                return answered(out, "main", cfg.getAi().getLlm(), llm.chat(cfg.getAi().getLlm(), SYSTEM, facts), budget);
+                return answered(out, "main", cfg.getAi().getLlm(), llm.chat(cfg.getAi().getLlm(), system, facts), budget);
             } catch (Exception e) {
                 error = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             }
@@ -142,7 +190,7 @@ public class SummaryService {
             if (backup != null) {
                 try {
                     LOG.info("AI summary: the main model failed ({}); asking the backup model {}", error, backup.getModel());
-                    return answered(out, "backup", backup, llm.chat(backup, SYSTEM, facts), budget);
+                    return answered(out, "backup", backup, llm.chat(backup, system, facts), budget);
                 } catch (Exception e) {
                     error = error + " / backup: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
                 }

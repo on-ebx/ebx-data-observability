@@ -448,3 +448,25 @@ body.has-svcbar { padding-bottom: 44px; }
 .logfound { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
 .logfoundhead { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
 .logfound .foundterm { max-height: 260px; margin: 4px 0 8px; }
+
+/* ---- Standard or Advanced on the other Configuration tabs (uikit.js viewPane): only what is shown changes */
+.vpane.std .nadv, .vpane:not(.std) .std-only { display: none !important; }
+.vcount { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; font: 700 11px/18px var(--font); text-align: center;
+  background: var(--n-accent-soft); color: var(--n-accent); }
+.nseg label:has(input:checked) .vcount { background: rgba(255,255,255,.25); color: #fff; }
+.nhdr .nfill { flex: 1; }
+.vpane .nacts { align-items: center; margin-top: 10px; }
+.vpane .nacts .hint { margin: 0; }
+
+/* ---- a tip behind a bulb (js/tipbulb.js) */
+.bulb { margin-top: 10px; border: 1px solid #EBD9B4; border-radius: 10px; background: #FFFBF2; }
+.bulbbtn { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer; border-radius: 10px;
+  font-weight: 700; font-size: 13px; color: var(--nb-amber); }
+.bulbbtn:focus-visible { outline: 2px solid var(--nb-amber); outline-offset: -2px; }
+.bulbchev { margin-left: auto; transition: transform .15s; }
+.bulb.open .bulbchev { transform: rotate(180deg); }
+.bulbbody { display: none; padding: 0 12px 10px 42px; font-size: 13px; }
+.bulb.open .bulbbody { display: block; }
+.bulbbody p { margin: 0 0 8px; line-height: 1.45; }
+.bulbai { white-space: pre-wrap; margin-top: 8px; line-height: 1.45; }
+.bulbai:empty { display: none; }

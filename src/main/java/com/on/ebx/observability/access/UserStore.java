@@ -60,9 +60,20 @@ public class UserStore {
         refresh();
     }
 
+    /** Full names: up to 100 characters on one line. */
+    static final int FULL_NAME_MAX = 100;
+    /** Email addresses: something@domain.tld, up to 254 characters. */
+    static final String EMAIL = "[^\\s@]+@[^\\s@]+\\.[^\\s@]+";
+
     /** The users, by name. */
     public List<LocalUser.View> list() {
-        return users.values().stream().sorted(Comparator.comparing(u -> u.name().toLowerCase(Locale.ROOT))).map(LocalUser::view).toList();
+        return list(n -> null);
+    }
+
+    /** The users, by name, each with its last sign-in. */
+    public List<LocalUser.View> list(Function<String, Instant> lastSignIn) {
+        return users.values().stream().sorted(Comparator.comparing(u -> u.name().toLowerCase(Locale.ROOT)))
+                .map(u -> u.view(lastSignIn.apply(u.name()))).toList();
     }
 
     /** A user by name (exact), reading the file again first when it changed on disk (used at sign-in). */
@@ -81,6 +92,13 @@ public class UserStore {
      * sign-in, then to one that follows the password rules.
      */
     public synchronized LocalUser.View create(String name, Set<Role> roles, String password) {
+        return create(name, null, null, roles, password);
+    }
+
+    /** Adds a user with, optional, the person's full name and e-mail address (blank = not given). */
+    public synchronized LocalUser.View create(String name, String fullName, String email, Set<Role> roles, String password) {
+        String fn = fullName(fullName);
+        String em = email(email);
         String n = name == null ? "" : name.trim();
         if (!n.matches(NAME)) {
             throw new IllegalArgumentException("User name: 1 to 64 letters, digits, . _ - or @ (no spaces).");
@@ -94,13 +112,21 @@ public class UserStore {
         }
         PasswordRules.checkChosenForSomeone(password);
         Instant now = Instant.now();
-        LocalUser u = new LocalUser(n, roles, encoder.encode(password), true, true, now, now);
+        LocalUser u = new LocalUser(n, roles, encoder.encode(password), true, true, now, now, fn, em);
         save(put(u));
         return u.view();
     }
 
-    /** A change of one user from the Users screen: new roles and/or on or off (null = unchanged). */
-    public record Change(String name, Set<Role> roles, Boolean enabled) { }
+    /**
+     * A change of one user from the Users screen: new roles, on or off, full name, e-mail address (null = unchanged;
+     * a blank full name or e-mail address removes it).
+     */
+    public record Change(String name, Set<Role> roles, Boolean enabled, String fullName, String email) {
+
+        public Change(String name, Set<Role> roles, Boolean enabled) {
+            this(name, roles, enabled, null, null);
+        }
+    }
 
     /** Changes the roles of a user; not one's own administrator role. */
     public synchronized LocalUser.View setRoles(String name, Set<Role> roles, String byWhom) {
@@ -121,24 +147,45 @@ public class UserStore {
     public synchronized void apply(List<Change> changes, String byWhom) {
         Map<String, LocalUser> next = new LinkedHashMap<>(users);
         for (Change c : changes) {
-            LocalUser u = Optional.ofNullable(c.name() == null ? null : next.get(c.name()))
-                    .orElseThrow(() -> new IllegalArgumentException("No user named " + c.name() + "."));
-            if (c.roles() != null) {
-                checkRoles(c.roles());
-                if (u.name().equals(byWhom) && u.roles().contains(Role.ADMIN) && !c.roles().contains(Role.ADMIN)) {
-                    throw new IllegalStateException("You cannot take the administrator role away from yourself: ask another administrator.");
-                }
-                u = u.withRoles(c.roles());
-            }
-            if (c.enabled() != null) {
-                if (!c.enabled() && u.name().equals(byWhom)) {
-                    throw new IllegalStateException("You cannot switch off your own account: ask another administrator.");
-                }
-                u = u.withEnabled(c.enabled());
-            }
-            next.put(u.name(), u);
+            applyTo(next, c, byWhom);
         }
         if (!changes.isEmpty()) {
+            save(next);
+        }
+    }
+
+    /** A user to add by an import: roles, full name and email (null = none), on or off. */
+    public record NewUser(String name, Set<Role> roles, String fullName, String email, boolean enabled) { }
+
+    /**
+     * An import: new users (all with the same first password, changed at their first sign-in) and changes, checked
+     * together and saved in one write; none is saved when one is refused.
+     */
+    public synchronized void importAll(List<NewUser> adds, String password, List<Change> changes, String byWhom) {
+        Map<String, LocalUser> next = new LinkedHashMap<>(users);
+        if (!adds.isEmpty()) {
+            if (PasswordRules.SSO.equals(policy())) {
+                PasswordRules.check(policy(), null, password);
+            }
+            PasswordRules.checkChosenForSomeone(password);
+            String hash = encoder.encode(password);
+            Instant now = Instant.now();
+            for (NewUser a : adds) {
+                String n = a.name() == null ? "" : a.name().trim();
+                if (!n.matches(NAME)) {
+                    throw new IllegalArgumentException("User name: 1 to 64 letters, digits, . _ - or @ (no spaces).");
+                }
+                if (next.keySet().stream().anyMatch(n::equalsIgnoreCase) || builtIn(n)) {
+                    throw new IllegalStateException("A user named " + n + " already exists.");
+                }
+                checkRoles(a.roles());
+                next.put(n, new LocalUser(n, a.roles(), hash, a.enabled(), true, now, now, fullName(a.fullName()), email(a.email())));
+            }
+        }
+        for (Change c : changes) {
+            applyTo(next, c, byWhom);
+        }
+        if (!adds.isEmpty() || !changes.isEmpty()) {
             save(next);
         }
     }
@@ -195,6 +242,56 @@ public class UserStore {
 
     private LocalUser existing(String name) {
         return find(name).orElseThrow(() -> new IllegalArgumentException("No user named " + name + "."));
+    }
+
+    /** One change checked and made in next (not saved). */
+    private static void applyTo(Map<String, LocalUser> next, Change c, String byWhom) {
+        LocalUser u = Optional.ofNullable(c.name() == null ? null : next.get(c.name()))
+                .orElseThrow(() -> new IllegalArgumentException("No user named " + c.name() + "."));
+        if (c.roles() != null) {
+            checkRoles(c.roles());
+            if (u.name().equals(byWhom) && u.roles().contains(Role.ADMIN) && !c.roles().contains(Role.ADMIN)) {
+                throw new IllegalStateException("You cannot take the administrator role away from yourself: ask another administrator.");
+            }
+            u = u.withRoles(c.roles());
+        }
+        if (c.enabled() != null) {
+            if (!c.enabled() && u.name().equals(byWhom)) {
+                throw new IllegalStateException("You cannot switch off your own account: ask another administrator.");
+            }
+            u = u.withEnabled(c.enabled());
+        }
+        if (c.fullName() != null) {
+            u = u.withFullName(fullName(c.fullName()));
+        }
+        if (c.email() != null) {
+            u = u.withEmail(email(c.email()));
+        }
+        next.put(u.name(), u);
+    }
+
+    /** A full name as kept: trimmed, null when blank; refused when too long or on several lines. */
+    static String fullName(String v) {
+        String t = v == null ? "" : v.strip();
+        if (t.isEmpty()) {
+            return null;
+        }
+        if (t.length() > FULL_NAME_MAX || t.chars().anyMatch(Character::isISOControl)) {
+            throw new IllegalArgumentException("Full name: up to " + FULL_NAME_MAX + " characters, on one line.");
+        }
+        return t;
+    }
+
+    /** An email address as kept: trimmed, null when blank; refused when it does not look like one. */
+    static String email(String v) {
+        String t = v == null ? "" : v.strip();
+        if (t.isEmpty()) {
+            return null;
+        }
+        if (t.length() > 254 || !t.matches(EMAIL)) {
+            throw new IllegalArgumentException("Email: an address such as jane.doe@example.com.");
+        }
+        return t;
     }
 
     private static void checkRoles(Set<Role> roles) {

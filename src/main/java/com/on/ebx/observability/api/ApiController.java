@@ -341,6 +341,8 @@ public class ApiController {
         out.put("control", config.get().getControl().isEnabled() && held.contains(Role.OPERATOR));
         // a named user (their own password, changed in the screen), and whether an administrator chose it
         Optional<LocalUser> named = users.find(auth.getName());
+        // the top bar shows the full name when one is set, and the user name with the roles on hover
+        out.put("fullName", named.map(LocalUser::fullName).orElse(null));
         boolean withPassword = !(auth instanceof SsoRoles.SsoAuthentication);
         boolean builtInAccount = withPassword && named.isEmpty() && builtIn.find(auth.getName()).isPresent();
         out.put("localUser", withPassword && (builtInAccount || named.isPresent() && !PasswordRules.SSO.equals(users.policy())));

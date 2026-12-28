@@ -29,11 +29,11 @@
 .navatar.sm { width: 28px; height: 28px; font-size: 11px; }
 
 /* ---- buttons, links and choices in this screen and its dialogs */
-:is(.nui, dialog.nwiz, dialog.nform, #myNotify, #myAction) button:not(.secondary):not(.danger):not(.link):not(.nsvcb):not(.naddtile):not(.nkind):not(.roletog):not(.permbtn) {
+:is(.nui, dialog.nwiz, dialog.nform, #myNotify, #myAction) button:not(.secondary):not(.danger):not(.link):not(.nsvcb):not(.naddtile):not(.nkind):not(.roletog):not(.permbtn):not(.usptab):not(.ustat):not(.roleic) {
   background: var(--n-accent); border-color: var(--n-accent); color: #fff; }
-:is(.nui, dialog.nwiz, dialog.nform, #myNotify, #myAction) button:not(.secondary):not(.danger):not(.link):not(.nsvcb):not(.naddtile):not(.nkind):not(.roletog):not(.permbtn):hover:not(:disabled) {
+:is(.nui, dialog.nwiz, dialog.nform, #myNotify, #myAction) button:not(.secondary):not(.danger):not(.link):not(.nsvcb):not(.naddtile):not(.nkind):not(.roletog):not(.permbtn):not(.usptab):not(.ustat):not(.roleic):hover:not(:disabled) {
   background: var(--n-accent-hover); border-color: var(--n-accent-hover); }
-:is(.nui, dialog.nwiz, dialog.nform, #myNotify, #myAction) button:not(.secondary):not(.danger):not(.link):not(.nsvcb):not(.naddtile):not(.nkind):not(.roletog):not(.permbtn) svg.i { color: #fff; }
+:is(.nui, dialog.nwiz, dialog.nform, #myNotify, #myAction) button:not(.secondary):not(.danger):not(.link):not(.nsvcb):not(.naddtile):not(.nkind):not(.roletog):not(.permbtn):not(.usptab):not(.ustat):not(.roleic) svg.i { color: #fff; }
 :is(.nui, dialog.nform) button.danger { border-color: #D9B3B3; color: var(--n-crit); }
 :is(.nui, dialog.nform) button.danger svg.i { color: var(--n-crit); }
 :is(.nui, dialog.nform) button.link, .nui .nmail summary { color: var(--n-accent); }
@@ -218,8 +218,79 @@ label.chgfield { border-radius: 8px; }
 .acccount { font-weight: 700; }
 .mode:has(input:checked) { border-color: var(--main); background: var(--main-soft); }
 .mode svg.i { margin-right: 4px; vertical-align: -2px; }
-.accnew { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 10px; }
-.accnew input { flex: 1 1 160px; max-width: 260px; }
+/* sections (Users | Permissions) in the save bar, counts per role, search, users table, dialogs */
+.usptabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--off-bg); }
+.usptab { position: relative; display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-weight: 600; }
+.usptab[aria-selected="true"] { background: var(--panel); color: var(--text); box-shadow: 0 1px 3px rgba(20, 24, 40, .14); }
+.usptab[aria-selected="true"] svg.i { color: var(--n-accent); }
+.usptab.chg::after { content: ""; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: #E0A526; }
+.ncount { display: inline-block; min-width: 18px; padding: 0 6px; border-radius: 999px; background: var(--off-bg); color: var(--muted); font-size: 11px; font-weight: 700; text-align: center; line-height: 18px; }
+.usptab[aria-selected="true"] .ncount { background: var(--n-accent-soft); color: var(--n-accent); }
+.uintro { margin-top: -8px; }
+.accbar { flex-wrap: wrap; }
+.accbar .nfill, .utools .nfill { flex: 1; }
+.ustats { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
+.ustat { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--muted); font-size: 13px; font-weight: 400; }
+.ustat b { color: var(--text); font-size: 15px; }
+.ustat.on { border-color: var(--n-accent); background: var(--n-accent-soft); color: var(--n-accent); }
+.ustat.on b, .ustat.on svg.i { color: var(--n-accent); }
+.utools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }
+.utools .permlegend { margin-top: 0; }
+.usearch { position: relative; display: inline-flex; align-items: center; flex: 1 1 220px; max-width: 340px; }
+.usearch svg.i { position: absolute; left: 10px; color: var(--muted); pointer-events: none; }
+.usearch input { width: 100%; padding-left: 32px; margin: 0; }
+.usertable th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; }
+.uwho { display: inline-flex; flex-direction: column; gap: 1px; border-radius: 6px; padding: 1px 4px; }
+.uline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.uwho .ntag { font-weight: 400; }
+.ntag.amber { background: #FFF1D0; color: #8A5A00; }
+.usub { display: flex; flex-wrap: wrap; gap: 0 10px; color: var(--muted); font-size: 12px; }
+.usertable td.ulast, .usertable th.ulast { white-space: nowrap; color: var(--muted); font-size: 12px; }
+.usertable td.acts button { margin-left: 4px; }
+.uempty { padding: 18px 8px !important; color: var(--muted); text-align: center; }
+.permgrp th, .permgrp td { padding-top: 12px !important; background: transparent; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); text-align: left; }
+.permgrp.chg th > *:first-child::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: #E0A526; vertical-align: middle; }
+.permfold { display: inline-flex; align-items: center; gap: 4px; padding: 0; color: inherit; font: inherit; text-transform: inherit; letter-spacing: inherit; }
+.permsum { display: inline-flex; gap: 10px; text-transform: none; letter-spacing: 0; }
+.permsum > span { display: inline-flex; align-items: center; gap: 3px; }
+.permrole { display: inline-flex; align-items: center; gap: 5px; }
+.perm-rw svg.i { color: var(--n-ok); }
+.perm-ro svg.i { color: var(--n-accent); }
+.nu2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.effroles { display: flex; gap: 6px; margin-bottom: 8px; }
+.effscroll { max-height: 50vh; overflow-y: auto; }
+.efftable td { padding: 4px 8px; }
+.efftable td.efflvl { white-space: nowrap; }
+.efftable td.efflvl > span { margin-left: 4px; }
+.efftable tr.perm-hidden td { color: var(--muted); }
+.chgnote { color: #8A5A00; }
+/* each role has its colour, everywhere: the users table, the counts, the dialogs */
+.role-admin { --rc: #5B4BDB; --rc-soft: #ECEAFD; }
+.role-operator { --rc: #C2620A; --rc-soft: #FDF0E3; }
+.role-viewer { --rc: #0F7F86; --rc-soft: #E2F4F4; }
+.roletog.on[class*="role-"] { border-color: var(--rc); background: var(--rc-soft); color: var(--rc); }
+.ustat[class*="role-"]:not(.on) svg.i { color: var(--rc); }
+.usertable th.rolec, .usertable td.rolec { width: 1%; text-align: center; padding-left: 4px; padding-right: 4px; }
+.rolehead { display: inline-flex; align-items: center; gap: 5px; color: var(--rc); white-space: nowrap; }
+.rolehead svg.i { color: var(--rc); }
+.roleic { width: 34px; height: 30px; padding: 0; border-radius: 8px; border: 1.5px dashed var(--line); background: transparent; color: #B8BCC8; }
+.roleic svg.i { color: inherit; }
+.roleic:hover:not(:disabled) { border-color: var(--rc); color: var(--rc); }
+.roleic.on { border: 1.5px solid var(--rc); background: var(--rc-soft); color: var(--rc); }
+.roleic:disabled { cursor: default; opacity: 1; }
+.roleic:disabled:not(.on) { visibility: hidden; }
+dialog.nform.nwide { width: min(880px, 94vw); }
+#ioText { width: 100%; box-sizing: border-box; font-family: var(--mono, monospace); font-size: 12px; }
+.iocounts { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 6px; }
+.chip.iochip { background: var(--n-accent-soft); color: var(--n-accent); }
+.ioscroll { max-height: 40vh; overflow-y: auto; }
+.iotable td { padding: 4px 8px; vertical-align: top; }
+.iotable tr.io-error td { background: #FFF3F3; }
+.iochg { display: inline-flex; align-items: center; gap: 4px; margin-right: 12px; font-size: 12px; }
+.iochg > span:first-child { color: var(--muted); }
+.iochg s { color: var(--muted); }
+.ioerr { color: var(--crit); }
+@media (max-width: 760px) { .usertable .ulast { display: none; } .rolehead > span { display: none; } .nu2 { grid-template-columns: 1fr; } .usptab { padding: 6px 10px; } }
 .roles { display: inline-flex; gap: 4px; flex-wrap: wrap; }
 .roletog { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--panel); color: var(--muted); font-size: 12px; }
 .roletog.on { border-color: var(--n-accent); background: var(--n-accent-soft); color: var(--n-accent); font-weight: 700; }

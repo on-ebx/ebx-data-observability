@@ -186,7 +186,7 @@ public class SecurityConfig {
         // a user's own screen preferences: viewers may change them too
         a.requestMatchers("/api/v1/me/**").hasAnyRole(Role.any());
         // asking the AI for a summary (POST: it spends the token budget); viewers may
-        a.requestMatchers(HttpMethod.POST, "/api/v1/ai/summary", "/api/v1/ai/explain/*").hasAnyRole(Role.any());
+        a.requestMatchers(HttpMethod.POST, "/api/v1/ai/summary", "/api/v1/ai/explain/*", "/api/v1/ai/explain/tip/*").hasAnyRole(Role.any());
         a.requestMatchers(HttpMethod.GET, "/api/**").hasAnyRole(Role.any());
         a.requestMatchers("/api/**").hasRole("ADMIN");
         a.requestMatchers("/actuator/**").hasRole("ADMIN");

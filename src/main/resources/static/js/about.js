@@ -1,6 +1,7 @@
 /* About this service (administrators), in Configuration > Server and storage: the version, where it runs from, the
  * settings file, the folders, and the support details to copy. */
 import { $, api, dur, esc, ic, toast } from './core.js';
+import { refreshCfgViews } from './cfgviews.js';
 
 var about = null;
 
@@ -31,6 +32,7 @@ export function renderAbout() {
   // translated piece by piece: the words apart from the values
   $('aboutHead').innerHTML = '<b>' + esc(about.product + ' ' + about.version) + '</b> · <span>' + (about.edition === 'Full' ? 'Full edition' : 'Lite edition')
     + '</span> · <span>running for</span> ' + esc(dur(about.upSeconds));
+  refreshCfgViews();
   box.innerHTML =
     row('folder', 'Installed in', about.installedIn) +
     row('file', 'Settings file', about.settingsFile, ' <a href="#config" data-goto="file" class="small">Edit</a>') +

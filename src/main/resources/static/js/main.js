@@ -35,6 +35,7 @@ import { loadAbout, init as init_about } from './about.js';
 import { init as init_users } from './users.js';
 import { init as init_control } from './control.js';
 import { init as init_controlsetup } from './controlsetup.js';
+import { init as init_cfgviews } from './cfgviews.js';
 import { applyAreas, visibleTab } from './access.js';
 import { showPasswordChange } from './mypassword.js';
 import { init as init_fieldhints } from './fieldhints.js';
@@ -82,6 +83,7 @@ init_users();
 init_fieldhints();
 init_control();
 init_controlsetup();
+init_cfgviews();
 init_svcbar();
 
 /** The roles in the top bar: admin, operator, viewer (every role may view, so viewer only when it is the only one). */

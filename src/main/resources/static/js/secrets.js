@@ -4,6 +4,7 @@ import { loadConfig } from './config.js';
 import { loadFleet, renderWarnings } from './fleet.js';
 import { fact } from './detail.js';
 import { showPasswordRules } from './pwdrules.js';
+import { refreshCfgViews } from './cfgviews.js';
 
 // passwords: plain or encrypted
 // one password, set directly from its row: typed (encrypted in Encrypted mode) or a reference
@@ -71,6 +72,7 @@ export function loadSecrets() {
         '<td class="right" style="white-space:nowrap"><button class="' + (fix ? '' : 'secondary ') + 'small" type="button" data-secfix>' + ic(fix ? 'key' : 'edit', 'sm') + (fix ? 'Fix' : 'Change') + '</button></td></tr>';
     }).join('') : '<tr><td colspan="4" class="empty">No passwords configured</td></tr>';
     document.querySelectorAll('#secRows [data-secfix]').forEach(function (b) { b.onclick = function () { secEdit(b.closest('tr'), mode); }; });
+    refreshCfgViews();
   }).catch(function (e) { toast(e.message, true); });
 }
 

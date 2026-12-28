@@ -11,6 +11,7 @@ import { tipAttr, tipFor, tipText } from './tips.js';
 import { nBadge, pie3d, shareHue } from './uikit.js';
 import { disksBody } from './detaildisks.js';
 import { jvmBody, wireJvm } from './detailjvm.js';
+import { bulbTip, wireBulbs } from './tipbulb.js';
 
 // ------------------------------------------------------------------ drill-down for one environment
 /**
@@ -46,7 +47,7 @@ export var CHARTS = [
   ['Log disk used', 'disk_logs_used_percent', ' %']
 ];
 /** Space the repository database could give back (Full edition), from its statistics; nothing is cleaned by this service. */
-function reclaimBody(r) {
+function reclaimBody(r, id) {
   if (r.status === 'OFF') return '<div class="muted">' + esc(r.error || 'Not available for this database type') + '</div>';
   if (r.status !== 'OK') return '<div class="hint tcrit">' + esc(r.error || '') + '</div>';
   var rows = (r.tables || []).map(function (t) {
@@ -57,7 +58,7 @@ function reclaimBody(r) {
     '<div class="hint"><span>could be given back, estimated from the database statistics.</span></div>' +
     (rows ? '<div class="scrollx" style="margin-top:8px"><table><thead><tr><th>Table</th><th class="right">Size</th><th class="right">Could give back</th><th class="right">Dead rows</th><th>Last cleaned or analysed</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '') +
     (!rows ? '<div class="hint" style="margin-top:8px"><span>No EBX table has space worth giving back.</span></div>' : '') +
-    (rows && r.how ? '<div class="fix" style="margin-top:8px">' + ic('check', 'sm') + ' <span translate="no">' + esc(r.how) + '</span></div>' : '') +
+    (rows && r.how ? bulbTip(id, 'db-space', r.how, 'db-space') : '') +
     '<div class="hint" style="margin-top:6px"><span>This service only reads the statistics: it never cleans the database.</span></div>';
 }
 /** Hours as people say them, as the advice does: 45 min, 3 h, 2 days. */
@@ -352,7 +353,7 @@ function overviewSections(s) {
 
   if ((s.disks || []).length) sec('disks', 6, 'db', 'Disks', disksBody(s.disks, s.indexes));
   if (s.connections && (s.connections.dataSources || []).length) sec('connections', 6, 'db', 'Database connections', connectionsBody(s.connections));
-  if (s.reclaim) sec('dbspace', 6, 'layers', 'Database space', reclaimBody(s.reclaim));
+  if (s.reclaim) sec('dbspace', 6, 'layers', 'Database space', reclaimBody(s.reclaim, s.id));
   // microseconds when the service sends them, so a check under 1 ms reads 0.42 ms instead of 0 ms
   var micros = s.timingsMicros || {}, timings = {};
   Object.keys(s.timings || {}).forEach(function (k) { timings[k] = micros[k] !== undefined ? micros[k] / 1000 : s.timings[k]; });
@@ -449,6 +450,7 @@ export function renderDetail(id, scroll) {
   // handlers: plain assignments, so wiring again after a refresh never doubles them
   $('aiOne').onclick = function () { aiSummary(s.id, $('aiOneOut')); };
   wireAlerting(box, function () { loadFleet(); });
+  wireBulbs(box, showAiAnswer);
   if (tab === 'diag') wireDiag(s);
   else wireJvm(box);
   box.querySelectorAll('[data-dtab]').forEach(function (b) { b.onclick = function () { switchTab(s.id, b.dataset.dtab, b.dataset.dfocus); }; });

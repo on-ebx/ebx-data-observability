@@ -167,3 +167,72 @@ export function accInit(list, expand, shown) {
     expand.textContent = open ? 'Close all' : 'Open all';
   };
 }
+
+// ------------------------------------------------------------------ Standard or Advanced: what a tab shows
+/** Is this box of an Advanced part set to something else than its default (the placeholder, or data-default)? */
+function setAway(el) {
+  if (el.closest('.hidden')) return false;
+  if (el.type === 'checkbox' || el.type === 'radio') return el.dataset.default !== undefined && String(el.checked) !== el.dataset.default;
+  if (el.type === 'password' || el.type === 'hidden' || el.type === 'button') return false;
+  if (el.tagName === 'SELECT') return el.dataset.default !== undefined && el.value !== el.dataset.default;
+  var v = el.value.trim();
+  return v !== '' && v !== (el.placeholder || '').trim();
+}
+
+/**
+ * A Configuration tab that shows its essentials (Standard) or everything (Advanced). Only what is shown changes: nothing
+ * is saved, every tab opens in Standard, and values kept in Advanced parts stay as they are. Puts the header (choice,
+ * one-line hint, Open all) at the top of the pane; parts marked .nadv show in Advanced only, .std-only in Standard only.
+ * With a list of sections (.nacclist), they open one at a time and are numbered. The Advanced choice shows how many
+ * Advanced settings differ from their defaults, so nothing set there is out of sight without notice.
+ * o: { name, std, adv (hints), extra() (more Advanced settings in use, counted by the tab), summaries(), onMode(standard) }.
+ */
+export function viewPane(pane, o) {
+  pane.classList.add('vpane', 'std');
+  var hdr = document.createElement('div');
+  hdr.className = 'nhdr vhdr';
+  hdr.innerHTML = '<div class="nseg" role="radiogroup" aria-label="What this tab shows">' +
+    '<label><input type="radio" name="vm-' + esc(o.name) + '" value="standard" checked><span>Standard</span></label>' +
+    '<label title="Settings that differ from their defaults are counted here"><input type="radio" name="vm-' + esc(o.name) + '" value="advanced">' +
+    '<span>Advanced<b class="vcount hidden" translate="no"></b></span></label></div>' +
+    '<span class="hint std-only">' + o.std + '</span><span class="hint nadv">' + o.adv + '</span><span class="nfill"></span>' +
+    '<button type="button" class="link vexpand">Open all</button>';
+  pane.insertBefore(hdr, pane.firstChild);
+  var list = pane.querySelector('.nacclist'), expand = hdr.querySelector('.vexpand');
+  var shown = function () {
+    if (!list) return [];
+    var std = pane.classList.contains('std'), admin = !document.querySelector('.area-ro');
+    return Array.prototype.filter.call(list.children, function (d) {
+      return d.classList.contains('nacc') && !d.classList.contains('hidden') && !(std && d.classList.contains('nadv')) && !(d.classList.contains('admin-only') && !admin);
+    });
+  };
+  if (list) accInit(list, expand, shown); else expand.classList.add('hidden');
+  var count = function () {
+    var n = 0;
+    pane.querySelectorAll('.nadv input, .nadv select, .nadv textarea').forEach(function (el) { if (setAway(el)) n++; });
+    n += o.extra ? o.extra() : 0;
+    var b = hdr.querySelector('.vcount');
+    b.textContent = n ? String(n) : '';
+    b.classList.toggle('hidden', !n);
+  };
+  var refresh = function () {
+    if (list) {
+      var all = shown();
+      accRefresh(all);
+      if (all.length && !all.some(function (d) { return d.open; })) all[0].open = true;
+    }
+    if (o.summaries) o.summaries();
+    count();
+  };
+  hdr.addEventListener('change', function (e) {
+    if (e.target.name !== 'vm-' + o.name) return;
+    pane.classList.toggle('std', e.target.value !== 'advanced');
+    if (o.onMode) o.onMode(e.target.value !== 'advanced');
+    refresh();
+  });
+  var queued = false;
+  var later = function () { if (queued) return; queued = true; requestAnimationFrame(function () { queued = false; refresh(); }); };
+  pane.addEventListener('input', later);
+  pane.addEventListener('change', later);
+  return { refresh: refresh };
+}

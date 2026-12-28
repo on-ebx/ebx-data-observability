@@ -326,6 +326,12 @@ public class ApiController {
         return summary.explain(alertId);
     }
 
+    /** A tip of an environment's details explained by the AI (SummaryService.TIPS); viewers may ask, like the summary. */
+    @PostMapping("/ai/explain/tip/{tip}")
+    public Map<String, Object> explainTip(@PathVariable String tip, @RequestParam String instance) {
+        return summary.explainTip(tip, instance);
+    }
+
     @GetMapping("/me")
     public Map<String, Object> me(Authentication auth, HttpServletRequest req) {
         List<String> roles = auth.getAuthorities().stream().map(GrantedAuthority::getAuthority).toList();

@@ -17,7 +17,11 @@ export function show(tab) {
   tab = visibleTab(tab);
   state.tab = tab;
   document.body.dataset.tab = tab;
-  document.querySelectorAll('.sub a.tab').forEach(function (a) { a.classList.toggle('active', a.dataset.tab === tab); });
+  document.querySelectorAll('.sub a.tab').forEach(function (a) {
+    a.classList.toggle('active', a.dataset.tab === tab);
+    // on a narrow screen the bar scrolls sideways: keep the open tab in view
+    if (a.dataset.tab === tab && a.scrollIntoView) a.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
   ['overview', 'views', 'alerts', 'events', 'known', 'control', 'config'].forEach(function (v) { $('view-' + v).classList.toggle('hidden', v !== tab); });
   if (tab === 'views') loadViews();
   if (tab === 'alerts') loadAlerts();

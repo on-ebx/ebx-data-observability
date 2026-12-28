@@ -2,14 +2,16 @@
  * them and saves everything at once. Role toggles, on/off switches, a user's details and permission cells change on a
  * click; what differs from the saved value is highlighted, each section's tab shows a dot while it has changes, and
  * Undo puts it all back. The Users section counts users per role (a click filters on it) and has a search; adding a
- * user, a new password and deleting are done at once (userdlg.js). */
+ * user, a new password and deleting are done at once (userdlg.js). Standard shows the users; Advanced adds the
+ * Permissions section and the export and import of users (uikit.js viewPane). */
 import { $, ago, api, esc, ic, state, store, time, toast } from './core.js';
-import { avatar } from './uikit.js';
+import { avatar, viewPane } from './uikit.js';
 import { ROLES, defaultEdits, drawPermissions, permLegend, toggleFold, unfold } from './permissions.js';
 import { accessDialog, addUserDialog, deleteDialog, editUserDialog, passwordDialog } from './userdlg.js';
 import { importDialog } from './userio.js';
 
 var saved = null;
+var usersView = null;     // Standard or Advanced (uikit.js viewPane)
 var edits = { users: {}, perms: {} };
 var view = { section: store('obs.usp.section') === 'perms' ? 'perms' : 'users', q: '', filter: 'all' };
 
@@ -126,6 +128,7 @@ export function loadUsers() {
     saved = r[0];
     saved.permissions = r[1];
     drawAll();
+    usersView.refresh();
   }).catch(function (e) { toast(e.message, true); });
 }
 
@@ -204,7 +207,7 @@ function onUsersClick(e) {
 function frame() {
   return '<div class="accbar" id="accBar"><div class="usptabs" role="tablist">' +
     '<button type="button" role="tab" class="usptab" id="uspTabUsers" data-usec="users">' + ic('users', 'sm') + '<span>Users</span><span class="ncount" id="uspUsersN"></span></button>' +
-    '<button type="button" role="tab" class="usptab" id="uspTabPerms" data-usec="perms">' + ic('shield', 'sm') + '<span>Permissions</span></button></div>' +
+    '<button type="button" role="tab" class="usptab nadv" id="uspTabPerms" data-usec="perms">' + ic('shield', 'sm') + '<span>Permissions</span></button></div>' +
     '<div class="nfill"></div><span class="acccount" id="accCount"></span>' +
     '<button type="button" class="secondary" id="accUndo" disabled>' + ic('undo', 'sm') + 'Undo</button>' +
     '<button type="button" id="accSave" disabled>' + ic('check', 'sm') + 'Save changes</button></div>' +
@@ -212,8 +215,8 @@ function frame() {
     '<p class="hint uintro">Give each colleague their own user, so the audit trail says who did what.</p>' +
     '<div class="ustats" id="uspStats"></div>' +
     '<div class="utools"><span class="usearch">' + ic('search', 'sm') + '<input id="uspSearch" type="search" placeholder="Search by name or email" aria-label="Search by name or email" autocomplete="off" data-nosuggest></span>' +
-    '<div class="nfill"></div><a class="btn secondary-link" id="userExport" href="api/v1/admin/users/export" download>' + ic('download', 'sm') + 'Export</a>' +
-    '<button type="button" class="secondary" id="userImport">' + ic('upload', 'sm') + 'Import</button>' +
+    '<div class="nfill"></div><a class="btn secondary-link nadv" id="userExport" href="api/v1/admin/users/export" download>' + ic('download', 'sm') + 'Export</a>' +
+    '<button type="button" class="secondary nadv" id="userImport">' + ic('upload', 'sm') + 'Import</button>' +
     '<button type="button" id="userAdd">' + ic('plus', 'sm') + 'Add a user</button></div>' +
     '<div class="scrollx"><table class="ntable usertable"><thead><tr><th>User</th>' + ROLES.map(function (r) {
       return '<th class="rolec"><span class="rolehead role-' + r[0] + '">' + ic(r[2], 'sm') + '<span>' + esc(r[1]) + '</span></span></th>';
@@ -228,8 +231,13 @@ function frame() {
 /** Wiring done once at start (the frame, event handlers); main.js calls it. */
 export function init() {
   $('usersPane').innerHTML = frame();
-  showSection(view.section);
-  $('accBar').querySelector('.usptabs').addEventListener('click', function (e) { var b = e.target.closest('[data-usec]'); if (b) showSection(b.dataset.usec); });
+  // Standard on each visit: the users; Advanced adds Permissions (the section last chosen there) and export and import
+  usersView = viewPane($('usersPane'), { name: 'users', std: 'Who may sign in, and with which roles.', adv: 'Adds what each role may do, and the export and import of users.',
+    extra: function () { var d = saved ? defaultEdits(saved.permissions) : {}; return Object.keys(d).reduce(function (n, r) { return n + Object.keys(d[r]).length; }, 0); },
+    onMode: function (std) { showSection(std ? 'users' : view.last || 'users'); } });
+  view.last = view.section;
+  showSection('users');
+  $('accBar').querySelector('.usptabs').addEventListener('click', function (e) { var b = e.target.closest('[data-usec]'); if (b) { view.last = b.dataset.usec; showSection(b.dataset.usec); } });
   $('accSave').onclick = saveAll;
   $('accUndo').onclick = undo;
   $('userAdd').onclick = function () { addUserDialog(saved, loadUsers); };

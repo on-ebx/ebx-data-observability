@@ -18,14 +18,14 @@
 /* ---- icon badges and avatars */
 .nbadge { --nbm: color-mix(in srgb, var(--nb) 62%, #6B7280); flex: 0 0 auto; width: 34px; height: 34px; border-radius: 8px; box-sizing: border-box;
   display: inline-flex; align-items: center; justify-content: center; color: var(--nbm);
-  background: color-mix(in srgb, var(--nbm) 7%, #fff); border: 1px solid color-mix(in srgb, var(--nbm) 18%, #fff); }
+  background: color-mix(in srgb, var(--nbm) 7%, var(--panel)); border: 1px solid color-mix(in srgb, var(--nbm) 18%, var(--panel)); }
 .nbadge svg.i { color: var(--nbm); width: 19px; height: 19px; }
 .nbadge.sm { width: 24px; height: 24px; border-radius: 6px; }
 .nbadge.sm svg.i { width: 14px; height: 14px; }
 :is(h3, h4, summary, label) .nbadge.sm { margin-right: 4px; }
 .navatar { --nbm: color-mix(in srgb, var(--nb) 55%, #6B7280); flex: 0 0 auto; width: 36px; height: 36px; border-radius: 50%; box-sizing: border-box;
   display: inline-flex; align-items: center; justify-content: center; font: 700 13px var(--font); letter-spacing: .02em; color: var(--nbm);
-  background: color-mix(in srgb, var(--nbm) 9%, #fff); border: 1px solid color-mix(in srgb, var(--nbm) 22%, #fff); }
+  background: color-mix(in srgb, var(--nbm) 9%, var(--panel)); border: 1px solid color-mix(in srgb, var(--nbm) 22%, var(--panel)); }
 .navatar.sm { width: 28px; height: 28px; font-size: 11px; }
 
 /* ---- buttons, links and choices in this screen and its dialogs */
@@ -34,7 +34,7 @@
 :is(.nui, dialog.nwiz, dialog.nform, #myNotify, #myAction) button:not(.secondary):not(.danger):not(.link):not(.nsvcb):not(.naddtile):not(.nkind):not(.roletog):not(.permbtn):not(.usptab):not(.ustat):not(.roleic):hover:not(:disabled) {
   background: var(--n-accent-hover); border-color: var(--n-accent-hover); }
 :is(.nui, dialog.nwiz, dialog.nform, #myNotify, #myAction) button:not(.secondary):not(.danger):not(.link):not(.nsvcb):not(.naddtile):not(.nkind):not(.roletog):not(.permbtn):not(.usptab):not(.ustat):not(.roleic) svg.i { color: #fff; }
-:is(.nui, dialog.nform) button.danger { border-color: #D9B3B3; color: var(--n-crit); }
+:is(.nui, dialog.nform) button.danger { border-color: var(--k-d9b3b3); color: var(--n-crit); }
 :is(.nui, dialog.nform) button.danger svg.i { color: var(--n-crit); }
 :is(.nui, dialog.nform) button.link, .nui .nmail summary { color: var(--n-accent); }
 .nsvc, .npresets { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
@@ -60,7 +60,7 @@
   text-transform: none; letter-spacing: 0; }
 .ntog input { appearance: none; -webkit-appearance: none; flex: 0 0 auto; width: 36px; height: 20px; margin: 0; border-radius: 999px; position: relative;
   background: var(--input-border); cursor: pointer; transition: background .15s; }
-.ntog input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .15s; }
+.ntog input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--panel); transition: left .15s; }
 .ntog input:checked { background: var(--n-accent); }
 .ntog input:checked::after { left: 18px; }
 .ntog input:focus-visible { outline: 2px solid var(--n-accent); outline-offset: 2px; }
@@ -184,14 +184,14 @@ button.mynotify { margin-right: 6px; }
 /* ---- access: read-only areas, users, permissions, control plane (access.js, users.js, permissions.js, control*.js) */
 .ronote { margin: 0 0 10px; padding: 6px 10px; border-radius: 8px; background: var(--n-accent-soft); color: var(--n-accent); font-size: 13px; }
 .area-ro .admin-only, .area-ro button:not(.secondary):not(.small):not([data-read]) { display: none !important; }
-.area-ro :is(input, select, textarea):not([type=search]) { pointer-events: none; opacity: .7; }
+.area-ro::is(input, select, textarea):not([type=search]) { pointer-events: none; opacity: .7; }
 .top .mypwd { margin-left: 6px; }
 .ncard.off { opacity: .65; }
 .permtable td, .permtable th { padding: 4px 8px; white-space: nowrap; }
 .permtable tr.permsub td:first-child { padding-left: 22px; }
 .perm { font-size: 12px; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--line); min-width: 104px; }
 .perm.fixed { display: inline-block; border-style: dashed; color: var(--muted); }
-.perm-rw { background: #EAF4EE; }
+.perm-rw { background: var(--k-eaf4ee); }
 .perm-ro { background: var(--n-accent-soft); }
 .perm-hidden { background: var(--off-bg); color: var(--muted); }
 .ctlgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
@@ -210,11 +210,11 @@ button.mynotify { margin-right: 6px; }
 .cfgnav button.on svg.i { color: var(--sub); }
 @media (max-width: 1400px) { .cfgnav button:not(.on) .lbl { display: none; } .cfgnav button { padding: 8px 9px; } }
 /* ---- fields changed from the saved value, and suggestions */
-.chgfield, .chgval { box-shadow: 0 0 0 2px #E0A526 !important; background-color: #FFF7E3 !important; }
+.chgfield, .chgval { box-shadow: 0 0 0 2px #E0A526 !important; background-color: var(--k-fff7e3) !important; }
 label.chgfield { border-radius: 8px; }
 /* ---- Users and permissions: save bar, roles as icon toggles, on/off switch, permission icons */
 .accbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
-.accbar.dirty { border-color: #E0A526; background: #FFF7E3; }
+.accbar.dirty { border-color: #E0A526; background: var(--k-fff7e3); }
 .acccount { font-weight: 700; }
 .mode:has(input:checked) { border-color: var(--main); background: var(--main-soft); }
 .mode svg.i { margin-right: 4px; vertical-align: -2px; }
@@ -243,7 +243,7 @@ label.chgfield { border-radius: 8px; }
 .uwho { display: inline-flex; flex-direction: column; gap: 1px; border-radius: 6px; padding: 1px 4px; }
 .uline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .uwho .ntag { font-weight: 400; }
-.ntag.amber { background: #FFF1D0; color: #8A5A00; }
+.ntag.amber { background: var(--k-fff1d0); color: var(--k-8a5a00-t); }
 .usub { display: flex; flex-wrap: wrap; gap: 0 10px; color: var(--muted); font-size: 12px; }
 .usertable td.ulast, .usertable th.ulast { white-space: nowrap; color: var(--muted); font-size: 12px; }
 .usertable td.acts button { margin-left: 4px; }
@@ -263,7 +263,7 @@ label.chgfield { border-radius: 8px; }
 .efftable td.efflvl { white-space: nowrap; }
 .efftable td.efflvl > span { margin-left: 4px; }
 .efftable tr.perm-hidden td { color: var(--muted); }
-.chgnote { color: #8A5A00; }
+.chgnote { color: var(--k-8a5a00-t); }
 /* each role has its colour, everywhere: the users table, the counts, the dialogs */
 .role-admin { --rc: #5B4BDB; --rc-soft: #ECEAFD; }
 .role-operator { --rc: #C2620A; --rc-soft: #FDF0E3; }
@@ -285,7 +285,7 @@ dialog.nform.nwide { width: min(880px, 94vw); }
 .chip.iochip { background: var(--n-accent-soft); color: var(--n-accent); }
 .ioscroll { max-height: 40vh; overflow-y: auto; }
 .iotable td { padding: 4px 8px; vertical-align: top; }
-.iotable tr.io-error td { background: #FFF3F3; }
+.iotable tr.io-error td { background: var(--k-fff3f3); }
 .iochg { display: inline-flex; align-items: center; gap: 4px; margin-right: 12px; font-size: 12px; }
 .iochg > span:first-child { color: var(--muted); }
 .iochg s { color: var(--muted); }
@@ -302,17 +302,17 @@ dialog.nform.nwide { width: min(880px, 94vw); }
 .uname { display: inline-flex; align-items: center; gap: 8px; }
 .switch { position: relative; display: inline-block; width: 38px; height: 22px; margin: 0; cursor: pointer; }
 .switch input { opacity: 0; width: 0; height: 0; }
-.switch span { position: absolute; inset: 0; border-radius: 22px; background: #C9CCD6; transition: background .15s; }
-.switch span::before { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.switch span { position: absolute; inset: 0; border-radius: 22px; background: var(--k-c9ccd6); transition: background .15s; }
+.switch span::before { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; border-radius: 50%; background: var(--panel); transition: transform .15s; }
 .switch input:checked + span { background: var(--n-ok); }
 .switch input:checked + span::before { transform: translateX(16px); }
 .switch input:disabled + span { opacity: .5; cursor: not-allowed; }
 .permseg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .permbtn { border: 0; border-radius: 0; padding: 4px 8px; background: var(--panel); color: var(--muted); min-width: 0; }
 .permbtn + .permbtn { border-left: 1px solid var(--line); }
-.permbtn.on.perm-rw { background: #DDEFE3; color: var(--n-ok); }
+.permbtn.on.perm-rw { background: var(--k-ddefe3); color: var(--n-ok); }
 .permbtn.on.perm-ro { background: var(--n-accent-soft); color: var(--n-accent); }
-.permbtn.on.perm-hidden { background: #ECEDF1; color: #555A66; }
+.permbtn.on.perm-hidden { background: var(--k-ecedf1); color: var(--k-555a66-t); }
 .permbtn.on svg.i { color: inherit; }
 .permbtn.on { box-shadow: inset 0 -2px 0 currentColor; font-weight: 700; }
 .permfix { display: inline-flex; padding: 4px 8px; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); }
@@ -324,8 +324,8 @@ dialog.nform.nwide { width: min(880px, 94vw); }
 .pwdrules li.ok, .pwdrules li.ok svg.i { color: var(--n-ok); }
 .pwdrules li.bad, .pwdrules li.bad svg.i { color: var(--n-crit); font-weight: 700; }
 .pwdrules li.ok span { text-decoration: none; }
-input.pwdbad { border-color: var(--n-crit) !important; box-shadow: 0 0 0 2px #F3D6D6; }
-input.pwdok { border-color: var(--n-ok) !important; box-shadow: 0 0 0 2px #D6EEDD; }
+input.pwdbad { border-color: var(--n-crit) !important; box-shadow: 0 0 0 2px var(--k-f3d6d6); }
+input.pwdok { border-color: var(--n-ok) !important; box-shadow: 0 0 0 2px var(--k-d6eedd); }
 /* ---- the terminal of a control-plane run (control.js) */
 .termbox { margin-top: 6px; }
 .termbox summary { cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--n-accent); }
@@ -352,7 +352,7 @@ input.pwdok { border-color: var(--n-ok) !important; box-shadow: 0 0 0 2px #D6EED
 .logdot.off { background: var(--muted); }
 .logwrap.on { border-color: var(--n-accent); color: var(--n-accent); }
 .loghits { flex: 0 0 auto; }
-.logterm mark { background: #F2C94C; color: #0F1420; border-radius: 2px; padding: 0 1px; }
+.logterm mark { background: var(--k-f2c94c); color: var(--k-0f1420-t); border-radius: 2px; padding: 0 1px; }
 .logsplit.nowrap .logterm { white-space: pre; word-break: normal; }
 .loglines { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; }
 .loglines select { width: auto; }
@@ -459,7 +459,7 @@ body.has-svcbar { padding-bottom: 44px; }
 .vpane .nacts .hint { margin: 0; }
 
 /* ---- a tip behind a bulb (js/tipbulb.js) */
-.bulb { margin-top: 10px; border: 1px solid #EBD9B4; border-radius: 10px; background: #FFFBF2; }
+.bulb { margin-top: 10px; border: 1px solid var(--k-ebd9b4); border-radius: 10px; background: var(--k-fffbf2); }
 .bulbbtn { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer; border-radius: 10px;
   font-weight: 700; font-size: 13px; color: var(--nb-amber); }
 .bulbbtn:focus-visible { outline: 2px solid var(--nb-amber); outline-offset: -2px; }

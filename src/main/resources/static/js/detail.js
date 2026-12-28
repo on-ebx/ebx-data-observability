@@ -35,7 +35,7 @@ export function fact(icon, k, v) { return '<span class="ic">' + ic(icon, 'sm') +
 function ring(p, label, sub, tip) {
   var known = p !== null && p !== undefined;
   return '<div class="gauge"' + tipAttr(tip) + '>' + pie3d(known ? p : 0) + '<div>' +
-    '<div class="gv"><span class="dkpct" style="color:' + (known ? 'hsl(' + shareHue(p) + ',65%,36%)' : 'var(--muted)') + '">' + (known ? pct(p) : '-') + '</span> ' +
+    '<div class="gv"><span class="dkpct" style="color:' + (known ? 'hsl(' + shareHue(p) + ',65%,var(--pct-l))' : 'var(--muted)') + '">' + (known ? pct(p) : '-') + '</span> ' +
     '<span>' + esc(label) + '</span></div><div class="gl">' + sub + '</div></div></div>';
 }
 export var CHARTS = [
@@ -351,7 +351,7 @@ function overviewSections(s) {
     }
   }
 
-  if ((s.disks || []).length) sec('disks', 6, 'db', 'Disks', disksBody(s.disks, s.indexes));
+  if ((s.disks || []).length) sec('disks', 6, 'db', 'Disks', disksBody(s.disks, s.indexes, s.folderSizes, s.id));
   if (s.connections && (s.connections.dataSources || []).length) sec('connections', 6, 'db', 'Database connections', connectionsBody(s.connections));
   if (s.reclaim) sec('dbspace', 6, 'layers', 'Database space', reclaimBody(s.reclaim, s.id));
   // microseconds when the service sends them, so a check under 1 ms reads 0.42 ms instead of 0 ms

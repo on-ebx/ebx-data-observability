@@ -1,0 +1,152 @@
+/* Themes: Light (the EBX look, app.css and uikit.css) and Dark, chosen per person in the top bar (System follows the
+ * computer). theme.js sets <html data-theme="light|dark"> before the page is drawn. The --k-* colours are the fixed
+ * tints of app.css and uikit.css, each with its dark twin (same hue); new colours go in a variable, never as a literal. */
+:root {
+  --k-0b6e99-t: #0b6e99;
+  --k-0f7a5a-t: #0f7a5a;
+  --k-1a56b8-t: #1A56B8;
+  --k-1f4fbf-t: #1f4fbf;
+  --k-3f5f9f-t: #3f5f9f;
+  --k-555a66-t: #555A66;
+  --k-8a5a00-t: #8A5A00;
+  --k-a3500d-t: #a3500d;
+}
+:root { color-scheme: light; --pie-empty: #E3E7EE; --pie-edge: #C9CFDA; --pie-side: #B9C0CD; --pct-l: 36%; }
+:root {
+  --k-0f1420-t: #0F1420;
+  --k-145c40-t: #145C40;
+  --k-1e1e2a-t: #1e1e2a;
+  --k-8a2be2-t: #8a2be2;
+  --k-b9b9c6: #B9B9C6;
+  --k-bfe3c6: #BFE3C6;
+  --k-c9ccd6: #C9CCD6;
+  --k-d0d0d0: #D0D0D0;
+  --k-d4dbfa: #D4DBFA;
+  --k-d6eedd: #D6EEDD;
+  --k-d9b3b3: #D9B3B3;
+  --k-d9c4ff: #D9C4FF;
+  --k-dcd8ee: #DCD8EE;
+  --k-ddefe3: #DDEFE3;
+  --k-e2d2ff: #E2D2FF;
+  --k-e5e7eb: #e5e7eb;
+  --k-e7e6f0: #E7E6F0;
+  --k-e8f0fe: #E8F0FE;
+  --k-eaf4ee: #EAF4EE;
+  --k-ebd9b4: #EBD9B4;
+  --k-ecedf1: #ECEDF1;
+  --k-eeeef2: #EEEEF2;
+  --k-eef: #EEF;
+  --k-eef9ff: #EEF9FF;
+  --k-f0c9a0: #F0C9A0;
+  --k-f0f0f4: #F0F0F4;
+  --k-f2c94c: #F2C94C;
+  --k-f3d6d6: #F3D6D6;
+  --k-f3dca8: #F3DCA8;
+  --k-f3faf4: #F3FAF4;
+  --k-f5c2cb: #F5C2CB;
+  --k-f5eeff: #F5EEFF;
+  --k-f6f6f9: #F6F6F9;
+  --k-f7f2ff: #F7F2FF;
+  --k-f7f7fa: #F7F7FA;
+  --k-faf8ff: #FAF8FF;
+  --k-fafafc: #FAFAFC;
+  --k-fafafd: #FAFAFD;
+  --k-fbfbfd: #fbfbfd;
+  --k-fff1d0: #FFF1D0;
+  --k-fff3f3: #FFF3F3;
+  --k-fff7e3: #FFF7E3;
+  --k-fff8f0: #FFF8F0;
+  --k-fffbf2: #FFFBF2;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --k-0b6e99-t: #ABD5E7;
+  --k-0f7a5a-t: #B2E9D8;
+  --k-1a56b8-t: #9FB9E3;
+  --k-1f4fbf-t: #9BB0E2;
+  --k-3f5f9f-t: #A3B5DA;
+  --k-555a66-t: #BFC3CA;
+  --k-8a5a00-t: #E9D6B2;
+  --k-a3500d-t: #E6C3A8;
+  --pie-empty: #2A2D38; --pie-edge: #3D4150; --pie-side: #4A4F60; --pct-l: 68%;
+  --main: #A274FF; --main-soft: #2A2142;
+  --header: #15161F; --header-text: #ECECF3;
+  --sub: #0B0B22; --sub-text: #FFFFFF;
+  --btn: #4FE3A3; --btn-text: #06140E; --btn-border: #2F7D6B;
+  --workspace: #0E0F15; --panel: #181922; --line: #2C2D3B; --label: #8D8DA0; --text: #E6E6EE; --muted: #A3A3B6; --input-border: #3B3C4C;
+  --blue: #8C86FF;
+  --ok: #3CCB8F; --ok-bg: #11291E; --warn: #F0A43A; --warn-bg: #2E230F; --crit: #FF6B7C; --crit-bg: #361419;
+  --off: #8E8E9E; --off-bg: #24252F; --info: #9DA8F2; --info-bg: #1B2040;
+  --c-mem: #60A5FA; --c-cpu: #FB923C; --c-db: #2DD4BF; --c-server: #8B93F8; --c-file: #94A3B8; --c-time: #22D3EE;
+  --c-net: #38BDF8; --c-ai: #E879F9; --c-chart: #A78BFA; --c-coffee: #D4A73A;
+  --nb-blue: #7FA6E6; --nb-indigo: #9196E0; --nb-violet: #B08BE0; --nb-cyan: #5CB8C9; --nb-teal: #5DBFB2; --nb-green: #6CC08E;
+  --nb-amber: #D9A24A; --nb-orange: #E08E62; --nb-rose: #E07A8E; --nb-pink: #DA82AC; --nb-magenta: #C17FC9; --nb-slate: #9AA3B5;
+  --n-accent: #6584B8; --n-accent-hover: #7A97C8; --n-accent-soft: #1E2636; --n-accent-line: #3A4A64; --n-ok: #7FB08A;
+  --n-crit: #D98080; --n-warn: #C9A55A; --n-row: #1C1D27;
+  --k-0f1420-t: #D1D8E9;
+  --k-145c40-t: #B9EBD7;
+  --k-1e1e2a-t: #D3D3DF;
+  --k-8a2be2-t: #B88FDE;
+  --k-b9b9c6: #4A4A5A;
+  --k-bfe3c6: #295D33;
+  --k-c9ccd6: #3B3F4E;
+  --k-d0d0d0: #444444;
+  --k-d4dbfa: #1B2346;
+  --k-d6eedd: #1F4B2C;
+  --k-d9b3b3: #663333;
+  --k-d9c4ff: #2E1D4D;
+  --k-dcd8ee: #271F48;
+  --k-ddefe3: #20432B;
+  --k-e2d2ff: #291A44;
+  --k-e5e7eb: #292E36;
+  --k-e7e6f0: #242238;
+  --k-e8f0fe: #152237;
+  --k-eaf4ee: #1D3727;
+  --k-ebd9b4: #634F26;
+  --k-ecedf1: #242630;
+  --k-eeeef2: #23232E;
+  --k-eef: #131333;
+  --k-eef9ff: #132833;
+  --k-f0c9a0: #6C4C29;
+  --k-f0f0f4: #21212D;
+  --k-f2c94c: #9F873C;
+  --k-f3d6d6: #491C1C;
+  --k-f3dca8: #665227;
+  --k-f3faf4: #153219;
+  --k-f5c2cb: #542029;
+  --k-f5eeff: #201333;
+  --k-f6f6f9: #1C1C29;
+  --k-f7f2ff: #1E1231;
+  --k-f7f7fa: #1A1A29;
+  --k-faf8ff: #19112D;
+  --k-fafafc: #181827;
+  --k-fafafd: #12122C;
+  --k-fbfbfd: #141429;
+  --k-fff1d0: #46391A;
+  --k-fff3f3: #301212;
+  --k-fff7e3: #3A3016;
+  --k-fff8f0: #322313;
+  --k-fffbf2: #312712;
+}
+
+/* the coloured icon badges: their icon mixes with a light grey on a dark page, not with the grey of the light page */
+:root[data-theme="dark"] .nbadge { --nbm: color-mix(in srgb, var(--nb) 72%, #9AA3B5); }
+
+/* the picker in the top bar (js/themepick.js) */
+.themeseg { display: inline-flex; border: 1px solid var(--input-border); border-radius: 8px; overflow: hidden; }
+.themeb { all: unset; box-sizing: border-box; width: 30px; height: 28px; display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer; color: var(--muted); }
+.themeb + .themeb { border-left: 1px solid var(--input-border); }
+.themeb:hover { color: var(--text); background: var(--main-soft); }
+.themeb[aria-checked="true"] { color: var(--main); background: var(--main-soft); }
+.themeb:focus-visible { outline: 2px solid var(--main); outline-offset: -2px; }
+@media (max-width: 760px) { .theme-slot { display: none; } }
+
+/* the white ON EBX logo on the dark top bar (content on an image: Chrome, Edge and Safari) */
+:root[data-theme="dark"] .top .brand { content: url(images/on-ebx-logo-white.svg); }
+:root[data-theme="dark"] .top .divider { background: var(--line); }
+
+/* the open Configuration tab is drawn in the colour of the tab bar, nearly black: on a dark page, the accent instead */
+:root[data-theme="dark"] .cfgnav button.on, :root[data-theme="dark"] .cfgnav button.on svg.i { color: var(--main); border-bottom-color: var(--main); }
+:root[data-theme="dark"] :is(.tip, .toast) { border: 1px solid var(--line); background: #262838; }

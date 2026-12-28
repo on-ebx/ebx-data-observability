@@ -277,6 +277,9 @@ public class ApiController {
     // ---------------------------------------------------------------- the signed-in user's Overview layout
     static final String LAYOUT = "overview-layout";
     static final int MAX_LAYOUT = 64 * 1024;
+    static final String THEME = "theme";
+    /** The themes a person may choose: System follows the computer (the default), Light, Dark. */
+    static final List<String> THEMES = List.of("system", "light", "dark");
 
     /** The saved layout of the signed-in user ({} when none: the default layout). */
     @GetMapping(value = "/me/layout", produces = "application/json")
@@ -361,7 +364,23 @@ public class ApiController {
         out.put("signOut", canSignOut(req));
         // My notifications is part of the advanced notification settings
         out.put("notifyMode", config.get().getNotify().advanced() ? ObsConfig.Notify.ADVANCED : ObsConfig.Notify.STANDARD);
+        String theme = store.pref(auth.getName(), THEME);
+        out.put("theme", theme != null && THEMES.contains(theme) ? theme : "system");
         return out;
+    }
+
+    /** Saves the theme of the signed-in person (every role: it only changes their own screen). */
+    @PutMapping(value = "/me/theme", consumes = "application/json")
+    public Map<String, Object> saveTheme(@RequestBody Map<String, Object> body, Authentication auth) {
+        if (auth == null) {
+            throw new IllegalArgumentException("Sign in first.");
+        }
+        Object theme = body == null ? null : body.get("theme");
+        if (!(theme instanceof String t) || !THEMES.contains(t)) {
+            throw new IllegalArgumentException("Choose the theme system, light or dark.");
+        }
+        store.savePref(auth.getName(), THEME, t);
+        return Map.of("theme", t);
     }
 
     /**

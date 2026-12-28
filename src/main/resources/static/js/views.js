@@ -147,7 +147,7 @@ function drawMulti(svg, series, minutes, unit) {
   svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
   var all = [];
   series.forEach(function (s) { s.pts.forEach(function (p) { if (p[0] >= x0) all.push(p[1]); }); });
-  if (!all.length) { svg.innerHTML = '<text x="' + W / 2 + '" y="' + H / 2 + '" text-anchor="middle" fill="#909090" font-size="11">no data in this window</text>'; svg._series = null; return; }
+  if (!all.length) { svg.innerHTML = '<text x="' + W / 2 + '" y="' + H / 2 + '" text-anchor="middle" style="fill:var(--label)" font-size="11">no data in this window</text>'; svg._series = null; return; }
   var yMax = Math.max.apply(null, all) * 1.15 || 1;
   var X = function (t) { return padL + (t - x0) / (now - x0) * (W - padL - padR); };
   var Y = function (val) { return H - padB - val / yMax * (H - padB - padT); };
@@ -155,13 +155,13 @@ function drawMulti(svg, series, minutes, unit) {
   for (var k = 0; k <= 3; k++) {
     var val = yMax * k / 3, y = Y(val);
     g += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + y.toFixed(1) + '" y2="' + y.toFixed(1) + '" stroke="#EEEEF2"/>' +
-      '<text x="' + (padL - 6) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="end" font-size="10" fill="#909090">' + (val >= 100 ? Math.round(val) : Math.round(val * 10) / 10) + '</text>';
+      '<text x="' + (padL - 6) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="end" font-size="10" style="fill:var(--label)">' + (val >= 100 ? Math.round(val) : Math.round(val * 10) / 10) + '</text>';
   }
   var ticks = W < 360 ? 3 : 5;
   for (var m = 0; m <= ticks; m++) {
     var tt = x0 + (now - x0) * m / ticks, dt = new Date(tt);
     var lab = minutes > 1440 ? dt.toLocaleDateString() : dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    g += '<text x="' + X(tt).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="' + (m === 0 ? 'start' : m === ticks ? 'end' : 'middle') + '" font-size="10" fill="#909090">' + lab + '</text>';
+    g += '<text x="' + X(tt).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="' + (m === 0 ? 'start' : m === ticks ? 'end' : 'middle') + '" font-size="10" style="fill:var(--label)">' + lab + '</text>';
   }
   series.forEach(function (s) {
     var pts = s.pts.filter(function (p) { return p[0] >= x0; });

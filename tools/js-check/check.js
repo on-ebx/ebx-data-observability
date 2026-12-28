@@ -102,7 +102,7 @@ else {
 }
 // every text a person sees in these modules has a translation key: its words are an English text in messages.properties,
 // whole or as the fixed part of a text with {0} (the screens translate text nodes, titles and placeholders by these)
-const TRANSLATED = ['access.js', 'users.js', 'userdlg.js', 'userio.js', 'permissions.js', 'mypassword.js', 'fieldhints.js', 'pwdrules.js', 'ctllogs.js', 'ctllogzip.js', 'ctllogfind.js', 'ctllogfeed.js', 'svcbar.js', 'actionform.js', 'control.js', 'controlsetup.js', 'alerting.js', 'uikit.js', 'datahealth.js', 'settings.js', 'notifyflow.js', 'notifyroutes.js', 'notifywizard.js', 'notifyplus.js', 'notifytimes.js', 'notifytools.js', 'mynotify.js', 'diagnostics.js', 'diagthreads.js', 'diaglogs.js', 'diaghist.js', 'detaildisks.js', 'detailjvm.js', 'cfgviews.js', 'tipbulb.js'];
+const TRANSLATED = ['access.js', 'users.js', 'userdlg.js', 'userio.js', 'permissions.js', 'mypassword.js', 'fieldhints.js', 'pwdrules.js', 'ctllogs.js', 'ctllogzip.js', 'ctllogfind.js', 'ctllogfeed.js', 'svcbar.js', 'actionform.js', 'control.js', 'controlsetup.js', 'alerting.js', 'uikit.js', 'datahealth.js', 'settings.js', 'notifyflow.js', 'notifyroutes.js', 'notifywizard.js', 'notifyplus.js', 'notifytimes.js', 'notifytools.js', 'mynotify.js', 'diagnostics.js', 'diagthreads.js', 'diaglogs.js', 'diaghist.js', 'detaildisks.js', 'detailjvm.js', 'cfgviews.js', 'tipbulb.js', 'themepick.js'];
 const NOT_TEXT = new Set(['Enter', 'Escape', 'Tab', 'ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown']);
 const en = fs.readFileSync(path.join(__dirname, '../../src/main/resources/static/i18n/messages.properties'), 'utf8')
   .split(/\r?\n/).filter(l => l.startsWith('ui.') && l.includes('=')).map(l => l.slice(l.indexOf('=') + 1).trim());
@@ -123,6 +123,20 @@ const AI_NOTE = 'The answer comes from an external AI service and can contain mi
 if (!/function showAiAnswer[\s\S]*aidisclaimer[\s\S]*?\n}/.test(fs.readFileSync(path.join(dir, 'detail.js'), 'utf8'))
     || !fs.readFileSync(path.join(dir, 'detail.js'), 'utf8').includes(AI_NOTE)) bad('detail.js: showAiAnswer no longer adds the reminder under an AI answer');
 if (!known.has(AI_NOTE)) bad('messages.properties: the reminder under an AI answer has no translation key');
+
+// themes (themes.css): a page background or a dark text written as a fixed colour would stay light or dark in the other
+// theme; such colours go in a variable of themes.css with their dark twin
+for (const css of ['app.css', 'uikit.css']) {
+  const lines = fs.readFileSync(path.join(__dirname, '../../src/main/resources/static', css), 'utf8').split(/\r?\n/);
+  const lum = h => { h = h.length === 4 ? h.slice(1).split('').map(c => c + c).join('') : h.slice(1);
+    const [r, g, b] = [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16) / 255); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  lines.forEach((l, i) => {
+    for (const m of l.matchAll(/(?<![\w-])(background(?:-color)?|color)\s*:\s*(#[0-9A-Fa-f]{6}|#[0-9A-Fa-f]{3})\s*[;}!]/g)) {
+      const light = lum(m[2]) >= 0.72, dark = lum(m[2]) < 0.42;
+      if ((m[1] !== 'color' && light) || (m[1] === 'color' && dark)) bad(css + ':' + (i + 1) + ': ' + m[0].trim() + ' does not follow the theme: use a variable of themes.css');
+    }
+  });
+}
 
 // the translation of whole screens (fields.js), run here with a stand-in for the browser: a sentence is translated as a
 // whole, and a short text with values on both sides ("{0} of {1}", for "13 MB of 1.5 GB") never cuts up a sentence

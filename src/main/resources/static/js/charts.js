@@ -34,7 +34,7 @@ function drawChart(svg, pts, minutes, unit, big, fit) {
   var now = Date.now(), x0 = now - minutes * 60000;
   var main = drawChart.main || getComputedStyle(document.documentElement).getPropertyValue('--main').trim() || '#7F17FF';
   svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
-  if (!pts || !pts.length) { svg.innerHTML = '<text x="' + W / 2 + '" y="' + H / 2 + '" text-anchor="middle" fill="#909090" font-size="11">no data in this window</text>'; return; }
+  if (!pts || !pts.length) { svg.innerHTML = '<text x="' + W / 2 + '" y="' + H / 2 + '" text-anchor="middle" style="fill:var(--label)" font-size="11">no data in this window</text>'; return; }
   var ys = pts.map(function (p) { return p[1]; });
   var yMin = 0, yMax = Math.max.apply(null, ys) * 1.15 || 1;
   if (fit) {
@@ -50,12 +50,12 @@ function drawChart(svg, pts, minutes, unit, big, fit) {
   if (big) {
     for (var k = 0; k <= 4; k++) {
       var v = yMin + (yMax - yMin) * k / 4, y = Y(v);
-      g += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + y + '" y2="' + y + '" stroke="#EEEEF2"/><text x="' + (padL - 6) + '" y="' + (y + 4) + '" text-anchor="end" font-size="11" fill="#909090">' + (v >= 100 ? Math.round(v) : v.toFixed(1)) + '</text>';
+      g += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + y + '" y2="' + y + '" style="stroke:var(--k-eeeef2)"/><text x="' + (padL - 6) + '" y="' + (y + 4) + '" text-anchor="end" font-size="11" style="fill:var(--label)">' + (v >= 100 ? Math.round(v) : v.toFixed(1)) + '</text>';
     }
     for (var m = 0; m <= 6; m++) {
       var tt = x0 + (now - x0) * m / 6, xx = X(tt), dt = new Date(tt);
       var lab = minutes > 1440 ? dt.toLocaleDateString() : dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      g += '<text x="' + xx + '" y="' + (H - 6) + '" text-anchor="middle" font-size="11" fill="#909090">' + lab + '</text>';
+      g += '<text x="' + xx + '" y="' + (H - 6) + '" text-anchor="middle" font-size="11" style="fill:var(--label)">' + lab + '</text>';
     }
   }
   svg.innerHTML = g + (first ? '<path d="' + line + ' L' + X(last[0]).toFixed(1) + ' ' + (H - padB) + ' L' + X(first[0]).toFixed(1) + ' ' + (H - padB) + ' Z" fill="' + main + '" fill-opacity=".10"/>' : '') +

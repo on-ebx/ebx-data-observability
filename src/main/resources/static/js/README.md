@@ -5,6 +5,7 @@ The dashboard and configuration screens are written as native ES modules, one fi
 | File | Area |
 |---|---|
 | `main.js` | Starts the page: calls each area's `init()`, then loads the user, layout and fleet |
+| `themepick.js` | The System / Light / Dark buttons of the top bar; the choice is saved per person (`PUT /api/v1/me/theme`). The theme itself is set by `/theme.js` (a plain script in `<head>`, before the page is drawn) and its colours are in `/themes.css` |
 | `core.js` | Shared `state`, `$`, `api()`, `appBase()`, `toast()`, escaping, chips and icons, durations and sizes, the EBX license and start-up texts |
 | `layout.js` | Overview layout: presets, sections, order, card sizes, drag and resize, hiding and showing tiles, charts and frames; frame refresh (`patch`, `swap`, `morph`) |
 | `shell.js` | Zoom, theme, navigation between views (`show`) |

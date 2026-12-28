@@ -40,9 +40,9 @@ export function pie3d(p) {
   var deg = 360 * f, D = 8;
   var out = '<svg class="dk3d" viewBox="0 0 60 42" aria-hidden="true">' +
     // the whole pie: its edge, then its top (free share)
-    '<path d="M4,19 v' + D + ' A26,13 0 0 0 56,' + (19 + D) + ' v-' + D + ' Z" fill="#B9C0CD"/>' +
-    '<ellipse cx="30" cy="' + (19 + D) + '" rx="26" ry="13" fill="#B9C0CD"/>' +
-    '<ellipse cx="30" cy="19" rx="26" ry="13" fill="#E3E7EE" stroke="#C9CFDA" stroke-width=".8"/>';
+    '<path d="M4,19 v' + D + ' A26,13 0 0 0 56,' + (19 + D) + ' v-' + D + ' Z" style="fill:var(--pie-side)"/>' +
+    '<ellipse cx="30" cy="' + (19 + D) + '" rx="26" ry="13" style="fill:var(--pie-side)"/>' +
+    '<ellipse cx="30" cy="19" rx="26" ry="13" style="fill:var(--pie-empty);stroke:var(--pie-edge)" stroke-width=".8"/>';
   if (f >= 0.999) {
     out += '<path d="M4,19 v' + D + ' A26,13 0 0 0 56,' + (19 + D) + ' v-' + D + ' Z" fill="' + side + '"/>' +
       '<ellipse cx="30" cy="19" rx="26" ry="13" fill="' + top + '"/>';

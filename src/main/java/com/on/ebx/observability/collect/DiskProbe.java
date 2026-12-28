@@ -26,6 +26,7 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -83,11 +84,15 @@ public class DiskProbe {
     private final Map<String, Integer> slowInARow = new ConcurrentHashMap<>();
     private final Map<String, Long> lastRun = new ConcurrentHashMap<>();
     private final Map<String, List<Snapshot.Disk>> last = new ConcurrentHashMap<>();
-    /** The EBX 6 index folders (indexes*) are measured this often: a walk of their files, never on the check's thread. */
+    /**
+     * The EBX folders (their whole size, and the EBX 6 index folders indexes* of the repository) are measured this often:
+     * one walk of their files per folder, never on the check's thread.
+     */
     static final Duration INDEX_EVERY = Duration.ofMinutes(30);
-    /** The walk stops after this many files (the size is then "at least"), so a huge or slow share is never walked for long. */
-    static final int INDEX_MAX_FILES = 500_000;
+    /** A walk stops after this many files (the size is then "at least"), so a huge or slow share is never walked for long. */
+    static final int FOLDER_MAX_FILES = 1_000_000;
     private final Map<String, Snapshot.Indexes> indexes = new ConcurrentHashMap<>();
+    private final Map<String, List<Snapshot.FolderSize>> sizes = new ConcurrentHashMap<>();
     private final Map<String, Long> indexAt = new ConcurrentHashMap<>();
     private final Set<String> indexRunning = ConcurrentHashMap.newKeySet();
 
@@ -127,12 +132,13 @@ public class DiskProbe {
 
     /**
      * The size of the EBX 6 index folders of the repository (indexes*): the last measure at once (null before the first
-     * one, or when there are none, as with other EBX versions), and a new walk started in the background when due.
+     * one, or when there are none, as with other EBX versions), and a new walk of the folders started in the background
+     * when due (it also measures the folders' own size, folderSizes).
      */
     public Snapshot.Indexes indexes(ObsConfig.Instance in) {
-        String repo = repositoryDir(in);
+        List<Folder> folders = folders(in);
         String id = in.getId();
-        if (repo == null) {
+        if (folders.isEmpty()) {
             return null;
         }
         Long at = indexAt.get(id);
@@ -142,14 +148,7 @@ public class DiskProbe {
             try {
                 pool.submit(() -> {
                     try {
-                        Snapshot.Indexes r = indexSize(Path.of(repo), INDEX_MAX_FILES);
-                        if (r == null) {
-                            indexes.remove(id);
-                        } else {
-                            indexes.put(id, r);
-                        }
-                    } catch (Exception e) {
-                        LOG.debug("Index folders of {} not measured: {}", id, e.toString());
+                        measureSizes(id, folders);
                     } finally {
                         indexRunning.remove(id);
                     }
@@ -162,43 +161,87 @@ public class DiskProbe {
         return indexes.get(id);
     }
 
+    /** The size of each EBX folder of an environment (repository, logs), from the last walk; empty before the first. */
+    public List<Snapshot.FolderSize> folderSizes(ObsConfig.Instance in) {
+        return sizes.getOrDefault(in.getId(), List.of());
+    }
+
+    /** One walk per folder: its whole size, and for the repository the part in its index folders. */
+    private void measureSizes(String id, List<Folder> folders) {
+        List<Snapshot.FolderSize> out = new ArrayList<>();
+        Snapshot.Indexes ix = null;
+        for (Folder f : folders) {
+            try {
+                Walk w = walk(f.kind(), f.dir(), FOLDER_MAX_FILES);
+                out.add(w.folder());
+                if (REPOSITORY.equals(f.kind())) {
+                    ix = w.indexes();
+                }
+            } catch (Exception e) {
+                LOG.debug("Folder {} of {} not measured: {}", f.kind(), id, e.toString());
+            }
+        }
+        sizes.put(id, List.copyOf(out));
+        if (ix == null) {
+            indexes.remove(id);
+        } else {
+            indexes.put(id, ix);
+        }
+    }
+
+    /** A folder walked once: its whole size, and the part in the indexes* folders right under it (null: none). */
+    record Walk(Snapshot.FolderSize folder, Snapshot.Indexes indexes) { }
+
     /** The indexes* folders directly under the repository folder, walked and added up; null when there are none. */
     static Snapshot.Indexes indexSize(Path repo, int maxFiles) throws IOException {
+        return walk(REPOSITORY, repo, maxFiles).indexes();
+    }
+
+    /**
+     * Walks a folder and adds up the size of its files, stopping after maxFiles files (then approximate); for the
+     * repository, the files under its indexes* folders are added up apart too.
+     */
+    static Walk walk(String kind, Path root, int maxFiles) throws IOException {
         long t0 = System.nanoTime();
-        List<Path> dirs = new ArrayList<>();
-        try (DirectoryStream<Path> ds = Files.newDirectoryStream(repo, p -> Files.isDirectory(p) && p.getFileName().toString().startsWith("indexes"))) {
-            ds.forEach(dirs::add);
-        }
-        if (dirs.isEmpty()) {
-            return null;
-        }
-        long[] bytes = {0};
-        long[] files = {0};
+        long[] bytes = {0, 0};   // all files, index files
+        long[] files = {0, 0};
+        Set<Path> indexDirs = new HashSet<>();
         boolean[] cut = {false};
-        for (Path d : dirs) {
-            if (cut[0]) {
-                break;
+        // the index folders are listed first: known even when the walk stops at its limit of files before reaching them
+        if (REPOSITORY.equals(kind)) {
+            try (DirectoryStream<Path> ds = Files.newDirectoryStream(root, p -> Files.isDirectory(p) && p.getFileName().toString().startsWith("indexes"))) {
+                ds.forEach(indexDirs::add);
             }
-            Files.walkFileTree(d, new SimpleFileVisitor<>() {
-                @Override
-                public FileVisitResult visitFile(Path file, BasicFileAttributes a) {
-                    if (a.isRegularFile()) {
-                        bytes[0] += a.size();
-                        if (++files[0] >= maxFiles) {
-                            cut[0] = true;
-                            return FileVisitResult.TERMINATE;
-                        }
-                    }
+        }
+        Files.walkFileTree(root, new SimpleFileVisitor<>() {
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes a) {
+                if (!a.isRegularFile()) {
                     return FileVisitResult.CONTINUE;
                 }
-
-                @Override
-                public FileVisitResult visitFileFailed(Path file, IOException e) {
-                    return FileVisitResult.CONTINUE;   // a file EBX removed while it was walked
+                bytes[0] += a.size();
+                Path rel = root.relativize(file);
+                if (rel.getNameCount() > 1 && indexDirs.contains(root.resolve(rel.getName(0)))) {
+                    bytes[1] += a.size();
+                    files[1]++;
                 }
-            });
-        }
-        return new Snapshot.Indexes(bytes[0] / MB, dirs.size(), files[0], cut[0], Instant.now(), (System.nanoTime() - t0) / 1_000_000);
+                if (++files[0] >= maxFiles) {
+                    cut[0] = true;
+                    return FileVisitResult.TERMINATE;
+                }
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult visitFileFailed(Path file, IOException e) {
+                return FileVisitResult.CONTINUE;   // a file EBX removed while it was walked, or one it may not read
+            }
+        });
+        Instant now = Instant.now();
+        long took = (System.nanoTime() - t0) / 1_000_000;
+        Snapshot.FolderSize size = new Snapshot.FolderSize(kind, bytes[0] / MB, files[0], cut[0], now, took);
+        Snapshot.Indexes ix = indexDirs.isEmpty() ? null : new Snapshot.Indexes(bytes[1] / MB, indexDirs.size(), files[1], cut[0], now, took);
+        return new Walk(size, ix);
     }
 
     /** Forgets an environment (removed from the settings). */
@@ -206,6 +249,7 @@ public class DiskProbe {
         lastRun.remove(instanceId);
         last.remove(instanceId);
         indexes.remove(instanceId);
+        sizes.remove(instanceId);
         indexAt.remove(instanceId);
     }
 

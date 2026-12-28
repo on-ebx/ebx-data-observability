@@ -23,6 +23,7 @@ var TIPS = {
   "Database space": "Space the EBX tables could give back after deletes and updates, from the database's own statistics.",
   "Filling": "How fast free space shrinks, over the last hour, and when the disk would be full at that pace.",
   "Read time": "Time to read the test file straight from the disk, not from memory. Limit in Configuration, Monitoring.",
+  "Folder size": "All the files of this folder (ebxRepository or ebxLog), apart from the use of its disk, which other files share: measured every 30 minutes.",
   "Indexes": "The search indexes EBX 6 keeps in the indexes folders of its repository folder: their size, measured every 30 minutes.",
   "Write time": "Time to write the test file and force it to the disk, as EBX does with its indexes. Limit in Configuration, Monitoring.",
   "EBX version": "The EBX release this environment runs, read from its logs.",

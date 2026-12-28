@@ -395,6 +395,23 @@ class ApplicationIT {
     }
 
     @Test
+    void eachPersonKeepsTheirOwnTheme() throws Exception {
+        assertThat(mapper.readTree(viewer().getForObject("/api/v1/me")).path("theme").asString()).isEqualTo("system");
+        assertThat(viewer().put("/api/v1/me/theme", Map.of("theme", "dark")).getStatusCode()).isEqualTo(HttpStatus.OK);
+        try {
+            assertThat(mapper.readTree(viewer().getForObject("/api/v1/me")).path("theme").asString()).isEqualTo("dark");
+            // another person keeps theirs
+            assertThat(mapper.readTree(admin().getForObject("/api/v1/me")).path("theme").asString()).isEqualTo("system");
+            Res bad = viewer().put("/api/v1/me/theme", Map.of("theme", "purple"));
+            assertThat(bad.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+            assertThat(mapper.readTree(bad.getBody()).path("error").asString()).isEqualTo("Choose the theme system, light or dark.");
+            assertThat(anonymous().put("/api/v1/me/theme", Map.of("theme", "dark")).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        } finally {
+            viewer().put("/api/v1/me/theme", Map.of("theme", "system"));
+        }
+    }
+
+    @Test
     void askingTheAiIsAPostThatViewersMayMake() throws Exception {
         Res summary = viewer().postForEntity("/api/v1/ai/summary", null);
         assertThat(summary.getStatusCode()).isEqualTo(HttpStatus.OK);

@@ -99,7 +99,10 @@ loadLayoutFromServer().then(function () {
 });
 api('GET', 'api/v1/me').then(function (me) {
   state.me = me;
-  $('user').textContent = me.user + ' · ' + roleText(me);
+  // the full name when one is set, with the user name and roles on hover; otherwise the user name and roles
+  $('user').textContent = me.fullName || me.user + ' · ' + roleText(me);
+  $('user').title = me.user + ' · ' + roleText(me);
+  $('user').setAttribute('translate', 'no');
   if (me.signOut) {
     var out = document.createElement('a');
     out.href = 'logout'; out.className = 'signout'; out.title = 'Sign out'; out.setAttribute('aria-label', 'Sign out');

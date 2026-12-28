@@ -170,6 +170,60 @@ class AccessControlIT {
     }
 
     @Test
+    void aUserMayHaveAFullNameAndAnEmailAddressAndTheLastSignInIsShown() throws Exception {
+        admin(HttpMethod.DELETE, "/api/v1/admin/users/lena", null);   // left by an earlier run of the tests
+        assertThat(admin(HttpMethod.POST, "/api/v1/admin/users", Map.of("name", "lena", "roles", List.of("viewer"), "password", "First-Pass-1234",
+                "email", "not-an-address")).status()).isEqualTo(400);
+        assertThat(admin(HttpMethod.POST, "/api/v1/admin/users", Map.of("name", "lena", "roles", List.of("viewer"), "password", "First-Pass-1234",
+                "fullName", "Lena Park", "email", "lena.park@example.com")).status()).isEqualTo(200);
+        try {
+            assertThat(admin(HttpMethod.PUT, "/api/v1/admin/access", Map.of("users", List.of(Map.of("name", "lena", "email", "lena@example.org"))))
+                    .status()).isEqualTo(200);
+            assertThat(viewer(HttpMethod.PUT, "/api/v1/admin/access").status()).isEqualTo(403);
+            assertThat(call("lena", "First-Pass-1234", HttpMethod.GET, "/api/v1/me", null).body().path("fullName").asString())
+                    .as("the top bar shows the full name").isEqualTo("Lena Park");
+            Res list = admin(HttpMethod.GET, "/api/v1/admin/users", null);
+            var lena = list.body().path("users").valueStream().filter(u -> "lena".equals(u.path("name").asString())).findFirst().orElseThrow();
+            assertThat(lena.path("fullName").asString()).isEqualTo("Lena Park");
+            assertThat(lena.path("email").asString()).isEqualTo("lena@example.org");
+            assertThat(lena.path("lastSignIn").isNull()).as("signed in once").isFalse();
+            assertThat(list.body().path("builtIn").get(0).path("lastSignIn").isNull()).as("the built-in admin signed in").isFalse();
+            assertThat(auditFiles()).contains("user lena email").doesNotContain("lena@example.org");
+        } finally {
+            admin(HttpMethod.DELETE, "/api/v1/admin/users/lena", null);
+        }
+    }
+
+    @Test
+    void administratorsExportAndImportUsersWithASimulationFirst() throws Exception {
+        admin(HttpMethod.DELETE, "/api/v1/admin/users/imp.one", null);   // left by an earlier run of the tests
+        assertThat(viewer(HttpMethod.GET, "/api/v1/admin/users/export").status()).isEqualTo(403);
+        EntityExchangeResult<String> csv = rest.get().uri("/api/v1/admin/users/export").headers(h -> h.setBasicAuth("admin", ADMIN_PWD))
+                .exchange().returnResult(String.class);
+        assertThat(csv.getStatus().value()).isEqualTo(200);
+        assertThat(csv.getResponseHeaders().getFirst("Content-Disposition")).contains("attachment").contains(".csv");
+        assertThat(csv.getResponseBody()).contains("user,full name,email,roles,on").doesNotContain("bcrypt");
+
+        String file = "user,full name,roles\nimp.one,Imported One,operator\n";
+        assertThat(viewer(HttpMethod.POST, "/api/v1/admin/users/import").status()).isEqualTo(403);
+        Res sim = admin(HttpMethod.POST, "/api/v1/admin/users/import", Map.of("csv", file, "password", "First-Pass-1234", "apply", false));
+        assertThat(sim.status()).isEqualTo(200);
+        assertThat(sim.body().path("lines").get(0).path("action").asString()).isEqualTo("ADD");
+        assertThat(sim.body().path("canApply").asBoolean()).isTrue();
+        assertThat(admin(HttpMethod.GET, "/api/v1/admin/users", null).body().toString()).as("a simulation adds nobody").doesNotContain("imp.one");
+        try {
+            Res done = admin(HttpMethod.POST, "/api/v1/admin/users/import", Map.of("csv", file, "password", "First-Pass-1234", "apply", true));
+            assertThat(done.status()).isEqualTo(200);
+            assertThat(admin(HttpMethod.GET, "/api/v1/admin/users", null).body().toString()).contains("imp.one").contains("Imported One");
+            assertThat(admin(HttpMethod.POST, "/api/v1/admin/users/import", Map.of("csv", file, "password", "x", "apply", true)).status())
+                    .as("nothing left to import").isEqualTo(400);
+            assertThat(auditFiles()).contains("admin exported the users").contains("admin imported users: added imp.one");
+        } finally {
+            admin(HttpMethod.DELETE, "/api/v1/admin/users/imp.one", null);
+        }
+    }
+
+    @Test
     void aNamedUserChangesThePasswordAnAdministratorChose() throws Exception {
         admin(HttpMethod.DELETE, "/api/v1/admin/users/jane", null);   // left by an earlier run of the tests (the home folder is kept)
         Res added = admin(HttpMethod.POST, "/api/v1/admin/users", Map.of("name", "jane", "roles", List.of("viewer"), "password", "First-Pass-1234"));

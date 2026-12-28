@@ -119,4 +119,43 @@ class UserStoreTest {
             assertThat(store(env).find("ann").orElseThrow().roles()).containsExactlyInAnyOrder(Role.OPERATOR, Role.VIEWER);
         }
     }
+
+    @Test
+    void aFullNameAndAnEmailAddressAreOptionalAndChecked(@TempDir Path dir) throws Exception {
+        try (TestEnv env = new TestEnv(dir, "")) {
+            UserStore s = store(env);
+            s.create("boss", EnumSet.of(Role.ADMIN), PWD);
+            assertThat(s.find("boss").orElseThrow().fullName()).as("not given").isNull();
+            assertThatThrownBy(() -> s.create("ann", "Ann", "not-an-address", EnumSet.of(Role.VIEWER), PWD)).hasMessageContaining("Email");
+            assertThatThrownBy(() -> s.create("ann", "Ann\nSmith", null, EnumSet.of(Role.VIEWER), PWD)).hasMessageContaining("one line");
+            assertThatThrownBy(() -> s.create("ann", "x".repeat(101), null, EnumSet.of(Role.VIEWER), PWD)).hasMessageContaining("100 characters");
+            assertThat(s.find("ann")).as("nothing added when refused").isEmpty();
+
+            LocalUser.View v = s.create("ann", "  Ann Smith ", "ann.smith@example.com", EnumSet.of(Role.VIEWER), PWD);
+            assertThat(v.fullName()).isEqualTo("Ann Smith");
+            assertThat(v.email()).isEqualTo("ann.smith@example.com");
+            // changed with the batch save; a blank value removes it; read again after a restart
+            s.apply(List.of(new UserStore.Change("ann", null, null, "Ann Jones", "")), "boss");
+            LocalUser again = store(env).find("ann").orElseThrow();
+            assertThat(again.fullName()).isEqualTo("Ann Jones");
+            assertThat(again.email()).isNull();
+            assertThatThrownBy(() -> s.apply(List.of(new UserStore.Change("ann", null, null, null, "ann@"), new UserStore.Change("boss", null, null, "Boss", null)), "boss"))
+                    .hasMessageContaining("Email");
+            assertThat(s.find("boss").orElseThrow().fullName()).as("nothing saved when one change is refused").isNull();
+        }
+    }
+
+    @Test
+    void anOlderUsersFileWithoutNamesIsStillRead(@TempDir Path dir) throws Exception {
+        try (TestEnv env = new TestEnv(dir, "")) {
+            UserStore s = store(env);
+            Files.createDirectories(s.file().getParent());
+            Files.writeString(s.file(), "{\"version\":1,\"users\":[{\"name\":\"old\",\"roles\":[\"VIEWER\"],\"passwordHash\":\"{bcrypt}x\",\"enabled\":true,"
+                    + "\"mustChangePassword\":false,\"created\":\"2026-12-01T10:00:00Z\",\"changed\":\"2026-12-01T10:00:00Z\"}]}");
+            LocalUser u = store(env).find("old").orElseThrow();
+            assertThat(u.fullName()).isNull();
+            assertThat(u.email()).isNull();
+            assertThat(u.roles()).containsExactly(Role.VIEWER);
+        }
+    }
 }

@@ -1,70 +1,124 @@
-/* Configuration > Users and permissions: users and permissions on one screen. Role toggles, on/off switches and
- * permission cells change on a click and are saved together with one Save changes;
- * what differs from the saved value is highlighted, and Undo puts it all back. Adding a user (one row, Enter adds),
- * a new password and deleting are done at once. */
-import { $, api, esc, ic, state, toast } from './core.js';
-import { avatar, formDialog } from './uikit.js';
-import { drawPermissions, permLegend } from './permissions.js';
+/* Configuration > Users and permissions: two sections, Users and Permissions, under one bar that switches between
+ * them and saves everything at once. Role toggles, on/off switches, a user's details and permission cells change on a
+ * click; what differs from the saved value is highlighted, each section's tab shows a dot while it has changes, and
+ * Undo puts it all back. The Users section counts users per role (a click filters on it) and has a search; adding a
+ * user, a new password and deleting are done at once (userdlg.js). */
+import { $, ago, api, esc, ic, state, store, time, toast } from './core.js';
+import { avatar } from './uikit.js';
+import { ROLES, defaultEdits, drawPermissions, permLegend, toggleFold, unfold } from './permissions.js';
+import { accessDialog, addUserDialog, deleteDialog, editUserDialog, passwordDialog } from './userdlg.js';
+import { importDialog } from './userio.js';
 
-/** The roles: [value, label, icon]. */
-var ROLES = [['admin', 'Administrator', 'gear'], ['operator', 'Operator', 'zap'], ['viewer', 'Viewer', 'eye']];
 var saved = null;
 var edits = { users: {}, perms: {} };
+var view = { section: store('obs.usp.section') === 'perms' ? 'perms' : 'users', q: '', filter: 'all' };
 
 function sameRoles(a, b) { return a.slice().sort().join(',') === b.slice().sort().join(','); }
-
-/** How many changes wait for Save changes. */
-function pending() {
-  var n = 0;
-  Object.keys(edits.users).forEach(function (u) { n += Object.keys(edits.users[u]).length; });
-  Object.keys(edits.perms).forEach(function (r) { n += Object.keys(edits.perms[r]).length; });
-  return n;
-}
+function count(o) { var n = 0; Object.keys(o).forEach(function (k) { n += Object.keys(o[k]).length; }); return n; }
+function pending() { return count(edits.users) + count(edits.perms); }
 
 function drawBar() {
   var n = pending();
   $('accBar').classList.toggle('dirty', n > 0);
-  $('accCount').textContent = n ? n + (n === 1 ? ' change' : ' changes') : '';
+  $('accCount').textContent = n ? (n === 1 ? '1 change' : n + ' changes') : '';
   $('accSave').disabled = !n;
   $('accUndo').disabled = !n;
+  $('uspTabUsers').classList.toggle('chg', count(edits.users) > 0);
+  $('uspTabPerms').classList.toggle('chg', count(edits.perms) > 0);
+  $('uspUsersN').textContent = saved ? saved.users.length : '';
 }
 
-function roleButtons(name, roles, savedRoles, fixed) {
+function showSection(s) {
+  view.section = s;
+  store('obs.usp.section', s);
+  $('uspUsers').classList.toggle('hidden', s !== 'users');
+  $('uspPerms').classList.toggle('hidden', s !== 'perms');
+  $('uspTabUsers').setAttribute('aria-selected', s === 'users');
+  $('uspTabPerms').setAttribute('aria-selected', s === 'perms');
+}
+
+/** A user as it is now: the saved values with the edits not saved yet. */
+function userNow(u) {
+  var e = edits.users[u.name] || {};
+  return { roles: e.roles || u.roles, enabled: e.enabled === undefined ? u.enabled : e.enabled,
+    fullName: e.fullName === undefined ? (u.fullName || '') : e.fullName, email: e.email === undefined ? (u.email || '') : e.email };
+}
+
+function isMe(name) { return state.me && state.me.user === name; }
+
+/** One cell per role, always in the same column: a coloured icon when the user has it, a faint one to click when not. */
+function roleCells(name, roles, savedRoles, fixed) {
   return ROLES.map(function (r) {
     var on = roles.indexOf(r[0]) >= 0, chg = !fixed && on !== (savedRoles.indexOf(r[0]) >= 0);
-    return '<button type="button" class="roletog' + (on ? ' on' : '') + (chg ? ' chgval' : '') + '"' + (fixed ? ' disabled' : ' data-urole="' + esc(r[0]) + '" data-uname="' + esc(name) + '"') +
-      ' aria-pressed="' + on + '" title="' + esc(r[1]) + '" aria-label="' + esc(r[1]) + '">' + ic(r[2], 'sm') + '<span>' + esc(r[1]) + '</span></button>';
+    if (fixed && !on) return '<td class="rolec"></td>';
+    var own = !fixed && isMe(name) && r[0] === 'admin' && savedRoles.indexOf('admin') >= 0;
+    var tip = own ? 'You cannot take the administrator role away from yourself.' : r[1];
+    return '<td class="rolec"><button type="button" class="roleic role-' + r[0] + (on ? ' on' : '') + (chg ? ' chgval' : '') + '"' + (fixed || own ? ' disabled' : ' data-urole="' + esc(r[0]) + '" data-uname="' + esc(name) + '"') +
+      ' aria-pressed="' + on + '" title="' + esc(tip) + '" aria-label="' + esc(r[1]) + '">' + ic(r[2], 'sm') + '</button></td>';
   }).join('');
 }
 
+function lastCell(ts) {
+  return '<td class="ulast">' + (ts ? '<span title="' + esc(time(ts)) + '">' + esc(ago(ts)) + '</span>' : '<span class="hint">Never</span>') + '</td>';
+}
+
+function userCell(name, c, chg, tag) {
+  var line2 = (c.fullName ? '<span translate="no">' + esc(name) + '</span>' : '') + (c.email ? '<span translate="no">' + esc(c.email) + '</span>' : '');
+  return '<span class="uname">' + avatar(c.fullName || name, true) + '<span class="uwho' + (chg ? ' chgval' : '') + '"><span class="uline"><b translate="no">' + esc(c.fullName || name) + '</b>' +
+    (tag || '') + '</span>' + (line2 ? '<span class="usub">' + line2 + '</span>' : '') + '</span></span>';
+}
+
 function userRow(u) {
-  var e = edits.users[u.name] || {}, me = state.me && state.me.user === u.name;
-  var roles = e.roles || u.roles, on = e.enabled === undefined ? u.enabled : e.enabled;
-  return '<tr class="' + (on ? '' : 'off') + '"><td><span class="uname">' + avatar(u.name, true) + '<b translate="no">' + esc(u.name) + '</b>' + (me ? ' <span class="hint">(you)</span>' : '') + '</span>' +
-    (u.mustChangePassword ? '<div class="hint">Changes the password at the next sign-in.</div>' : '') + '</td>' +
-    '<td class="roles">' + roleButtons(u.name, roles, u.roles, false) + '</td>' +
-    '<td><label class="switch' + (e.enabled !== undefined ? ' chgval' : '') + '" title="On or off"><input type="checkbox" data-uon="' + esc(u.name) + '"' + (on ? ' checked' : '') + (me ? ' disabled' : '') + '><span></span></label></td>' +
-    '<td class="acts"><button type="button" class="secondary small accpwd" data-upwd="' + esc(u.name) + '" title="New password" aria-label="New password">' + ic('key', 'sm') + '</button>' +
+  var e = edits.users[u.name] || {}, me = isMe(u.name), c = userNow(u);
+  var tag = (me ? ' <span class="ntag">You</span>' : '') + (u.mustChangePassword ? ' <span class="ntag amber" title="Changes the password at the next sign-in.">New password</span>' : '');
+  return '<tr class="' + (c.enabled ? '' : 'off') + '"><td>' + userCell(u.name, c, e.fullName !== undefined || e.email !== undefined, tag) + '</td>' +
+    roleCells(u.name, c.roles, u.roles, false) + lastCell(u.lastSignIn) +
+    '<td><label class="switch' + (e.enabled !== undefined ? ' chgval' : '') + '" title="' + (me ? 'You cannot switch off your own account.' : 'On or off') + '"><input type="checkbox" data-uon="' + esc(u.name) + '"' + (c.enabled ? ' checked' : '') + (me ? ' disabled' : '') + '><span></span></label></td>' +
+    '<td class="acts"><button type="button" class="secondary small" data-uedit="' + esc(u.name) + '" title="Edit details" aria-label="Edit details">' + ic('edit', 'sm') + '</button>' +
+    '<button type="button" class="secondary small" data-uacc="' + esc(u.name) + '" title="What this user may do" aria-label="What this user may do">' + ic('shield', 'sm') + '</button>' +
+    (saved.passwordPolicy === 'sso' ? '' : '<button type="button" class="secondary small" data-upwd="' + esc(u.name) + '" title="New password" aria-label="New password">' + ic('key', 'sm') + '</button>') +
     (me ? '' : '<button type="button" class="danger small" data-udel="' + esc(u.name) + '" title="Delete this user" aria-label="Delete this user">' + ic('trash', 'sm') + '</button>') + '</td></tr>';
 }
 
 function builtInRow(b) {
-  return '<tr class="builtin' + (b.enabled ? '' : ' off') + '"><td><span class="uname">' + avatar(b.name, true) + '<b translate="no">' + esc(b.name) + '</b> <span class="ntag">Built-in</span></span></td>' +
-    '<td class="roles">' + roleButtons(b.name, [b.role], [b.role], true) + '</td>' +
-    '<td>' + (b.enabled ? '<span class="chip OK">On</span>' : '<a href="#config" data-goto="secrets">Set its password in Passwords</a>') + '</td><td></td></tr>';
+  return '<tr class="builtin' + (b.enabled ? '' : ' off') + '"><td>' + userCell(b.name, { fullName: '', email: '' }, false, ' <span class="ntag">Built-in</span>') + '</td>' +
+    roleCells(b.name, [b.role], [b.role], true) + lastCell(b.lastSignIn) +
+    '<td>' + (b.enabled ? '<span class="chip OK">On</span>' : '<a href="#config" data-goto="secrets">Set its password in Passwords</a>') + '</td>' +
+    '<td class="acts"><button type="button" class="secondary small" data-uacc="' + esc(b.name) + '" data-urole1="' + esc(b.role) + '" title="What this user may do" aria-label="What this user may do">' + ic('shield', 'sm') + '</button></td></tr>';
+}
+
+/** The user matches the search and the chosen role (or off) filter. */
+function userShown(name, c) {
+  var q = view.q.toLowerCase();
+  if (q && (name + ' ' + c.fullName + ' ' + c.email).toLowerCase().indexOf(q) < 0) return false;
+  if (view.filter === 'off') return !c.enabled;
+  return view.filter === 'all' || c.roles.indexOf(view.filter) >= 0;
+}
+
+/** The counts per role over the named users; a click filters on it. */
+function drawStats() {
+  var list = saved.users.map(userNow);
+  var stats = [['all', 'Users', 'users', list.length]].concat(ROLES.map(function (r) {
+    return [r[0], r[1] + 's', r[2], list.filter(function (c) { return c.roles.indexOf(r[0]) >= 0; }).length];
+  })).concat([['off', 'Switched off', 'eyeoff', list.filter(function (c) { return !c.enabled; }).length]]);
+  $('uspStats').innerHTML = stats.map(function (s) {
+    return '<button type="button" class="ustat role-' + s[0] + (view.filter === s[0] ? ' on' : '') + '" data-ufilter="' + s[0] + '" aria-pressed="' + (view.filter === s[0]) + '">' +
+      ic(s[2], 'sm') + '<b>' + s[3] + '</b><span>' + esc(s[1]) + '</span></button>';
+  }).join('');
 }
 
 function drawUsers() {
-  $('accUsers').innerHTML = saved.users.map(userRow).join('') + saved.builtIn.map(builtInRow).join('');
+  var rows = saved.users.filter(function (u) { return userShown(u.name, userNow(u)); }).map(userRow).join('');
+  var builtIn = saved.builtIn.filter(function (b) { return userShown(b.name, { fullName: '', email: '', roles: [b.role], enabled: b.enabled }); }).map(builtInRow).join('');
+  $('accUsers').innerHTML = rows || (!saved.users.length ? '<tr><td colspan="8" class="uempty">No named users yet. Add one for each colleague, so the audit trail says who did what.</td></tr>'
+    : builtIn ? '' : '<tr><td colspan="8" class="uempty">No user matches.</td></tr>');
+  $('accBuiltIn').innerHTML = builtIn ? '<tr class="permgrp"><th colspan="8">Built-in accounts</th></tr>' + builtIn : '';
+  drawStats();
 }
 
-function drawAll() {
-  // with password rules "single sign-on", named users have no password here
-  document.querySelectorAll('.accpwd').forEach(function (el) { el.classList.toggle('hidden', saved.passwordPolicy === 'sso'); });
-  drawUsers();
-  drawPermissions($('permHead'), $('permRows'), saved.permissions, edits.perms);
-  drawBar();
-}
+function drawPerms() { drawPermissions($('permHead'), $('permRows'), saved.permissions, edits.perms); }
+
+function drawAll() { drawUsers(); drawPerms(); drawBar(); }
 
 /** Loads the screen; changes not saved yet are kept and shown on top. */
 export function loadUsers() {
@@ -80,15 +134,16 @@ function editUser(name, key, value, savedValue) {
   var e = edits.users[name] = edits.users[name] || {};
   if (key === 'roles' ? sameRoles(value, savedValue) : value === savedValue) delete e[key]; else e[key] = value;
   if (!Object.keys(e).length) delete edits.users[name];
+  drawUsers(); drawBar();
 }
 
+function findUser(name) { return saved.users.filter(function (x) { return x.name === name; })[0]; }
+
 function toggleRole(name, role) {
-  var u = saved.users.filter(function (x) { return x.name === name; })[0];
-  var cur = (edits.users[name] && edits.users[name].roles) || u.roles.slice();
+  var u = findUser(name), cur = userNow(u).roles.slice();
   cur = cur.indexOf(role) >= 0 ? cur.filter(function (x) { return x !== role; }) : cur.concat([role]);
   if (!cur.length) { toast('A user keeps at least one role.', true); return; }
   editUser(name, 'roles', cur, u.roles);
-  drawUsers(); drawBar();
 }
 
 function setPerm(role, area, v) {
@@ -96,12 +151,24 @@ function setPerm(role, area, v) {
   var p = edits.perms[role] = edits.perms[role] || {};
   if (v === a.roles[role].access) delete p[area]; else p[area] = v;
   if (!Object.keys(p).length) delete edits.perms[role];
-  drawPermissions($('permHead'), $('permRows'), saved.permissions, edits.perms);
-  drawBar();
+  drawPerms(); drawBar();
+}
+
+/** Back to defaults: the default of every cell, kept with the other changes until Save changes. */
+function toDefaults() {
+  edits.perms = defaultEdits(saved.permissions);
+  if (!count(edits.perms)) { toast('Every screen area already has the default permissions.'); return; }
+  unfold();
+  drawPerms(); drawBar();
+  toast('Defaults shown: Save changes keeps them, Undo puts the current ones back.');
 }
 
 function saveAll() {
-  var body = { users: Object.keys(edits.users).map(function (n) { return { name: n, roles: edits.users[n].roles || null, enabled: edits.users[n].enabled === undefined ? null : edits.users[n].enabled }; }) };
+  var body = { users: Object.keys(edits.users).map(function (n) {
+    var e = edits.users[n];
+    return { name: n, roles: e.roles || null, enabled: e.enabled === undefined ? null : e.enabled,
+      fullName: e.fullName === undefined ? null : e.fullName, email: e.email === undefined ? null : e.email };
+  }) };
   if (Object.keys(edits.perms).length) body.permissions = edits.perms;
   $('accSave').disabled = true;
   api('PUT', 'api/v1/admin/access', body).then(function (r) {
@@ -117,84 +184,76 @@ function undo() {
   drawAll();
 }
 
-function addUser() {
-  var roles = Array.prototype.map.call(document.querySelectorAll('#accNewRoles .roletog.on'), function (b) { return b.dataset.nrole; });
-  var body = { name: $('accNewName').value.trim(), roles: roles, password: $('accNewPwd').value };
-  api('POST', 'api/v1/admin/users', body).then(function () {
-    $('accNewName').value = ''; $('accNewPwd').value = '';
-    toast('User added: they choose their own password at their first sign-in');
-    loadUsers();
-    $('accNewName').focus();
-  }).catch(function (e) { toast(e.message, true); });
-}
-
-function newPassword(name) {
-  formDialog({ title: 'New password for ' + name, icon: 'key', color: 'amber', ok: 'Save',
-    body: '<div class="field"><label for="uPwd">New password</label><input id="uPwd" type="password" autocomplete="new-password"></div>' +
-      '<p class="hint">' + esc(saved.passwordRule) + '</p><p class="hint">They choose their own password at their next sign-in.</p>',
-    onOk: function (dlg) {
-      api('POST', 'api/v1/admin/users/' + encodeURIComponent(name) + '/password', { password: $('uPwd').value })
-        .then(function () { dlg.close(); toast('Saved'); loadUsers(); }).catch(function (e) { toast(e.message, true); });
-      return false;
-    } });
-  $('uPwd').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('nfOk').click(); });
-}
-
 function onUsersClick(e) {
   var b = e.target.closest('button');
   if (!b) return;
+  var u = b.dataset.uname || b.dataset.uedit || b.dataset.uacc || b.dataset.upwd || b.dataset.udel;
   if (b.dataset.urole) toggleRole(b.dataset.uname, b.dataset.urole);
-  else if (b.dataset.upwd) newPassword(b.dataset.upwd);
-  else if (b.dataset.udel && confirm('Delete user ' + b.dataset.udel + '? They can no longer sign in. The audit trail keeps what they did.')) {
-    api('DELETE', 'api/v1/admin/users/' + encodeURIComponent(b.dataset.udel)).then(function () { toast('Deleted'); loadUsers(); }).catch(function (x) { toast(x.message, true); });
-  }
+  else if (b.dataset.uedit) {
+    var c = userNow(findUser(u));
+    editUserDialog(findUser(u), c, function (full, mail) {
+      editUser(u, 'fullName', full, findUser(u).fullName || '');
+      editUser(u, 'email', mail, findUser(u).email || '');
+    });
+  } else if (b.dataset.uacc) accessDialog(u, b.dataset.urole1 ? [b.dataset.urole1] : userNow(findUser(u)).roles, saved.permissions, edits.perms, pending() > 0);
+  else if (b.dataset.upwd) passwordDialog(u, saved.passwordRule, loadUsers);
+  else if (b.dataset.udel) deleteDialog(u, loadUsers);
 }
 
-/** The pane's frame: the save bar, password rules, users, permissions. */
+/** The pane's frame: the bar (sections, changes, Undo, Save changes), the Users section, the Permissions section. */
 function frame() {
-  return '<div class="accbar" id="accBar"><span class="acccount" id="accCount"></span><div class="nfill"></div>' +
+  return '<div class="accbar" id="accBar"><div class="usptabs" role="tablist">' +
+    '<button type="button" role="tab" class="usptab" id="uspTabUsers" data-usec="users">' + ic('users', 'sm') + '<span>Users</span><span class="ncount" id="uspUsersN"></span></button>' +
+    '<button type="button" role="tab" class="usptab" id="uspTabPerms" data-usec="perms">' + ic('shield', 'sm') + '<span>Permissions</span></button></div>' +
+    '<div class="nfill"></div><span class="acccount" id="accCount"></span>' +
     '<button type="button" class="secondary" id="accUndo" disabled>' + ic('undo', 'sm') + 'Undo</button>' +
     '<button type="button" id="accSave" disabled>' + ic('check', 'sm') + 'Save changes</button></div>' +
-    '<div class="panel"><h2>' + ic('users') + 'Users</h2>' +
-    '<p class="hint" style="margin-top:-8px">Give each colleague their own user, so the audit trail says who did what. Administrators change the settings, operators run the control plane, viewers look; a user with several roles may do everything each of them allows.</p>' +
-    '<div class="accnew"><input id="accNewName" placeholder="jane.doe" aria-label="User name" autocomplete="off" data-nosuggest>' +
-    '<span class="roles" id="accNewRoles">' + ROLES.map(function (r) {
-      return '<button type="button" class="roletog' + (r[0] === 'viewer' ? ' on' : '') + '" data-nrole="' + r[0] + '" title="' + esc(r[1]) + '" aria-label="' + esc(r[1]) + '">' + ic(r[2], 'sm') + '<span>' + esc(r[1]) + '</span></button>';
-    }).join('') + '</span>' +
-    '<input id="accNewPwd" class="accpwd" type="password" autocomplete="new-password" placeholder="First password" aria-label="First password">' +
-    '<button type="button" id="userAdd">' + ic('plus', 'sm') + 'Add</button></div>' +
-    '<div class="scrollx"><table class="ntable usertable"><tbody id="accUsers"></tbody></table></div></div>' +
-    '<div class="panel"><h2>' + ic('shield') + 'Permissions</h2>' +
-    '<p class="hint" style="margin-top:-8px">What each role may do in each part of the screens. A person with several roles gets the most of them.</p>' +
-    '<div class="scrollx"><table class="ntable permtable"><thead id="permHead"></thead><tbody id="permRows"></tbody></table></div>' + permLegend() +
-    '<div class="row"><div class="auto"><button type="button" class="secondary" id="permReset">' + ic('undo', 'sm') + 'Back to defaults</button></div></div></div>';
+    '<section id="uspUsers" class="panel" role="tabpanel"><h2>' + ic('users') + 'Users</h2>' +
+    '<p class="hint uintro">Give each colleague their own user, so the audit trail says who did what.</p>' +
+    '<div class="ustats" id="uspStats"></div>' +
+    '<div class="utools"><span class="usearch">' + ic('search', 'sm') + '<input id="uspSearch" type="search" placeholder="Search by name or email" aria-label="Search by name or email" autocomplete="off" data-nosuggest></span>' +
+    '<div class="nfill"></div><a class="btn secondary-link" id="userExport" href="api/v1/admin/users/export" download>' + ic('download', 'sm') + 'Export</a>' +
+    '<button type="button" class="secondary" id="userImport">' + ic('upload', 'sm') + 'Import</button>' +
+    '<button type="button" id="userAdd">' + ic('plus', 'sm') + 'Add a user</button></div>' +
+    '<div class="scrollx"><table class="ntable usertable"><thead><tr><th>User</th>' + ROLES.map(function (r) {
+      return '<th class="rolec"><span class="rolehead role-' + r[0] + '">' + ic(r[2], 'sm') + '<span>' + esc(r[1]) + '</span></span></th>';
+    }).join('') + '<th class="ulast">Last sign-in</th><th>On</th><th></th></tr></thead>' +
+    '<tbody id="accUsers"></tbody><tbody id="accBuiltIn"></tbody></table></div></section>' +
+    '<section id="uspPerms" class="panel" role="tabpanel"><h2>' + ic('shield') + 'Permissions</h2>' +
+    '<p class="hint uintro">What each role may do in each part of the screens. A person with several roles gets the most of them.</p>' +
+    '<div class="utools">' + permLegend() + '<div class="nfill"></div><button type="button" class="secondary" id="permReset">' + ic('undo', 'sm') + 'Back to defaults</button></div>' +
+    '<div class="scrollx"><table class="ntable permtable"><thead id="permHead"></thead><tbody id="permRows"></tbody></table></div></section>';
 }
 
 /** Wiring done once at start (the frame, event handlers); main.js calls it. */
 export function init() {
   $('usersPane').innerHTML = frame();
+  showSection(view.section);
+  $('accBar').querySelector('.usptabs').addEventListener('click', function (e) { var b = e.target.closest('[data-usec]'); if (b) showSection(b.dataset.usec); });
   $('accSave').onclick = saveAll;
   $('accUndo').onclick = undo;
-  $('userAdd').onclick = addUser;
-  [$('accNewName'), $('accNewPwd')].forEach(function (i) { i.addEventListener('keydown', function (e) { if (e.key === 'Enter') addUser(); }); });
-  $('accNewRoles').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) b.classList.toggle('on'); });
+  $('userAdd').onclick = function () { addUserDialog(saved, loadUsers); };
+  $('userImport').onclick = function () {
+    if (count(edits.users)) { toast('Save or undo your changes of users first: an import starts from the saved users.', true); return; }
+    importDialog(saved, loadUsers);
+  };
+  $('uspSearch').addEventListener('input', function () { view.q = this.value.trim(); drawUsers(); });
+  $('uspStats').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-ufilter]');
+    if (b) { view.filter = view.filter === b.dataset.ufilter ? 'all' : b.dataset.ufilter; drawUsers(); }
+  });
   $('accUsers').addEventListener('click', onUsersClick);
+  $('accBuiltIn').addEventListener('click', onUsersClick);
   $('accUsers').addEventListener('change', function (e) {
     var c = e.target.closest('input[data-uon]');
-    if (!c) return;
-    var u = saved.users.filter(function (x) { return x.name === c.dataset.uon; })[0];
-    editUser(u.name, 'enabled', c.checked, u.enabled);
-    drawUsers(); drawBar();
+    if (c) editUser(c.dataset.uon, 'enabled', c.checked, findUser(c.dataset.uon).enabled);
   });
   $('permRows').addEventListener('click', function (e) {
     var b = e.target.closest('button[data-pv]');
     if (b) setPerm(b.dataset.prole, b.dataset.parea, b.dataset.pv);
+    else if (e.target.closest('[data-pfold]')) { toggleFold(); drawPerms(); }
   });
-  $('permReset').onclick = function () {
-    if (!confirm('Put every screen area back to the default permissions of each role?')) return;
-    api('POST', 'api/v1/admin/permissions/reset').then(function (r) { edits.perms = {}; saved.permissions = r; drawAll(); toast('Defaults back'); })
-      .catch(function (x) { toast(x.message, true); });
-  };
+  $('permReset').onclick = toDefaults;
   // leaving with changes not saved: the browser asks first
   window.addEventListener('beforeunload', function (e) { if (saved && pending()) { e.preventDefault(); e.returnValue = ''; } });
 }

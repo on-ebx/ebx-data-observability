@@ -1,6 +1,8 @@
 package com.on.ebx.observability.access;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
@@ -9,6 +11,9 @@ import java.util.Map;
 import java.util.Set;
 
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -32,16 +37,28 @@ import com.on.ebx.observability.config.ObsConfig;
 @RequestMapping(Area.API)
 public class UsersController {
 
-    /** A new user: name, roles (admin, operator, viewer) and a first password they change at their first sign-in. */
-    public record NewUser(String name, List<String> roles, String password) { }
+    /**
+     * A new user: name, roles (admin, operator, viewer), a first password they change at their first sign-in and,
+     * optional, the person's full name and e-mail address.
+     */
+    public record NewUser(String name, List<String> roles, String password, String fullName, String email) { }
+
+    /** An import: the CSV text, the first password of the new users, and whether to apply it (false = simulate only). */
+    public record ImportRequest(String csv, String password, boolean apply) { }
+
+    /** The CSV text of an import is at most this long. */
+    static final int MAX_IMPORT_CHARS = 1_000_000;
 
     /** A change of a user: new roles and/or on or off (null = unchanged). */
     public record UserChange(List<String> roles, Boolean enabled) { }
 
     public record PasswordChange(String current, String password) { }
 
-    /** A change of a user in the batch save: new roles and/or on or off (null = unchanged). */
-    public record UserEdit(String name, List<String> roles, Boolean enabled) { }
+    /**
+     * A change of a user in the batch save: new roles, on or off, full name, e-mail address (null = unchanged; a blank
+     * full name or e-mail address removes it).
+     */
+    public record UserEdit(String name, List<String> roles, Boolean enabled, String fullName, String email) { }
 
     /**
      * Everything the Users and permissions screen changes, saved at once: the roles and on/off of users, and the
@@ -54,17 +71,19 @@ public class UsersController {
     private final ConfigService config;
     private final ApplicationEventPublisher events;
     private final BuiltInAccounts builtIn;
+    private final SignIns signIns;
 
     public UsersController(UserStore users, Permissions permissions, ConfigService config, ApplicationEventPublisher events,
-                           BuiltInAccounts builtIn) {
+                           BuiltInAccounts builtIn, SignIns signIns) {
         this.builtIn = builtIn;
+        this.signIns = signIns;
         this.users = users;
         this.permissions = permissions;
         this.config = config;
         this.events = events;
     }
 
-    /** The named users and the built-in accounts (whether each is on; never a password). */
+    /** The named users and the built-in accounts (whether each is on, the last sign-in; never a password). */
     @GetMapping("/admin/users")
     public Map<String, Object> list() {
         ObsConfig.Security s = config.get().getSecurity();
@@ -72,8 +91,9 @@ public class UsersController {
         builtIn.add(builtIn(s.getAdmin(), "admin", Role.ADMIN, true));
         builtIn.add(builtIn(s.getOperator(), "operator", Role.OPERATOR, set(s.getOperator().getPassword())));
         builtIn.add(builtIn(s.getViewer(), "viewer", Role.VIEWER, set(s.getViewer().getPassword())));
+        builtIn.forEach(b -> b.put("lastSignIn", signIns.last((String) b.get("name"))));
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("users", users.list());
+        out.put("users", users.list(signIns::last));
         out.put("builtIn", builtIn);
         out.put("passwordPolicy", users.policy());
         out.put("passwordRule", PasswordRules.describe(users.policy()));
@@ -81,9 +101,40 @@ public class UsersController {
         return out;
     }
 
+    /** The named users as a CSV file (user, full name, email, roles, on); never a password. */
+    @GetMapping("/admin/users/export")
+    public ResponseEntity<byte[]> export(Authentication who) {
+        List<LocalUser.View> list = users.list();
+        note(who, "exported the users (" + list.size() + ")");
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"ebx-observability-users-" + LocalDate.now() + ".csv\"")
+                .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                .body(("\uFEFF" + UserCsv.write(list)).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Imports users from CSV text: with apply false, says line by line what would happen and changes nothing; with
+     * apply true, does it in one write, only when the simulation has no error.
+     */
+    @PostMapping("/admin/users/import")
+    public UserImport.Plan importUsers(@RequestBody ImportRequest body, Authentication who) {
+        if (body.csv() != null && body.csv().length() > MAX_IMPORT_CHARS) {
+            throw new IllegalArgumentException("The file is too large: at most " + UserImport.MAX_LINES + " users.");
+        }
+        if (!body.apply()) {
+            return UserImport.simulate(body.csv(), body.password(), who.getName(), users);
+        }
+        UserImport.Plan p = UserImport.apply(body.csv(), body.password(), who.getName(), users);
+        List<String> added = p.lines().stream().filter(l -> l.action() == UserImport.Action.ADD).map(UserImport.Line::name).toList();
+        List<String> changed = p.lines().stream().filter(l -> l.action() == UserImport.Action.CHANGE).map(UserImport.Line::name).toList();
+        note(who, "imported users: added " + (added.isEmpty() ? "none" : String.join(", ", added))
+                + "; changed " + (changed.isEmpty() ? "none" : String.join(", ", changed)));
+        return p;
+    }
+
     @PostMapping("/admin/users")
     public LocalUser.View create(@RequestBody NewUser body, Authentication who) {
-        LocalUser.View u = users.create(body.name(), roles(body.roles()), body.password());
+        LocalUser.View u = users.create(body.name(), body.fullName(), body.email(), roles(body.roles()), body.password());
         note(who, "added user " + u.name() + " with the role(s) " + String.join(", ", u.roles()));
         return u;
     }
@@ -115,6 +166,7 @@ public class UsersController {
     @DeleteMapping("/admin/users/{name}")
     public Map<String, Object> delete(@PathVariable String name, Authentication who) {
         users.delete(name, who.getName());
+        signIns.forget(name);
         note(who, "deleted user " + name);
         return Map.of("deleted", name);
     }
@@ -134,9 +186,11 @@ public class UsersController {
         List<UserStore.Change> changes = new ArrayList<>();
         if (body.users() != null) {
             for (UserEdit e : body.users()) {
-                changes.add(new UserStore.Change(e.name(), e.roles() == null ? null : roles(e.roles()), e.enabled()));
+                changes.add(new UserStore.Change(e.name(), e.roles() == null ? null : roles(e.roles()), e.enabled(), e.fullName(), e.email()));
+                // the audit trail says what kind of detail changed, not the person's name or address
                 said.add("user " + e.name() + (e.roles() == null ? "" : " roles " + String.join(", ", e.roles()))
-                        + (e.enabled() == null ? "" : e.enabled() ? " on" : " off"));
+                        + (e.enabled() == null ? "" : e.enabled() ? " on" : " off")
+                        + (e.fullName() == null ? "" : " full name") + (e.email() == null ? "" : " email"));
             }
         }
         if (values.isEmpty() && changes.isEmpty()) {

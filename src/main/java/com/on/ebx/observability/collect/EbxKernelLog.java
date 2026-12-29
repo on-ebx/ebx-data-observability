@@ -25,9 +25,11 @@ import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
@@ -172,6 +174,12 @@ public class EbxKernelLog {
         states.remove(instanceId);
     }
 
+    /** Number of older copies remembered for an environment (tests). */
+    int oldFilesKept(String instanceId) {
+        State st = states.get(instanceId);
+        return st == null ? 0 : st.oldFiles.size();
+    }
+
     /** The dated older kernel logs not read yet (or changed since), oldest first, at most the newest MAX_OLD_FILES. */
     private void readOldFiles(State st, Path dir, ZoneId zone) {
         // each file's size and date read once (one call per file, which matters on a network share)
@@ -194,6 +202,10 @@ public class EbxKernelLog {
         if (old.size() > MAX_OLD_FILES) {
             old = old.subList(old.size() - MAX_OLD_FILES, old.size());
         }
+        // only the copies still there (and among the newest) are remembered
+        Set<String> listed = new HashSet<>();
+        old.forEach(o -> listed.add(o.path().getFileName().toString()));
+        st.oldFiles.keySet().retainAll(listed);
         for (Older o : old) {
             Path p = o.path();
             long stamp = o.size() ^ o.modified();

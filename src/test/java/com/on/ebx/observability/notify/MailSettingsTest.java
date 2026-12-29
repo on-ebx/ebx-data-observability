@@ -14,11 +14,24 @@ class MailSettingsTest {
 
     @Test
     void port465IsSslFromTheStartTheOthersUseStarttls() {
-        Properties ssl = Senders.smtpProperties(465, true);
+        Properties ssl = Senders.smtpProperties(465, true, true);
         assertThat(ssl).containsEntry("mail.smtp.ssl.enable", "true").doesNotContainKey("mail.smtp.starttls.enable");
-        assertThat(Senders.smtpProperties(587, true)).containsEntry("mail.smtp.starttls.enable", "true").doesNotContainKey("mail.smtp.ssl.enable");
-        assertThat(Senders.smtpProperties(25, false)).containsEntry("mail.smtp.starttls.enable", "false");
-        assertThat(Senders.smtpProperties(587, true)).containsEntry("mail.smtp.connectiontimeout", "10000").containsEntry("mail.smtp.timeout", "10000");
+        assertThat(Senders.smtpProperties(587, true, true)).containsEntry("mail.smtp.starttls.enable", "true").doesNotContainKey("mail.smtp.ssl.enable");
+        assertThat(Senders.smtpProperties(25, false, false)).containsEntry("mail.smtp.starttls.enable", "false");
+    }
+
+    /** STARTTLS cannot be stripped by someone in between, and the server's certificate must name the mail server. */
+    @Test
+    void starttlsIsRequiredAndTheServerNameIsChecked() {
+        assertThat(Senders.smtpProperties(587, true, true)).containsEntry("mail.smtp.starttls.required", "true")
+                .containsEntry("mail.smtp.ssl.checkserveridentity", "true");
+        assertThat(Senders.smtpProperties(465, true, true)).containsEntry("mail.smtp.ssl.checkserveridentity", "true");
+        // a relay without a password keeps working as before: TLS when offered, nothing required
+        assertThat(Senders.smtpProperties(25, true, false)).containsEntry("mail.smtp.starttls.enable", "true")
+                .doesNotContainKey("mail.smtp.starttls.required").doesNotContainKey("mail.smtp.ssl.checkserveridentity");
+        // a plain-text relay, as set (obs.mail.starttls=false): nothing required
+        assertThat(Senders.smtpProperties(25, false, true)).doesNotContainKey("mail.smtp.starttls.required");
+        assertThat(Senders.smtpProperties(587, true, true)).containsEntry("mail.smtp.connectiontimeout", "10000").containsEntry("mail.smtp.timeout", "10000");
     }
 
     /** The error a real send gives, to a server that is not there. */
@@ -26,7 +39,7 @@ class MailSettingsTest {
         JavaMailSenderImpl s = new JavaMailSenderImpl();
         s.setHost(host);
         s.setPort(port);
-        s.getJavaMailProperties().putAll(Senders.smtpProperties(port, true));
+        s.getJavaMailProperties().putAll(Senders.smtpProperties(port, true, true));
         s.getJavaMailProperties().put("mail.smtp.connectiontimeout", "2000");
         s.setUsername("user@b.co");
         s.setPassword("pw");

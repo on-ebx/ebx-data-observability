@@ -104,9 +104,11 @@ export function renderEnvs(list) {
     return '<div class="env ' + esc(s.overall) + (off ? ' alerts-off' : '') + (fresh ? ' is-new' : '') + (state.selected === s.id ? ' selected' : '') + '" data-id="' + esc(s.id) + '" data-key="' + esc(s.id) + '">' +
       (tipFor === s.id ? '<div class="newtip" role="status">' + ic('info', 'sm') + '<span><b>New environment.</b></span> <span>Click this card to see its details, and click it again to hide them.</span>' +
         '<button type="button" class="linkbtn" data-newok>Got it</button></div>' : '') +
-      '<div class="head"><a class="name" href="' + safeUrl(s.ebxUrl || s.baseUrl) + '" target="_blank" rel="noopener noreferrer" title="Open EBX in a new tab"><span translate="no">' + esc(nm(s.id)) + '</span>' + ic('ext', 'sm') + '</a>' + chip(s.environment, 'envtag') + '<span style="flex:1"></span>' +
+      // viewers get no address: the name is then plain text, not a link to EBX
+      '<div class="head">' + (s.ebxUrl || s.baseUrl ? '<a class="name" href="' + safeUrl(s.ebxUrl || s.baseUrl) + '" target="_blank" rel="noopener noreferrer" title="Open EBX in a new tab"><span translate="no">' + esc(nm(s.id)) + '</span>' + ic('ext', 'sm') + '</a>'
+        : '<span class="name"><span translate="no">' + esc(nm(s.id)) + '</span></span>') + chip(s.environment, 'envtag') + '<span style="flex:1"></span>' +
         (off ? '<span class="chip mutechip" title="' + esc(alertsOffText(off)) + '">' + ic('mute', 'sm') + 'Alerts off</span>' : '') + chip(s.overall) + grip() + '</div>' +
-      '<div class="url">' + esc(s.baseUrl) + '</div>' +
+      (s.baseUrl ? '<div class="url">' + esc(s.baseUrl) + '</div>' : '') +
       // the check of this environment is stuck: what is shown below is the last result, possibly old
       (s.stuck ? '<div class="stuck">' + ic('warn', 'sm') + '<span>' + esc(s.stuck) + '</span></div>' : '') +
       // alerts switched off by an administrator: still checked, nothing raised or sent

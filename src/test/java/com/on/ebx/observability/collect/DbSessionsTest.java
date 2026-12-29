@@ -6,6 +6,8 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -39,6 +41,24 @@ class DbSessionsTest {
         assertThat(s.byHost()).containsEntry("ebx-01", 5).containsEntry("ebx-02", 2);
         // one machine only: no breakdown
         assertThat(DbSessions.classify(List.of(new DbSessions.Row("idle", 1L, null, "a")), null, null, HALF_HOUR).byHost()).isEmpty();
+    }
+
+    @Test
+    void connectionsFromOneMachineAreOneMachineWhateverTheirPort() {
+        assertThat(DbSessions.machine("127.0.0.1:51604")).isEqualTo("127.0.0.1");
+        assertThat(DbSessions.machine("[::1]:51604")).isEqualTo("::1");
+        assertThat(DbSessions.machine("fe80::1")).isEqualTo("fe80::1");
+        assertThat(DbSessions.machine(" ebx-01 ")).isEqualTo("ebx-01");
+        assertThat(DbSessions.machine(null)).isEqualTo("?");
+        // seven connections of one EBX through H2's client addresses: no breakdown per machine
+        List<DbSessions.Row> rows = IntStream.range(0, 7)
+                .mapToObj(i -> new DbSessions.Row("idle", 60L, null, "127.0.0.1:5160" + i)).toList();
+        assertThat(DbSessions.classify(rows, null, null, HALF_HOUR).byHost()).isEmpty();
+        List<DbSessions.Row> two = List.of(new DbSessions.Row("idle", 1L, null, "10.0.0.1:1"), new DbSessions.Row("idle", 1L, null, "10.0.0.1:2"),
+                new DbSessions.Row("tx", 1L, 5L, "10.0.0.2:3"));
+        Snapshot.Sessions s = DbSessions.classify(two, null, null, HALF_HOUR);
+        assertThat(s.byHost()).isEqualTo(Map.of("10.0.0.1", 2, "10.0.0.2", 1));
+        assertThat(s.idleInTransactionHost()).isEqualTo("10.0.0.2");
     }
 
     @Test

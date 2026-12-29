@@ -31,12 +31,14 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
+import org.springframework.security.web.authentication.logout.LogoutFilter;
 import org.springframework.security.web.authentication.www.BasicAuthenticationEntryPoint;
 import org.springframework.security.web.access.ExceptionTranslationFilter;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
 import org.springframework.util.ClassUtils;
 
@@ -136,11 +138,15 @@ public class SecurityConfig {
                 // the first-run setup, a session): an old account must not bring the browser's password box back. First, so a
                 // dropped password is not a password attempt for the filters after it.
                 .addFilterBefore(new RememberedPasswordFilter(setup::needed), BasicAuthenticationFilter.class)
-                // the screens' changing calls (POST, PUT, DELETE) only from this site's own pages: no cross-site request forgery
-                .addFilterBefore(new SameOriginFilter(), BasicAuthenticationFilter.class)
+                // the screens' changing calls (POST, PUT, DELETE) only from this site's own pages: no cross-site request forgery.
+                // Before Sign out and the sign-in form, so another site can neither sign someone out nor in
+                .addFilterBefore(new SameOriginFilter(), LogoutFilter.class)
                 .addFilterBefore(throttle.filter(), BasicAuthenticationFilter.class)
                 .addFilterBefore(new MetricsTokenFilter(() -> config.get().getMetrics().getPrometheus(), secrets, throttle), BasicAuthenticationFilter.class)
                 .addFilterBefore(new DirectAccessFilter(live, ssoState), BasicAuthenticationFilter.class)
+                // changes to people apply at their next request: a deleted, switched-off or reset user's session ends, new
+                // roles apply at once (before the audit trail, so it records who the person is now)
+                .addFilterBefore(new SessionCheck(named, builtIn, () -> ssoState.active(live.get())), ExceptionTranslationFilter.class)
                 // the audit trail: every change and download, with the account, after sign-in and before the role check
                 .addFilterBefore(audit.filter(), ExceptionTranslationFilter.class)
                 // after the role check: a password chosen by an administrator is changed first, then the permissions of
@@ -153,7 +159,8 @@ public class SecurityConfig {
                 // The wrong password still counts in LoginThrottle.
                 .httpBasic(b -> b.authenticationEntryPoint(signIn))
                 .formLogin(f -> f.loginPage("/signin").loginProcessingUrl("/login/direct").failureUrl("/signin?error=direct").permitAll())
-                .logout(l -> l.logoutUrl("/logout").logoutSuccessHandler(new SsoLogout(live)).invalidateHttpSession(true).deleteCookies("JSESSIONID"))
+                // Sign out is a POST from this site's pages (SameOriginFilter): a link or image on another site cannot sign anyone out
+                .logout(l -> l.logoutRequestMatcher(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/logout")).logoutSuccessHandler(new SsoLogout(live)).invalidateHttpSession(true).deleteCookies("JSESSIONID"))
                 .headers(h -> h
                         // who may show the dashboard in a frame (obs.security.embed.allowed-sites), and the content security policy
                         .frameOptions(f -> f.disable())

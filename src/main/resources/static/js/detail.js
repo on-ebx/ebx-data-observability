@@ -11,6 +11,7 @@ import { tipAttr, tipFor, tipText } from './tips.js';
 import { nBadge, pie3d, shareHue } from './uikit.js';
 import { disksBody } from './detaildisks.js';
 import { jvmBody, wireJvm } from './detailjvm.js';
+import { hostsHtml, peaksHtml } from './detailpeaks.js';
 import { bulbTip, wireBulbs } from './tipbulb.js';
 
 // ------------------------------------------------------------------ drill-down for one environment
@@ -155,12 +156,8 @@ function dataSourceBlock(d) {
         (ss.idleInTransactionHost && ss.idleInTransaction ? ' <span class="muted" translate="no">(' + esc(ss.idleInTransactionHost) + ')</span>' : ''));
     if (ss.databaseTotal !== null && ss.databaseTotal !== undefined) f += fact('db', 'Whole database', ss.databaseMax ? ss.databaseTotal + ' of ' + ss.databaseMax : String(ss.databaseTotal));
   }
-  var days = (d.dailyPeaks || []), top = Math.max.apply(null, days.map(function (v) { return v || 0; }).concat([p && p.max ? p.max : 1]));
-  var peaks = d.peakDays > 0 ? '<div class="peaks"><span class="k"' + tipAttr('Daily peak (7 days)') + '>Daily peak (7 days)</span><span class="pbars">' + days.map(function (v) {
-    return '<i style="height:' + (v === null ? 0 : Math.max(4, 100 * v / top)).toFixed(0) + '%" title="' + (v === null ? '-' : esc(Math.round(v))) + '"></i>';
-  }).join('') + '</span><span class="v" translate="no">' + esc(Math.round(Math.max.apply(null, days.map(function (v) { return v || 0; })))) + (p && p.max ? ' / ' + esc(p.max) : '') + '</span></div>' : '';
-  var hosts = ok && ss.byHost && Object.keys(ss.byHost).length ? '<div class="hint"><span>Sessions per machine:</span> <span translate="no">' +
-    Object.keys(ss.byHost).map(function (h) { return esc(h) + ' ' + esc(ss.byHost[h]); }).join(' · ') + '</span></div>' : '';
+  var peaks = d.peakDays > 0 ? peaksHtml(d.dailyPeaks || [], p && p.max ? p.max : null) : '';
+  var hosts = ok ? hostsHtml(ss.byHost) : '';
   var note = d.sharedWith ? '<div class="hint"><span>' + esc('Same database and user as ' + d.sharedWith + ': its sessions are counted there.') + '</span></div>'
     : !ss ? '<div class="hint"><span>Its database is not read: its address and user are not in the server\'s configuration.</span></div>'
     : !ok ? '<div class="hint twarn"><span>' + esc(ss.error || 'Not checked') + '</span></div>' : '';
@@ -412,7 +409,9 @@ export function renderDetail(id, scroll) {
   // the environment's name: a tile in the colour of its state, the name large (opens EBX), its chips
   var tone = s.overall === 'OK' ? 'OK' : s.overall === 'WARNING' ? 'WARNING' : s.overall === 'CRITICAL' ? 'CRITICAL' : 'OFF';
   var head = '<div class="row" style="align-items:center"><div class="envhead"><span class="envtile ' + tone + '">' + ic('monitor') + '</span><div class="envtext"><h2 class="envname">' +
-    '<a href="' + safeUrl(s.ebxUrl) + '" target="_blank" rel="noopener noreferrer" title="Open EBX" translate="no">' + esc(nm(s.id)) + ic('ext', 'sm') + '</a>' +
+    // viewers get no address: the name is then plain text, not a link to EBX
+    (s.ebxUrl ? '<a href="' + safeUrl(s.ebxUrl) + '" target="_blank" rel="noopener noreferrer" title="Open EBX" translate="no">' + esc(nm(s.id)) + ic('ext', 'sm') + '</a>'
+      : '<a translate="no">' + esc(nm(s.id)) + '</a>') +
     '<span class="envchips">' + chip(s.environment, 'envtag') + chip(s.overall) +
     (s.alertsOff ? '<span class="chip mutechip">' + ic('mute', 'sm') + 'Alerts off</span>' : '') + '</span></h2>' +
     '<div class="hint">Checked ' + ago(s.collectedAt) + ' · took ' + esc(s.cycleMs) + ' ms' + (s.dataCollectedAt ? ' · data checked ' + ago(s.dataCollectedAt) : '') +

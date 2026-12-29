@@ -23,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Minimal chat client for the supported AI providers. Only the alert and
@@ -36,6 +37,9 @@ public class LlmClient {
     private final SecretResolver secrets;
     private final ObjectMapper mapper;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+    private record Proxied(String proxy, HttpClient client) { }
+    /** The client of the outbound proxy last used: one, not a new client (and its thread) per request. */
+    private final AtomicReference<Proxied> proxied = new AtomicReference<>();
 
     public LlmClient(SecretResolver secrets, ObjectMapper mapper) {
         this.secrets = secrets;
@@ -209,12 +213,18 @@ public class LlmClient {
         if (proxy == null || proxy.isBlank() || !proxy.contains(":")) {
             return http;
         }
+        Proxied last = proxied.get();
+        if (last != null && last.proxy().equals(proxy)) {
+            return last.client();
+        }
         String hostPort = proxy.replaceFirst("^https?://", "");
         int colon = hostPort.lastIndexOf(':');
-        return HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10))
+        HttpClient c = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10))
                 .proxy(ProxySelector.of(new InetSocketAddress(hostPort.substring(0, colon),
                         Integer.parseInt(hostPort.substring(colon + 1).replaceAll("/.*", "")))))
                 .build();
+        proxied.set(new Proxied(proxy, c));
+        return c;
     }
 
     private static String provider(ObsConfig.Llm llm) {

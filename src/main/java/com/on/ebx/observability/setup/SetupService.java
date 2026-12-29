@@ -1,5 +1,6 @@
 package com.on.ebx.observability.setup;
 
+import com.on.ebx.observability.access.UserStore;
 import com.on.ebx.observability.api.InstanceForm;
 import com.on.ebx.observability.collect.LocalJvmLocator;
 import com.on.ebx.observability.config.ConfigService;
@@ -12,6 +13,7 @@ import com.on.ebx.observability.config.SecretResolver;
 import com.on.ebx.observability.config.SecureFiles;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -43,10 +45,18 @@ public class SetupService {
 
     private final ConfigService config;
     private final LocalJvmLocator locator;
+    /** The named users, to know whether an administrator exists; null when not known (tests). */
+    private final UserStore users;
 
     public SetupService(ConfigService config, LocalJvmLocator locator) {
+        this(config, locator, null);
+    }
+
+    @Autowired
+    public SetupService(ConfigService config, LocalJvmLocator locator, UserStore users) {
         this.config = config;
         this.locator = locator;
+        this.users = users;
     }
 
     /** True while the service has nothing to monitor: no settings file, or no EBX environment in it. */
@@ -57,6 +67,15 @@ public class SetupService {
     public boolean adminConfigured() {
         String p = config.get().getSecurity().getAdmin().getPassword();
         return p != null && !p.isBlank();
+    }
+
+    /**
+     * Someone already holds the keys: an admin password is set, or a named user is an administrator. From then on the
+     * setup is for a signed-in admin only, and it never sets or replaces the admin password, even when every
+     * environment was deleted. Without it (the very first run) the setup is open from this machine or with the setup token.
+     */
+    public boolean locked() {
+        return adminConfigured() || users != null && users.hasAdmin();
     }
 
     /**
@@ -130,7 +149,8 @@ public class SetupService {
         if (envs.isEmpty()) {
             throw new IllegalArgumentException("Add at least one EBX environment.");
         }
-        if (!adminConfigured() && (f.adminPassword() == null || f.adminPassword().isBlank())) {
+        boolean keepAdmin = locked();
+        if (!keepAdmin && (f.adminPassword() == null || f.adminPassword().isBlank())) {
             throw new IllegalArgumentException("Choose an admin password.");
         }
         if (f.adminUser() != null && !f.adminUser().isBlank() && !f.adminUser().trim().matches("[A-Za-z0-9._@-]{1,40}")) {
@@ -214,8 +234,11 @@ public class SetupService {
         if (f.edition() != null && (f.edition().equals("lite") || f.edition().equals("full"))) {
             values.put("obs.edition", f.edition());
         }
-        put(values, "obs.security.admin.user", trim(f.adminUser()));
-        put(values, "obs.security.admin.password", protect.apply(f.adminPassword()));
+        if (!keepAdmin) {
+            // the admin account is chosen once: a later setup keeps it, whoever sends one
+            put(values, "obs.security.admin.user", trim(f.adminUser()));
+            put(values, "obs.security.admin.password", protect.apply(f.adminPassword()));
+        }
         put(values, "obs.security.viewer.password", protect.apply(f.viewerPassword()));
         put(values, "obs.alerts.critical.email", emails(f.criticalEmail()));
         put(values, "obs.alerts.warning.email", emails(f.warningEmail()));

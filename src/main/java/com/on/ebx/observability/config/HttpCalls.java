@@ -9,9 +9,8 @@ import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -23,13 +22,25 @@ import java.util.concurrent.TimeoutException;
 public final class HttpCalls {
 
     /** Closes bodies still being read at their deadline (one daemon thread for the whole service). */
-    private static final ScheduledExecutorService DEADLINES = Executors.newSingleThreadScheduledExecutor(r -> {
-        Thread t = new Thread(r, "obs-http-deadline");
-        t.setDaemon(true);
-        return t;
-    });
+    private static final ScheduledThreadPoolExecutor DEADLINES = deadlines();
 
     private HttpCalls() { }
+
+    private static ScheduledThreadPoolExecutor deadlines() {
+        ScheduledThreadPoolExecutor e = new ScheduledThreadPoolExecutor(1, r -> {
+            Thread t = new Thread(r, "obs-http-deadline");
+            t.setDaemon(true);
+            return t;
+        });
+        // a body read in time leaves the queue at once, instead of being held there until its deadline
+        e.setRemoveOnCancelPolicy(true);
+        return e;
+    }
+
+    /** Number of deadlines waiting (tests). */
+    static int waitingDeadlines() {
+        return DEADLINES.getQueue().size();
+    }
 
     /**
      * Sends the request and reads its whole answer within the request's timeout (default 30 s); after it the exchange

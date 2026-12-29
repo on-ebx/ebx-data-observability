@@ -82,6 +82,11 @@ public class UserStore {
         return find(name);
     }
 
+    /** At least one named user who is on has the administrator role (from memory). */
+    public boolean hasAdmin() {
+        return users.values().stream().anyMatch(u -> u.enabled() && u.roles().contains(Role.ADMIN));
+    }
+
     /** A user by name (exact), from memory. */
     public Optional<LocalUser> find(String name) {
         return Optional.ofNullable(name == null ? null : users.get(name));

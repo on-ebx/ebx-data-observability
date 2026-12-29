@@ -291,6 +291,7 @@ public class AlertEngine {
                     existing.setSuppressedBy(m.ruleId());
                     existing.setResolvedAt(now);
                     store.saveAlert(existing);
+                    notifier.closed(existing);   // nothing kept for it in the notifications
                 }
                 store.event(in.getId(), "alert:" + c.ruleKey(), "alert", "ALERT", c.title(), m.ruleId(), now);
                 continue;

@@ -4,6 +4,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -75,5 +76,13 @@ class HttpCallsTest {
         long t0 = System.nanoTime();
         assertThatThrownBy(() -> HttpCalls.readAtMost(r.body(), 1000, Duration.ofMillis(800))).isInstanceOf(IOException.class);
         assertThat(Duration.ofNanos(System.nanoTime() - t0)).isLessThan(Duration.ofSeconds(5));
+    }
+
+    @Test
+    void aBodyReadInTimeLeavesNoDeadlineBehind() throws Exception {
+        int before = HttpCalls.waitingDeadlines();
+        byte[] read = HttpCalls.readAtMost(new ByteArrayInputStream(new byte[10]), 100, Duration.ofHours(1));
+        assertThat(read).hasSize(10);
+        assertThat(HttpCalls.waitingDeadlines()).isEqualTo(before);
     }
 }

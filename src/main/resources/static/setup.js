@@ -43,7 +43,10 @@
     st.status = s;
     if (!s.allowed) {
       $('blocked').classList.remove('hidden');
-      $('blocked').innerHTML = s.needed
+      $('blocked').innerHTML = s.signIn
+        // an admin account already exists: only a signed-in admin may use the setup
+        ? '<h2>' + ic('warn') + 'Sign in as admin first</h2><p>An admin account already exists.</p><p><a href="signin">Sign in</a></p>'
+        : s.needed
         ? '<h2>' + ic('warn') + 'Open the setup on the server</h2><p>For safety, the first setup only works in a browser on the machine where the service runs: open <code>http://localhost:' + esc(location.port || '80') + esc(location.pathname.replace(/\/[^\/]*$/, '')) + '/</code> there.</p>'
         : '<h2>Already set up</h2><p><a href="./">Open the dashboard</a>. To add environments, sign in to the dashboard as admin first, then come back here.</p>';
       $('setupWizard').classList.add('hidden');

@@ -153,6 +153,17 @@ or replace the WinSW XML.
   application server's console log and kernel.log side by side, in resizable panes (last 1000 lines), shown with Show logs
   (off by default: nothing is read until then); actions can be duplicated.
 - **New:** sign-ins, sign-outs, expired sessions and every change also go to daily `logs/obs-audit-<date>.log` files.
+- **New:** themes per person (System, Light, Dark) from the top bar.
+- **Fixed:** changes to a user apply to their open session at once; the setup stays closed once an administrator exists;
+  viewers see no EBX addresses or folders; sign-out only with POST; with a mail user, STARTTLS is required; a removed
+  environment is forgotten everywhere, and JMX connections are always closed.
+- **New:** an environment's **Diagnostics** tab: stuck-thread analysis, a support bundle, three thread dumps in one zip
+  and the class histogram in the page; the tools run in the background.
+- **Improved:** Users and permissions in two sections, with full names and emails, search, last sign-in, what each user
+  may do, and export and import of users (CSV, with a simulation first).
+- **Improved:** Standard and Advanced on every Configuration tab, in numbered sections that open one at a time.
+- **Improved:** Disks show folder sizes and Indexes, with a tip about antivirus scanning; Database space advice behind a
+  Tip, with Explain with AI; 3D pies for memory and disks, one JVM details tile, slimmer main tabs.
 - **Upgrading:** nothing to do; the `admin` and `viewer` accounts keep working. Give operators a user, or set
   `obs.security.operator.password`.
 

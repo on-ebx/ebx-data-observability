@@ -369,7 +369,7 @@ public class SsoRoles implements AuthenticationSuccessHandler, AuthenticationFai
                 + "admin, operator or viewer role first.</p><p class=\"hint\">" + esc(d.reason()) + ".</p>"
                 + "<p class=\"hint\">Ask an administrator of EBX Observability to add your login id to the admin or viewer users "
                 + "(Configuration &gt; Sign-in, or obs.security.sso.admin-users / viewer-users in the properties file), or one of your groups.</p>"
-                + "<p><a href=\"/logout\">Sign out</a></p></div></main></body></html>";
+                + "<form method=\"post\" action=\"/logout\"><button type=\"submit\">Sign out</button></form></div></main></body></html>";
         response.getOutputStream().write(html.getBytes(StandardCharsets.UTF_8));
     }
 

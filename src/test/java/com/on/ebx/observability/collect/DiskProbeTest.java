@@ -100,6 +100,19 @@ class DiskProbeTest {
     }
 
     @Test
+    void aRemovedEnvironmentIsForgottenWithWhatIsKeptPerFolder() throws Exception {
+        Path repo = Files.createDirectories(dir.resolve("repo"));
+        try (TestEnv env = new TestEnv(dir, TestEnv.instance("prod", "prod", "http://127.0.0.1:1", dir))) {
+            DiskProbe p = new DiskProbe(env.store);
+            p.check(env.config.get(), instance(null, null, repo, false), true);
+            assertThat(p.keptFolders()).isPositive();
+
+            p.forget("prod");
+            assertThat(p.keptFolders()).isZero();
+        }
+    }
+
+    @Test
     void aMissingFolderIsReportedWithoutItsPath() throws Exception {
         try (TestEnv env = new TestEnv(dir, TestEnv.instance("prod", "prod", "http://127.0.0.1:1", dir))) {
             Path gone = dir.resolve("secret-share/repo");

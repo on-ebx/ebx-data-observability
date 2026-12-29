@@ -251,6 +251,16 @@ public class DiskProbe {
         indexes.remove(instanceId);
         sizes.remove(instanceId);
         indexAt.remove(instanceId);
+        // kept per folder: "id|kind"
+        String prefix = instanceId + '|';
+        for (Map<String, ?> m : List.of(hung, freeHistory, slowInARow)) {
+            m.keySet().removeIf(k -> k.startsWith(prefix));
+        }
+    }
+
+    /** Number of folders something is kept for (tests). */
+    int keptFolders() {
+        return hung.size() + freeHistory.size() + slowInARow.size();
     }
 
     /** The folders of an environment: the repository folder (set, or read from ebx.properties) and the log folder. */

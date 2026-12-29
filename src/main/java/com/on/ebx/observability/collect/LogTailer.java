@@ -16,6 +16,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -80,6 +81,18 @@ public class LogTailer {
     private static final Pattern VERSION = Pattern.compile(
             "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}[,.]\\d{3}\\s+\\S+\\s+[A-Z]+\\s+\\S+\\s+(\\d+\\.\\d+[\\w.\\-]*)\\s+\\[", Pattern.MULTILINE);
 
+    /** Forgets an environment removed from the settings: its followed files ("id|ebx", "id|tomcat"...) and version. */
+    public void forget(String instanceId) {
+        String prefix = instanceId + "|";
+        states.keySet().removeIf(k -> k.startsWith(prefix));
+        versions.remove(instanceId);
+    }
+
+    /** Number of files followed in all folders (tests). */
+    int followed() {
+        return states.values().stream().mapToInt(s -> s.offsets.size()).sum();
+    }
+
     /** EBX version read from the EBX log lines, or null when not seen yet. */
     public String ebxVersion(String instanceId) {
         return versions.get(instanceId);
@@ -134,12 +147,14 @@ public class LogTailer {
         double[] respSum = new double[1];
         State st = states.computeIfAbsent(key, k -> new State());
         String instanceId = key.contains("|") ? key.substring(0, key.indexOf('|')) : key;
+        Set<String> listed = new HashSet<>();
         try (DirectoryStream<Path> ds = Files.newDirectoryStream(dir)) {
             for (Path f : ds) {
                 String name = f.getFileName().toString();
                 if (!Files.isRegularFile(f) || !include.test(name)) {
                     continue;
                 }
+                listed.add(name);
                 long size = Files.size(f);
                 Long off = st.offsets.get(name);
                 if (off == null) {
@@ -164,6 +179,8 @@ public class LogTailer {
                 st.offsets.put(name, read(instanceId, f, sourceName.apply(name), off, size, zone, entries, heartbeat, isAccess ? acc : null,
                         respSum, accessMsPerUnit));
             }
+            // a rotated file gone from the folder: its place is not kept
+            st.offsets.keySet().retainAll(listed);
         } catch (IOException e) {
             notes.add("Cannot read log folder " + dir + ": " + e.getMessage());
         }

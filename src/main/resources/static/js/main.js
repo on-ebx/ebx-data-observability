@@ -110,8 +110,17 @@ api('GET', 'api/v1/me').then(function (me) {
   $('user').setAttribute('translate', 'no');
   if (me.signOut) {
     var out = document.createElement('a');
-    out.href = 'logout'; out.className = 'signout'; out.title = 'Sign out'; out.setAttribute('aria-label', 'Sign out');
+    out.href = '#'; out.className = 'signout'; out.title = 'Sign out'; out.setAttribute('aria-label', 'Sign out'); out.setAttribute('role', 'button');
     out.innerHTML = ic('signout');
+    // Sign out is a POST (a link on another site cannot sign anyone out): a small form, sent from this page
+    out.addEventListener('click', function (e) {
+      e.preventDefault();
+      var f = document.createElement('form');
+      f.method = 'post';
+      f.action = 'logout';
+      document.body.appendChild(f);
+      f.submit();
+    });
     $('user').after(out);
   }
   $('checkNow').classList.toggle('hidden', !me.admin);

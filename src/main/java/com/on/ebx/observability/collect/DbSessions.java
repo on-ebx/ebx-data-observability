@@ -111,6 +111,25 @@ public final class DbSessions {
         return classify(rows, count(c, q.total(), timeoutSeconds), count(c, q.max(), timeoutSeconds), staleAfter);
     }
 
+    /**
+     * The client machine of a session: some databases (H2) give its address with the port of the connection
+     * ({@code 127.0.0.1:51604}, {@code [::1]:51604}), which would count every connection as a machine of its own.
+     */
+    static String machine(String host) {
+        if (host == null || host.isBlank()) {
+            return "?";
+        }
+        String h = host.trim();
+        if (h.startsWith("[")) {
+            int end = h.indexOf(']');
+            return end > 1 ? h.substring(1, end) : h;
+        }
+        int colon = h.indexOf(':');
+        boolean port = colon > 0 && colon == h.lastIndexOf(':') && colon < h.length() - 1
+                && h.substring(colon + 1).chars().allMatch(Character::isDigit);
+        return port ? h.substring(0, colon) : h;
+    }
+
     /** Counts and ages from the session rows; see {@link Snapshot.Sessions}. */
     static Snapshot.Sessions classify(List<Row> rows, Integer total, Integer max, Duration staleAfter) {
         int active = 0;
@@ -123,7 +142,7 @@ public final class DbSessions {
         Map<String, Integer> hosts = new TreeMap<>();
         long staleSec = staleAfter == null ? Long.MAX_VALUE : staleAfter.toSeconds();
         for (Row r : rows) {
-            hosts.merge(r.host() == null || r.host().isBlank() ? "?" : r.host().trim(), 1, Integer::sum);
+            hosts.merge(machine(r.host()), 1, Integer::sum);
             switch (r.kind()) {
                 case "active" -> active++;
                 case "tx" -> {
@@ -132,7 +151,7 @@ public final class DbSessions {
                     Long age = r.transactionSeconds() != null ? r.transactionSeconds() : r.idleSeconds();
                     if (age != null && (oldestTx == null || age > oldestTx)) {
                         oldestTx = age;
-                        txHost = r.host();
+                        txHost = machine(r.host());
                     }
                 }
                 case "idle" -> {

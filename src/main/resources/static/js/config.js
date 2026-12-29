@@ -49,7 +49,7 @@ export function loadConfig() {
       }).join('');
       return '<tr><td><b translate="no">' + esc(i.label || i.id) + '</b>' + (i.label && i.label !== i.id ? '<div class="hint" translate="no" style="white-space:nowrap">id ' + esc(i.id) + '</div>' : '') + (i.enabled ? '' : ' ' + chip('disabled')) +
         (i.alertsOn === false ? '<div><span class="chip mutechip" title="' + esc(alertsOffText({ by: i.alerting.offBy, until: i.alerting.offUntil, reason: i.alerting.offReason })) + '">' + ic('mute', 'sm') + 'Alerts off</span></div>' : '') +
-        '</td><td>' + chip(i.environment, 'envtag') + '</td><td><a href="' + safeUrl(i.baseUrl + '/ebx/') + '" target="_blank" rel="noopener noreferrer">' + esc(i.baseUrl) + '</a></td>' +
+        '</td><td>' + chip(i.environment, 'envtag') + '</td><td>' + (i.baseUrl ? '<a href="' + safeUrl(i.baseUrl + '/ebx/') + '" target="_blank" rel="noopener noreferrer">' + esc(i.baseUrl) + '</a>' : '') + '</td>' +
         '<td>' + esc(i.user || '-') + '<div class="hint">' + esc(i.password) + '</div></td><td>' + (paths || '<span class="muted">none</span>') + '</td>' +
         '<td>' + (i.databaseMonitored ? esc(i.databaseSource) + '<div class="hint">' + esc(i.databaseUrl || i.ebxProperties || '') + '</div>' : chip('not monitored')) + '</td>' +
         '<td>' + (i.jmxEnabled ? 'JMX ' + (i.jmxLocal ? 'local' + (i.jmxLocalMatch ? ' (' + esc(i.jmxLocalMatch) + (i.jmxLocalHttpPort ? ', http ' + esc(i.jmxLocalHttpPort) : '') + ')' : '') : (i.jmxUrl || i.jmxPort ? esc(i.jmxUrl || ((i.jmxHost || 'localhost') + ':' + i.jmxPort)) : 'remote')) : '<span class="muted">JMX off</span>') + '</td>' +

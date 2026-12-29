@@ -46,14 +46,26 @@ final class ProcessExec {
         reader.setDaemon(true);
         reader.start();
         long wait = Math.max(0, Duration.between(Instant.now(), deadline).toMillis());
-        if (!p.waitFor(wait, TimeUnit.MILLISECONDS)) {
-            p.descendants().forEach(ProcessHandle::destroyForcibly);
-            p.destroyForcibly();
+        boolean ended;
+        try {
+            ended = p.waitFor(wait, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            // this service stops: the program and the programs it started do not keep running without anyone waiting
+            stop(p);
+            throw e;
+        }
+        if (!ended) {
+            stop(p);
             reader.join(2000);
             return new Result(-1, true);
         }
         reader.join(5000);
         return new Result(p.exitValue(), false);
+    }
+
+    private static void stop(Process p) {
+        p.descendants().forEach(ProcessHandle::destroyForcibly);
+        p.destroyForcibly();
     }
 
     private static void copy(Process p, Consumer<String> log) {

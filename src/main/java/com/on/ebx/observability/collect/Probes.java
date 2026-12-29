@@ -296,6 +296,20 @@ public class Probes {
     }
 
     // ---------------------------------------------------------------- sign-in (Test button only)
+    /** Forgets an environment removed from the settings. */
+    public void forget(String instanceId) {
+        ebx5.remove(instanceId);
+        healthServiceMissing.remove(instanceId);
+        String prefix = instanceId + "|";
+        countHistory.keySet().removeIf(k -> k.startsWith(prefix));
+        sortRefused.keySet().removeIf(k -> k.startsWith(prefix));
+    }
+
+    /** Number of environments and tables something is kept for (tests). */
+    int kept() {
+        return ebx5.size() + healthServiceMissing.size() + countHistory.size() + sortRefused.size();
+    }
+
     /** Called when EBX comes back after being down: it may have been upgraded meanwhile. */
     public void forgetServiceAnswers(String instanceId) {
         healthServiceMissing.remove(instanceId);

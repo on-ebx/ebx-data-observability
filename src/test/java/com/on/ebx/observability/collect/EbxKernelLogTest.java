@@ -160,6 +160,27 @@ class EbxKernelLogTest {
     }
 
     @Test
+    void olderCopiesNoLongerThereAreNotRememberedAndARemovedEnvironmentIsForgotten() throws Exception {
+        Files.writeString(dir.resolve("kernel.log"), start("2026-12-04", "10:00:00", "10:00:01", "10:00:31", null));
+        for (String day : new String[] {"2026-12-01", "2026-12-02", "2026-12-03"}) {
+            Files.writeString(dir.resolve("kernel.log." + day), start(day, "09:00:00", "09:00:01", "09:00:21", null));
+        }
+        EbxKernelLog log = new EbxKernelLog();
+        log.olderFilesEvery = Duration.ZERO;
+        log.read(new ObsConfig(), env());
+        assertThat(log.oldFilesKept("prod")).isEqualTo(3);
+        // two copies deleted by the log rotation
+        Files.delete(dir.resolve("kernel.log.2026-12-01"));
+        Files.delete(dir.resolve("kernel.log.2026-12-02"));
+        log.read(new ObsConfig(), env());
+        assertThat(log.oldFilesKept("prod")).isEqualTo(1);
+
+        log.forget("prod");
+        assertThat(log.oldFilesKept("prod")).isZero();
+        assertThat(log.productVersion("prod")).isNull();
+    }
+
+    @Test
     void aBigKernelLogIsReadInPiecesWithLinesCutBetweenThem() throws Exception {
         // well over one piece of 1 MB, with start-ups spread through it: none is lost where a piece ends
         StringBuilder sb = new StringBuilder();

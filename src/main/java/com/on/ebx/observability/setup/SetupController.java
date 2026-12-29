@@ -36,9 +36,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * The first-run setup screens' API. Open without a login, but only while setup is needed
- * and only from the machine the service runs on (or for a signed-in admin, who can also
- * use it later to add environments). Writes need the X-Obs-Setup header, which a page
+ * The first-run setup screens' API. Open without a login, but only while setup is needed,
+ * no admin account exists yet ({@link SetupService#locked()}), and only from the machine the
+ * service runs on (or for a signed-in admin, who can also use it later to add environments). Writes need the X-Obs-Setup header, which a page
  * from another site cannot send, so no other web page can drive the setup.
  * <p>
  * A server without a desktop (a Linux VM, a container) can be set up from another machine:
@@ -82,12 +82,16 @@ public class SetupController {
         boolean allowed = allowed(req);
         m.put("allowed", allowed);
         if (!allowed) {
+            if (setup.needed() && setup.locked()) {
+                // an admin account exists: the setup page asks to sign in first
+                m.put("signIn", true);
+            }
             return m;
         }
         m.put("local", local(req));
         m.put("admin", admin());
-        m.put("adminConfigured", setup.adminConfigured());
-        if (setup.adminConfigured()) {
+        m.put("adminConfigured", setup.locked());
+        if (setup.locked()) {
             // the setup then keeps that account and says so
             String user = config.get().getSecurity().getAdmin().getUser();
             m.put("adminUser", user == null || user.isBlank() ? "admin" : user.trim());
@@ -160,7 +164,8 @@ public class SetupController {
     }
 
     private boolean allowed(HttpServletRequest req) {
-        return admin() || (setup.needed() && (local(req) || tokenMatches(req)));
+        // once an admin account exists, only a signed-in admin: deleting every environment does not open the setup again
+        return admin() || (setup.needed() && !setup.locked() && (local(req) || tokenMatches(req)));
     }
 
     /** OBS_SETUP_TOKEN (or obs.setup.token), sent by the setup page as the X-Obs-Setup-Token header. */
@@ -179,7 +184,9 @@ public class SetupController {
 
     private void require(HttpServletRequest req, boolean write) {
         if (!allowed(req)) {
-            throw new SecurityException(setup.needed()
+            throw new SecurityException(setup.needed() && setup.locked()
+                    ? "An admin account already exists: sign in as admin, then open the setup again."
+                    : setup.needed()
                     ? "Open the setup on the machine where the service runs (http://localhost:...), use the setup address printed by the start script, or sign in as admin."
                     : "Setup is already done. Sign in as admin to add environments.");
         }

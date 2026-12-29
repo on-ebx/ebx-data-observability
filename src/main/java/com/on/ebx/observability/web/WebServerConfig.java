@@ -29,6 +29,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
@@ -206,10 +207,13 @@ public class WebServerConfig {
                 Ports p = ports;
                 ObsConfig.Https https = config.get().getServer().getHttps();
                 if (!req.isSecure() && p.https() != null && https.isRedirectHttp() && !healthProbe(req)) {
-                    String query = req.getQueryString() == null ? "" : "?" + req.getQueryString();
-                    String port = p.https() == 443 ? "" : ":" + p.https();
+                    String to = httpsTarget(req, config.get().getServer().getPublicUrl(), p.https());
+                    if (to == null) {
+                        rsp.sendError(400, "Open this service with its host name or IP address.");
+                        return;
+                    }
                     rsp.setStatus(308);
-                    rsp.setHeader("Location", "https://" + req.getServerName() + port + req.getRequestURI() + query);
+                    rsp.setHeader("Location", to);
                     return;
                 }
                 chain.doFilter(req, rsp);
@@ -218,6 +222,36 @@ public class WebServerConfig {
         FilterRegistrationBean<OncePerRequestFilter> reg = new FilterRegistrationBean<>(f);
         reg.setOrder(Ordered.HIGHEST_PRECEDENCE);
         return reg;
+    }
+
+    /** A host name, an IPv4 address or an IPv6 address: no slash, at sign, backslash or anything else that ends a host name. */
+    private static final Pattern HOST = Pattern.compile("[A-Za-z0-9][A-Za-z0-9.-]{0,252}|\\[[0-9A-Fa-f:.]{2,45}\\]|[0-9A-Fa-f:.]{2,45}");
+
+    /**
+     * Where a plain-HTTP request is sent on HTTPS: the address people use (obs.server.public-url) when it is an https://
+     * one, otherwise the host name the browser asked for, on the HTTPS port. Null when that host name is not one (the
+     * Host header is sent by the client: it never chooses another site to go to).
+     */
+    static String httpsTarget(HttpServletRequest req, String publicUrl, int httpsPort) {
+        String path = req.getRequestURI() + (req.getQueryString() == null ? "" : "?" + req.getQueryString());
+        if (publicUrl != null && publicUrl.trim().regionMatches(true, 0, "https://", 0, 8)) {
+            try {
+                URI u = URI.create(publicUrl.trim());
+                if (u.getHost() != null && u.getRawUserInfo() == null) {
+                    return "https://" + u.getRawAuthority() + path;
+                }
+            } catch (IllegalArgumentException e) {
+                // not an address: the host name asked for, below (ConfigValidator reports the setting)
+            }
+        }
+        String host = req.getServerName();
+        if (host == null || !HOST.matcher(host).matches()) {
+            return null;
+        }
+        if (host.indexOf(':') >= 0 && !host.startsWith("[")) {
+            host = "[" + host + "]";
+        }
+        return "https://" + host + (httpsPort == 443 ? "" : ":" + httpsPort) + path;
     }
 
     private static void applySsl(Connector c, ObsConfig.Https https, String password) {

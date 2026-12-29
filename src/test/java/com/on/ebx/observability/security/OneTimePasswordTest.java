@@ -33,7 +33,8 @@ class OneTimePasswordTest {
             String pwd = text.substring(text.indexOf("password=") + 9).trim();
             assertThat(!Files.exists(log) || !Files.readString(log).contains(pwd)).isTrue();
 
-            env.rewrite("obs.secrets.mode=plain\nobs.security.admin.user=admin\nobs.security.admin.password=a-real-password\n");
+            env.rewrite("obs.security.admin.user=admin\nobs.security.admin.password=a-real-password\n");
+            env.protect();
             users.loadUserByUsername("admin");
             assertThat(f).doesNotExist();
         }

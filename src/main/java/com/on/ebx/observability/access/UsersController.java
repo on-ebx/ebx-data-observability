@@ -83,14 +83,12 @@ public class UsersController {
         this.events = events;
     }
 
-    /** The named users and the built-in accounts (whether each is on, the last sign-in; never a password). */
+    /** The named users and the built-in admin account (the last sign-in; never a password). */
     @GetMapping("/admin/users")
     public Map<String, Object> list() {
         ObsConfig.Security s = config.get().getSecurity();
         List<Map<String, Object>> builtIn = new ArrayList<>();
         builtIn.add(builtIn(s.getAdmin(), "admin", Role.ADMIN, true));
-        builtIn.add(builtIn(s.getOperator(), "operator", Role.OPERATOR, set(s.getOperator().getPassword())));
-        builtIn.add(builtIn(s.getViewer(), "viewer", Role.VIEWER, set(s.getViewer().getPassword())));
         builtIn.forEach(b -> b.put("lastSignIn", signIns.last((String) b.get("name"))));
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("users", users.list(signIns::last));
@@ -262,10 +260,6 @@ public class UsersController {
         m.put("role", role.id());
         m.put("enabled", on);
         return m;
-    }
-
-    private static boolean set(String password) {
-        return password != null && !password.isBlank();
     }
 
     private static Set<Role> roles(List<String> ids) {

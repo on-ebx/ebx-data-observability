@@ -948,10 +948,12 @@ public class ObsConfig {
 
     public static class Security {
         public static final List<String> PASSWORD_POLICIES = List.of("lite", "secure", "sso");
+        /** The built-in admin account; the other people are named users (Users and permissions). */
         private Account admin = new Account("admin");
-        private Account viewer = new Account("viewer");
-        /** The built-in operator account (control plane); off while it has no password. */
-        private Account operator = new Account("operator");
+        /** obs.security.viewer.* of an older settings file: no longer used (add a named user with the viewer role); the configuration check says so. */
+        private Account viewer = new Account(null);
+        /** obs.security.operator.* of an older settings file: no longer used (add a named user with the operator role); the configuration check says so. */
+        private Account operator = new Account(null);
         /**
          * Permissions per role and screen area that differ from the defaults: role id (admin, operator, viewer) to
          * area id (overview, config-envs...) to rw, ro or hidden. See access/Permissions.
@@ -960,8 +962,9 @@ public class ObsConfig {
         /**
          * The rules for the passwords people choose: lite (default: any password), secure (12 characters or more, with
          * letters, digits and a special character, without the user name) or sso (named users sign in with single
-         * sign-on only; the built-in accounts keep their passwords). A password an administrator sets may be simple:
-         * the person replaces it with one that follows the rules at their next sign-in.
+         * sign-on only; the built-in admin account keeps its password). A password an administrator sets for a named user
+         * may be simple: the person replaces it with one that follows the rules at their next sign-in. A change of the
+         * rules applies to the passwords chosen from then on: nobody is asked to change a password they already have.
          */
         private String passwordPolicy = "lite";
         /** Single sign-on with OIDC or SAML 2.0 (obs.security.sso.*). Applied at start. */
@@ -1387,24 +1390,18 @@ public class ObsConfig {
     }
 
     /**
-     * obs.secrets.mode=plain: passwords are used as written (testing).
-     * obs.secrets.mode=encrypted: passwords must be ENC(...) values (or env:/file:/vault: references);
-     * they are decrypted with the master key named by obs.secrets.master-key.
-     */
-    /**
-     * How passwords are kept in the settings file. Encrypted by default: a typed password is stored as ENC(...)
-     * (AES-256-GCM) with the master key, and plain text is not used. The master key is never in this file: by default
-     * (master-key empty, or env:OBS_MASTER_KEY when that variable is not set) it is obs.home/secrets/master.key,
-     * created at the first start, readable by the service's account only. plain is for tests only.
+     * How passwords are kept in the settings file: always encrypted. A typed password is stored as ENC(...)
+     * (AES-256-GCM) with the master key, a plain one found in the file is encrypted at start, and plain text is never
+     * used. The master key is never in this file: by default (master-key empty, or env:OBS_MASTER_KEY when that
+     * variable is not set) it is obs.home/secrets/master.key, created at the first start, readable by the service's
+     * account only.
      */
     public static class Secrets {
         /** The old default of master-key: the OBS_MASTER_KEY variable, else the key file of obs.home. */
         public static final String AUTOMATIC_KEY = "env:OBS_MASTER_KEY";
-        private String mode = "encrypted";
+        /** obs.secrets.mode of an older settings file: no longer used (passwords are always encrypted); the configuration check says so. */
+        private String mode;
         private String masterKey;
-
-        /** Encrypted unless plain is asked for by name (an empty or unknown mode stays encrypted; the validator reports it). */
-        public boolean encrypted() { return mode == null || !"plain".equalsIgnoreCase(mode.trim()); }
 
         /** The master key is the default one: the OBS_MASTER_KEY variable, else obs.home/secrets/master.key. */
         public static boolean automaticKey(String ref) {

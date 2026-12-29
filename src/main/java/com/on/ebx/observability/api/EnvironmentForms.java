@@ -14,7 +14,7 @@ import static com.on.ebx.observability.api.Forms.blank;
 
 /**
  * From the environment form to the settings of one environment: the checks of the form, the passwords left empty
- * (kept from the saved environment) and the typed ones (stored plain or ENC(...), following obs.secrets.mode).
+ * (kept from the saved environment) and the typed ones (stored as ENC(...)).
  */
 @Component
 public class EnvironmentForms {
@@ -124,7 +124,7 @@ public class EnvironmentForms {
         }
     }
 
-    /** Typed passwords are saved as plain text or ENC(...), following obs.secrets.mode. */
+    /** Typed passwords are saved as ENC(...). */
     private void protect(ObsConfig.Instance in) {
         in.setPassword(secrets.protect(in.getPassword()));
         in.getJmx().setPassword(secrets.protect(in.getJmx().getPassword()));

@@ -11,7 +11,7 @@ import java.nio.file.Path;
 import java.util.Map;
 
 /**
- * Keeps the passwords of the settings file encrypted (the default, obs.secrets.mode=encrypted):
+ * Keeps the passwords of the settings file encrypted (always):
  * <ul>
  *   <li>the master key: when none is available and none is named, one is made, obs.home/secrets/master.key, readable by
  *       the service's account only, and obs.secrets.master-key points at it. Never when the file already holds
@@ -19,9 +19,8 @@ import java.util.Map;
  *   <li>passwords still written in plain text (an older settings file, one edited by hand) are replaced by their
  *       ENC(...) form, so nothing stops working and nothing stays readable in the file.</li>
  * </ul>
- * Done at start, before the first collection ({@code CollectorService} depends on it), when switching to encrypted on
- * the Passwords screen, and after the raw settings file is saved from the screens. Nothing happens before the first-run
- * setup has written a settings file, nor with obs.secrets.mode=plain.
+ * Done at start, before the first collection ({@code CollectorService} depends on it), and after settings are saved
+ * from the screens. Nothing happens before the first-run setup has written a settings file.
  */
 @Component
 public class SecretsGuard {
@@ -49,15 +48,12 @@ public class SecretsGuard {
         }
     }
 
-    /** In encrypted mode: makes the master key when needed, then encrypts the plain passwords of the file. */
+    /** Makes the master key when needed, then encrypts the plain passwords of the file. */
     public synchronized Result protect() throws IOException {
         if (!Files.isRegularFile(config.file())) {
             return new Result(null, 0);
         }
         secrets.configure(config.get());
-        if (!config.get().getSecrets().encrypted()) {
-            return new Result(null, 0);
-        }
         Path created = ensureKey();
         if (secrets.masterKey() == null) {
             return new Result(created, 0);

@@ -45,7 +45,7 @@ public enum Area {
     CONFIG_SECRETS("config-secrets", "Configuration: Passwords", Kind.ADMIN_ONLY, List.of("/admin/secrets"), List.of("obs.secrets.", "obs.security.password-policy")),
     CONFIG_SIGNIN("config-signin", "Configuration: Sign-in", Kind.ADMIN_ONLY, List.of("/admin/sso"), List.of("obs.security.sso.", "obs.security.embed.")),
     CONFIG_USERS("config-users", "Configuration: Users and permissions", Kind.LOCKED, List.of("/admin/users", "/admin/permissions", "/admin/access"),
-            List.of("obs.security.permissions.", "obs.security.operator.")),
+            List.of("obs.security.permissions.")),
     CONFIG_FILE("config-file", "Configuration: Properties file", Kind.ADMIN_ONLY, List.of("/admin/config-file"), List.of()),
     /** Downloading log files (EBX logs, Diagnostics, this service's logs), last in the table: checked by LogDownloads. */
     LOG_DOWNLOAD("log-download", "Download logs", Kind.FEATURE, List.of(), List.of());

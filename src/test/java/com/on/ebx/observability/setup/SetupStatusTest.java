@@ -67,7 +67,7 @@ class SetupStatusTest {
     }
 
     private static SetupService.Form form() {
-        return new SetupService.Form("new-admin-pass", null, null, List.of(), null, null, null, null, null, null, null, false, null);
+        return new SetupService.Form("new-admin-pass", null, List.of(), null, null, null, null, null, null, null, null);
     }
 
     /**

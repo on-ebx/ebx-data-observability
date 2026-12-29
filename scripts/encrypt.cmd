@@ -1,5 +1,5 @@
 @echo off
-rem Password tools for ebx-data-observability.properties (obs.secrets.mode=encrypted).
+rem Password tools for ebx-data-observability.properties (passwords are always encrypted).
 rem   scripts\encrypt.cmd              asks for the password (hidden) and prints ENC(...)
 rem   scripts\encrypt.cmd genkey FILE  creates a new master key file
 rem   scripts\encrypt.cmd verify "ENC(...)"   checks a value decrypts with this machine's key

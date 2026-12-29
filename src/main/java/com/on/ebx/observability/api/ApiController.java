@@ -364,7 +364,8 @@ public class ApiController {
         String rules = builtInAccount && PasswordRules.SSO.equals(users.policy()) ? PasswordRules.LITE : users.policy();
         out.put("passwordRule", PasswordRules.describe(rules));
         out.put("passwordPolicy", rules);
-        out.put("mustChangePassword", withPassword && (named.isPresent() ? named.get().mustChangePassword() : builtInAccount && builtIn.mustChange(auth.getName())));
+        // only a named user whose password an administrator chose: a change of the rules never forces a new password
+        out.put("mustChangePassword", withPassword && named.isPresent() && named.get().mustChangePassword());
         boolean ssoOn = sso.active(saved);
         out.put("sso", ssoOn ? saved.effectiveType() : null);
         out.put("signOut", canSignOut(req));

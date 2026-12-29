@@ -1,6 +1,5 @@
 package com.on.ebx.observability.config;
 
-import com.on.ebx.observability.access.PasswordRules;
 import com.on.ebx.observability.access.Permissions;
 import com.on.ebx.observability.ebx.EbxTls;
 import com.on.ebx.observability.logging.ServiceLog;
@@ -57,7 +56,6 @@ public class ConfigValidator {
     private record Memo(ObsConfig cfg, String loadError, long at, List<Warning> warnings) { }
 
     private volatile Memo memo;
-    private volatile boolean encryptedMode;
 
     /**
      * Same as {@link #validate} for the live configuration, reused for a few seconds: the dashboard
@@ -93,7 +91,6 @@ public class ConfigValidator {
     }
 
     public synchronized List<Warning> validate(ObsConfig c, String loadError) {
-        encryptedMode = c.getSecrets().encrypted();
         List<Warning> w = new ArrayList<>();
         if (loadError != null) {
             w.add(new Warning(Level.ERROR, "file", loadError));
@@ -417,24 +414,14 @@ public class ConfigValidator {
                         + "choose a longer one before others can reach this machine."));
             }
         }
-        if (c.getSecurity().getViewer().getPassword() != null) {
-            checkSecret(w, "obs.security.viewer.password", c.getSecurity().getViewer().getPassword(), false);
-        }
-        if (c.getSecurity().getOperator().getPassword() != null) {
-            checkSecret(w, "obs.security.operator.password", c.getSecurity().getOperator().getPassword(), false);
-        }
+        retiredAccount(w, "obs.security.viewer", c.getSecurity().getViewer(), "viewer");
+        retiredAccount(w, "obs.security.operator", c.getSecurity().getOperator(), "operator");
         String policy = c.getSecurity().getPasswordPolicy();
         if (policy != null && !ObsConfig.Security.PASSWORD_POLICIES.contains(policy.trim().toLowerCase(Locale.ROOT))) {
             w.add(new Warning(Level.WARNING, "obs.security.password-policy", "Unknown password rules '" + policy + "': use lite, secure or sso; lite is used."));
         } else if ("sso".equals(c.getSecurity().effectivePasswordPolicy()) && !c.getSecurity().getSso().active()) {
             w.add(new Warning(Level.WARNING, "obs.security.password-policy", "Password rules are single sign-on, but single sign-on is not on: "
                     + "named users cannot sign in until it is (the built-in accounts still can)."));
-        }
-        if (PasswordRules.SECURE.equals(c.getSecurity().effectivePasswordPolicy())) {
-            ObsConfig.Security s = c.getSecurity();
-            builtInRules(w, "obs.security.admin.password", s.getAdmin(), "admin");
-            builtInRules(w, "obs.security.operator.password", s.getOperator(), "operator");
-            builtInRules(w, "obs.security.viewer.password", s.getViewer(), "viewer");
         }
         Permissions.problems(c.getSecurity().getPermissions()).forEach((key, why) -> w.add(new Warning(Level.WARNING, key, why)));
         ControlChecks.validate(c, w);
@@ -741,13 +728,18 @@ public class ConfigValidator {
         }
     }
 
-    /** A built-in account whose password does not follow the password rules: changed at its next sign-in. */
-    private void builtInRules(List<Warning> w, String key, ObsConfig.Account a, String defaultName) {
-        String pwd = a.getPassword() == null || a.getPassword().isBlank() ? null : secrets.resolve(a.getPassword());
-        String user = a.getUser() == null || a.getUser().isBlank() ? defaultName : a.getUser();
-        if (pwd != null && !PasswordRules.accepts(PasswordRules.SECURE, user, pwd)) {
-            w.add(new Warning(Level.WARNING, key, "This password does not follow the password rules (Secure): " + user
-                    + " chooses a new one at the next sign-in, and scripts or tools signing in as " + user + " get 403 until then."));
+    /**
+     * The built-in viewer and operator accounts are gone: people who only look, or run the control plane, are named
+     * users with that role. A password still set means someone (a person, a script) can no longer sign in with it.
+     */
+    private static void retiredAccount(List<Warning> w, String prefix, ObsConfig.Account a, String role) {
+        boolean password = a.getPassword() != null && !a.getPassword().isBlank();
+        boolean user = a.getUser() != null && !a.getUser().isBlank();
+        if (password) {
+            w.add(new Warning(Level.WARNING, prefix + ".password", "The built-in " + role + " account is no longer used, so nobody can sign in with it: "
+                    + "add a named user with the " + role + " role (Configuration > Users and permissions), then remove " + prefix + ".* from the file."));
+        } else if (user) {
+            w.add(new Warning(Level.INFO, prefix + ".user", "The built-in " + role + " account is no longer used: remove " + prefix + ".* from the file."));
         }
     }
 
@@ -759,10 +751,8 @@ public class ConfigValidator {
             return;
         }
         if (SecretResolver.isPlain(value)) {
-            if (encryptedMode) {
-                w.add(new Warning(Level.ERROR, key, "Written in plain text, so it is not used until it is encrypted: restart the service "
-                        + "(it encrypts plain passwords at start), click Encrypt all plain passwords on Configuration > Passwords, or use env:, file: or vault:."));
-            }
+            w.add(new Warning(Level.ERROR, key, "Written in plain text, so it is not used until it is encrypted: restart the service "
+                    + "(it encrypts plain passwords at start), click Encrypt all plain passwords on Configuration > Passwords, or use env:, file: or vault:."));
             return;
         }
         if (!secrets.canResolve(value)) {
@@ -838,8 +828,6 @@ public class ConfigValidator {
         }
         m.put("obs.server.https.key-store-password", c.getServer().getHttps().getKeyStorePassword());
         m.put("obs.security.admin.password", c.getSecurity().getAdmin().getPassword());
-        m.put("obs.security.viewer.password", c.getSecurity().getViewer().getPassword());
-        m.put("obs.security.operator.password", c.getSecurity().getOperator().getPassword());
         for (int i = 0; i < c.getControl().getActions().size(); i++) {
             m.put("obs.control.actions[" + i + "].token", c.getControl().getActions().get(i).getToken());
         }
@@ -857,15 +845,13 @@ public class ConfigValidator {
 
     private void validateSecrets(ObsConfig c, List<Warning> w) {
         ObsConfig.Secrets s = c.getSecrets();
-        String mode = s.getMode() == null ? "encrypted" : s.getMode().trim().toLowerCase();
-        if (!mode.equals("plain") && !mode.equals("encrypted")) {
-            w.add(new Warning(Level.ERROR, "obs.secrets.mode", "Unknown mode '" + s.getMode() + "'; use plain or encrypted."));
+        if (s.getMode() != null && !s.getMode().isBlank()) {
+            w.add(new Warning(Level.INFO, "obs.secrets.mode", "Passwords are always encrypted, so obs.secrets.mode is no longer used: remove the line."));
         }
         Map<String, String> all = secretValues(c);
-        long plain = all.entrySet().stream().filter(e -> !e.getKey().equals("obs.alerts.webhook.url") && SecretResolver.isPlain(e.getValue())).count();
         long enc = all.values().stream().filter(SecretResolver::isEncrypted).count();
         String keyRef = s.getMasterKey();
-        boolean needKey = enc > 0 || s.encrypted() && !ObsConfig.Secrets.automaticKey(keyRef);
+        boolean needKey = enc > 0 || !ObsConfig.Secrets.automaticKey(keyRef);
         // with the default key and nothing encrypted yet, the key file is made at the next start: nothing to report
         if (needKey && secrets.masterKey(keyRef, c) == null) {
             String where = ObsConfig.Secrets.automaticKey(keyRef) ? "(OBS_MASTER_KEY, or " + c.secretsDir().resolve(SecretResolver.DEFAULT_KEY_FILE) + ")"
@@ -875,10 +861,6 @@ public class ConfigValidator {
         }
         if (keyRef != null && !keyRef.isBlank() && !SecretResolver.isReference(keyRef.trim())) {
             w.add(new Warning(Level.WARNING, "obs.secrets.master-key", "The master key is written in this file, next to what it protects. Use env:OBS_MASTER_KEY or file:/path instead."));
-        }
-        if (!s.encrypted() && plain > 0) {
-            w.add(new Warning(Level.WARNING, "obs.secrets.mode", plain + " password(s) are readable in the settings file (obs.secrets.mode=plain). "
-                    + "Use plain on test machines only: switch to Encrypted on Configuration > Passwords, or use env:, file: or vault:."));
         }
     }
 

@@ -24,7 +24,6 @@ import java.util.Collection;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -110,7 +109,7 @@ public class ConfigController {
     /** Keys the configuration screens may change directly. */
     private static final List<String> EDITABLE = List.of("obs.interval", "obs.data-interval", "obs.thresholds.", "obs.environments.",
             "obs.alerts.", "obs.mail.", "obs.ai.", "obs.failover.", "obs.full.", "obs.metrics.", "obs.store.", "obs.edition", "obs.secrets.", "obs.workers",
-            "obs.server.", "obs.logging.", "obs.security.sso.", "obs.security.embed.", "obs.security.operator.", "obs.security.password-policy", "obs.control.");
+            "obs.server.", "obs.logging.", "obs.security.sso.", "obs.security.embed.", "obs.security.password-policy", "obs.control.");
 
     /** Changes several settings at once (Configuration screens); validated before the file is written. */
     @PutMapping("/config/values")
@@ -135,17 +134,7 @@ public class ConfigController {
             if (k.equals("obs.secrets.master-key")) {
                 requireReference("The master key", v);
             } else if (k.equals("obs.secrets.mode")) {
-                if (v == null || !(v.trim().equalsIgnoreCase("plain") || v.trim().equalsIgnoreCase("encrypted"))) {
-                    throw new IllegalArgumentException("obs.secrets.mode must be plain or encrypted.");
-                }
-                v = v.trim().toLowerCase(Locale.ROOT);
-                String keyRef = values.getOrDefault("obs.secrets.master-key", config.get().getSecrets().getMasterKey());
-                if (v.equals("encrypted") && secrets.masterKey(keyRef) == null && ObsConfig.Secrets.automaticKey(keyRef)) {
-                    guard.ensureKey();   // the default key file, made now (owner-only)
-                }
-                if (v.equals("encrypted") && secrets.masterKey(config.get().getSecrets().getMasterKey()) == null) {
-                    throw new IllegalArgumentException("Encrypted mode needs a master key on this server first: create a key file, or set OBS_MASTER_KEY and restart.");
-                }
+                throw new IllegalArgumentException("Passwords are always encrypted: obs.secrets.mode is no longer used.");
             } else if (SecretKeys.isSecret(k) && v != null && !v.isBlank()) {
                 v = secrets.protect(v);
             }
@@ -171,7 +160,7 @@ public class ConfigController {
         } catch (Exception e) {
             throw new IllegalArgumentException("Not saved: " + e.getMessage());
         }
-        // in encrypted mode (switched on now, or already), plain passwords in the file are encrypted at once, so nothing stops working
+        // plain passwords in the file are encrypted at once, so nothing stops working
         int encrypted = guard.protect().encrypted();
         return Map.of("saved", clean.keySet(), "encrypted", encrypted, "warnings", view.warnings());
     }
@@ -195,7 +184,7 @@ public class ConfigController {
             return Map.of("saved", false, "warnings", problems);
         }
         config.writeRaw(text);
-        // a password typed in plain text in the file is encrypted at once (encrypted mode)
+        // a password typed in plain text in the file is encrypted at once
         int encrypted = guard.protect().encrypted();
         return Map.of("saved", true, "encrypted", encrypted, "warnings", view.warnings());
     }

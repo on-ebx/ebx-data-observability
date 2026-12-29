@@ -1,14 +1,14 @@
 /* Configuration > Passwords. */
 import { $, api, chip, esc, ic, toast } from './core.js';
 import { loadConfig } from './config.js';
-import { loadFleet, renderWarnings } from './fleet.js';
+import { renderWarnings } from './fleet.js';
 import { fact } from './detail.js';
 import { showPasswordRules } from './pwdrules.js';
 import { refreshCfgViews } from './cfgviews.js';
 
-// passwords: plain or encrypted
-// one password, set directly from its row: typed (encrypted in Encrypted mode) or a reference
-function secEdit(tr, mode) {
+// passwords: always encrypted
+// one password, set directly from its row: typed (stored encrypted) or a reference
+function secEdit(tr) {
   var open = tr.nextElementSibling && tr.nextElementSibling.classList.contains('secedit');
   document.querySelectorAll('#secRows .secedit').forEach(function (x) { x.remove(); });
   if (open) return;
@@ -18,7 +18,7 @@ function secEdit(tr, mode) {
     '<div class="field" style="flex:2 1 320px;margin:0"><label>New value for ' + esc(key) + '</label>' +
       '<input type="password" autocomplete="new-password" data-reveal="off" placeholder="the password itself, or env:NAME / file:C:/path.txt / vault:path#field"></div>' +
     '<div class="auto"><label class="plain"><input type="checkbox" data-show> Show</label></div>' +
-    '<div class="auto"><button class="small" type="button" data-save>' + ic('lock', 'sm') + (mode === 'encrypted' ? 'Save encrypted' : 'Save') + '</button></div>' +
+    '<div class="auto"><button class="small" type="button" data-save>' + ic('lock', 'sm') + 'Save encrypted' + '</button></div>' +
     (tr.dataset.removable ? '<div class="auto"><button class="danger small" type="button" data-remove title="For a feature that is not used">' + ic('trash', 'sm') + 'Remove</button></div>' : '') +
     '<div class="auto"><button class="secondary small" type="button" data-cancel>Cancel</button></div></div>' +
     '<div class="hint" data-note>A value starting with env:, file: or vault: is kept as a reference; anything else is the password itself.</div></td>';
@@ -29,7 +29,7 @@ function secEdit(tr, mode) {
   input.oninput = function () {
     var ref = /^(env|file|vault):/.test(input.value.trim());
     ed.querySelector('[data-note]').textContent = ref ? 'Kept as a reference: the service reads it from there.' :
-      mode === 'encrypted' ? 'Stored as ENC(...) with the master key; never shown again.' : 'Stored as typed (Plain text mode).';
+      'Stored as ENC(...) with the master key; never shown again.';
   };
   var send = function (body, msg) {
     api('PUT', 'api/v1/admin/secrets/value', body).then(function (r) {
@@ -53,7 +53,6 @@ function secEdit(tr, mode) {
 export function loadSecrets() {
   api('GET', 'api/v1/admin/secrets').then(function (r) {
     showPasswordRules(r);
-    document.querySelectorAll('input[name="secMode"]').forEach(function (x) { x.checked = x.value === r.mode; x.closest('.mode').classList.toggle('on', x.checked); });
     $('secKey').innerHTML = fact('key', 'Master key', r.masterKey) +
       '<span class="ic">' + ic(r.keyAvailable ? 'check' : 'warn', 'sm') + '</span><span class="k">Available on this server</span><span class="v">' +
       (r.keyAvailable ? '<span class="pathok">yes · fingerprint ' + esc(r.fingerprint) + '</span>' : '<span class="pathbad">no</span>') + '</span>';
@@ -62,33 +61,21 @@ export function loadSecrets() {
     $('secEncAll').disabled = !plain || !r.keyAvailable;
     $('secEncAll').title = !r.keyAvailable ? 'Needs a master key first' : plain ? 'Rewrites ' + plain + ' plain password(s) as ENC(...)' : 'No plain passwords left';
     $('secMsg').textContent = plain ? plain + ' password(s) in plain text.' : 'No plain-text passwords.';
-    var mode = r.mode;
     $('secRows').innerHTML = r.secrets.length ? r.secrets.map(function (x) {
-      var cls = x.kind === 'encrypted' ? 'OK' : x.kind === 'reference' ? 'INFO' : (r.mode === 'encrypted' ? 'CRITICAL' : 'WARNING');
-      var fix = !x.resolves || (x.kind === 'plain' && r.mode === 'encrypted');
+      var cls = x.kind === 'encrypted' ? 'OK' : x.kind === 'reference' ? 'INFO' : 'CRITICAL';
+      var fix = !x.resolves || x.kind === 'plain';
       return '<tr data-key="' + esc(x.key) + '" data-removable="' + (x.removable ? '1' : '') + '"><td><code>' + esc(x.key) + '</code></td><td>' + chip(x.kind, cls) + ' <span class="muted">' + esc(x.kind === 'reference' ? x.value : '') + '</span></td>' +
         '<td>' + (x.resolves ? '<span class="pathok">' + ic('check', 'sm') + 'yes</span>' : '<span class="pathbad" title="' + esc(x.problem || '') + '">' + ic('warn', 'sm') + 'no</span>' +
           (x.problem ? '<div class="hint">' + esc(x.problem) + '</div>' : '')) + '</td>' +
         '<td class="right" style="white-space:nowrap"><button class="' + (fix ? '' : 'secondary ') + 'small" type="button" data-secfix>' + ic(fix ? 'key' : 'edit', 'sm') + (fix ? 'Fix' : 'Change') + '</button></td></tr>';
     }).join('') : '<tr><td colspan="4" class="empty">No passwords configured</td></tr>';
-    document.querySelectorAll('#secRows [data-secfix]').forEach(function (b) { b.onclick = function () { secEdit(b.closest('tr'), mode); }; });
+    document.querySelectorAll('#secRows [data-secfix]').forEach(function (b) { b.onclick = function () { secEdit(b.closest('tr')); }; });
     refreshCfgViews();
   }).catch(function (e) { toast(e.message, true); });
 }
 
 /** Wiring done once at start (event handlers, timers); main.js calls it. */
 export function init() {
-  document.querySelectorAll('input[name="secMode"]').forEach(function (x) {
-    x.onchange = function () { document.querySelectorAll('#secModes .mode').forEach(function (m) { m.classList.toggle('on', m.querySelector('input').checked); }); };
-  });
-  $('secSave').onclick = function () {
-    var m = document.querySelector('input[name="secMode"]:checked');
-    if (!m) return;
-    api('PUT', 'api/v1/config/values', { 'obs.secrets.mode': m.value }).then(function (r) {
-      toast(m.value === 'encrypted' ? 'Passwords set to Encrypted' + (r.encrypted ? '; ' + r.encrypted + ' plain password(s) encrypted in the file.' : '.') : 'Passwords set to Plain text. Existing ENC(...) values keep working.');
-      renderWarnings(r.warnings || []); loadSecrets(); loadFleet();
-    }).catch(function (e) { toast(e.message, true); });
-  };
   $('secKeyFile').onclick = function () {
     api('POST', 'api/v1/admin/secrets/key-file').then(function (r) { toast((r.created ? 'Master key created: ' : 'Using existing key: ') + r.file + '. Back it up.'); loadSecrets(); })
       .catch(function (e) { toast(e.message, true); });

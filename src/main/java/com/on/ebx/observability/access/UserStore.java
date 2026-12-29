@@ -1,7 +1,6 @@
 package com.on.ebx.observability.access;
 
 import com.on.ebx.observability.config.ConfigService;
-import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.config.SecureFiles;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -234,11 +233,10 @@ public class UserStore {
         save(next);
     }
 
-    /** The name is one of the built-in accounts of the settings file (admin, viewer, operator by default). */
+    /** The name is the built-in admin account of the settings file (admin by default). */
     public boolean builtIn(String name) {
-        ObsConfig.Security s = config.get().getSecurity();
-        return List.of(s.getAdmin(), s.getViewer(), s.getOperator()).stream()
-                .map(ObsConfig.Account::getUser).anyMatch(u -> u != null && u.equalsIgnoreCase(name));
+        String admin = config.get().getSecurity().getAdmin().getUser();
+        return (admin == null || admin.isBlank() ? "admin" : admin).equalsIgnoreCase(name);
     }
 
     Path file() {

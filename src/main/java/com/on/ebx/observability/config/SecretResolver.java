@@ -24,14 +24,15 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Resolves the secrets in the properties file. A secret value is one of:
  * <ul>
- *   <li>plain text - used as written; only while obs.secrets.mode=plain (the default, for easy testing)</li>
+ *   <li>plain text - never used once the settings are known: passwords are always encrypted (it is encrypted at start)</li>
  *   <li>ENC(v1:...) - encrypted with the master key (see {@link SecretCipher}); always accepted</li>
  *   <li>env:NAME - environment variable (or JVM system property)</li>
  *   <li>file:/path - first line of a file (Docker / Kubernetes secrets)</li>
  *   <li>vault:secret/path[#field] - HashiCorp Vault KV v2, using VAULT_ADDR and VAULT_TOKEN</li>
  * </ul>
- * What a reference points at may itself be ENC(...). With obs.secrets.mode=encrypted a
- * plain-text value is refused (resolves to null) and reported by the validator.
+ * What a reference points at may itself be ENC(...). A plain-text value in the settings is refused (resolves to
+ * null) and reported by the validator. Only a resolver that was never given the settings (a command-line tool, a
+ * test) uses a value as given.
  * Resolved values are cached (files are re-read when they change), so the hot paths
  * (every EBX call, every MCP request) never touch the disk or derive keys again.
  */
@@ -51,7 +52,8 @@ public class SecretResolver {
     private final Map<String, FileCached> fileCache = new ConcurrentHashMap<>();
     private final Map<String, String> decrypted = new ConcurrentHashMap<>();
     private final Set<String> warned = ConcurrentHashMap.newKeySet();
-    private volatile boolean encryptedMode;
+    /** The settings are known: plain text is refused and what is typed is encrypted. */
+    private volatile boolean configured;
     private volatile String[] keyFingerprint;
     private volatile String masterKeyRef = ObsConfig.Secrets.AUTOMATIC_KEY;
     /** obs.home/secrets/master.key: the master key when none is named and OBS_MASTER_KEY is not set */
@@ -65,37 +67,32 @@ public class SecretResolver {
         this.mapper = mapper;
     }
 
-    /** Follows the configuration: mode and master key reference. */
+    /** Follows the configuration: the master key reference. */
     @Autowired(required = false)
     public void attach(ConfigService config) {
         configure(config.get());
         config.onChange(this::configure);
     }
 
-    /** Follows the mode, the master key reference and where the default key file is (obs.home/secrets). */
+    /** Follows the master key reference and where the default key file is (obs.home/secrets). */
     public void configure(ObsConfig c) {
         defaultKeyFile = c.secretsDir().resolve(DEFAULT_KEY_FILE);
         configure(c.getSecrets());
     }
 
     public void configure(ObsConfig.Secrets s) {
-        boolean enc = s != null && s.encrypted();
         String ref = s == null || ObsConfig.Secrets.automaticKey(s.getMasterKey()) ? ObsConfig.Secrets.AUTOMATIC_KEY : s.getMasterKey().trim();
-        if (enc != encryptedMode || !ref.equals(masterKeyRef)) {
+        if (!configured || !ref.equals(masterKeyRef)) {
             decrypted.clear();
             warned.clear();
         }
-        encryptedMode = enc;
+        configured = true;
         masterKeyRef = ref;
     }
 
     /** The default key file of this service (obs.home/secrets/master.key), or null before the settings are known. */
     public Path defaultKeyFile() {
         return defaultKeyFile;
-    }
-
-    public boolean encryptedMode() {
-        return encryptedMode;
     }
 
     public static boolean isReference(String value) {
@@ -111,7 +108,7 @@ public class SecretResolver {
         return value != null && !value.isBlank() && !isReference(value.trim()) && !isEncrypted(value);
     }
 
-    /** Returns the secret, or null when it cannot be resolved (or is refused in encrypted mode). */
+    /** Returns the secret, or null when it cannot be resolved (or is plain text in the settings). */
     public String resolve(String value) {
         if (value == null || value.isBlank()) {
             return null;
@@ -129,9 +126,9 @@ public class SecretResolver {
             warnOnce("resolve:" + describe(value), "Could not resolve secret " + describe(value) + ": " + e.getMessage());
             return null;
         }
-        if (encryptedMode) {
-            warnOnce("plain", "A password is written in plain text while obs.secrets.mode=encrypted; it is not used. "
-                    + "Encrypt it (Configuration > Passwords, or scripts/encrypt) or set obs.secrets.mode=plain.");
+        if (configured) {
+            warnOnce("plain", "A password is written in plain text in the settings file; it is not used. "
+                    + "Restart the service (it encrypts plain passwords at start), or encrypt it on Configuration > Passwords or with scripts/encrypt.");
             return null;
         }
         return value;
@@ -202,7 +199,7 @@ public class SecretResolver {
 
     /**
      * The form in which a secret typed on a screen is saved: references and ENC values as they are;
-     * plain text is encrypted in encrypted mode and kept as typed in plain mode.
+     * plain text is encrypted (kept as typed only by a resolver that was never given the settings).
      */
     public String protect(String value) {
         if (value == null || value.isBlank()) {
@@ -212,11 +209,11 @@ public class SecretResolver {
         if (isReference(v) || SecretCipher.isEncrypted(v)) {
             return v;
         }
-        return encryptedMode ? encrypt(value) : value;
+        return configured ? encrypt(value) : value;
     }
 
     /**
-     * A password typed for a Test (setup, Add environment) in encrypted mode, where plain text is not used: encrypted
+     * A password typed for a Test (setup, Add environment), where plain text is not used: encrypted
      * with the master key when there is one, else with a key of this run only, never written anywhere. So a Test works
      * before the first setup has made the master key.
      */
@@ -225,7 +222,7 @@ public class SecretResolver {
             return null;
         }
         String v = value.trim();
-        if (isReference(v) || SecretCipher.isEncrypted(v) || !encryptedMode) {
+        if (isReference(v) || SecretCipher.isEncrypted(v) || !configured) {
             return protect(value);
         }
         return masterKey() != null ? encrypt(value) : SecretCipher.encrypt(value, RUN_KEY);

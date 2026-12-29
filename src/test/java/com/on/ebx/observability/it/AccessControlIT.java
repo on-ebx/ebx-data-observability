@@ -2,6 +2,7 @@ package com.on.ebx.observability.it;
 
 import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.harness.FakeEbx;
+import com.on.ebx.observability.harness.TestUsers;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -65,13 +66,16 @@ class AccessControlIT {
         Files.createDirectories(dir.resolve("ebxLog"));
         Files.writeString(dir.resolve("ebxLog/kernel.log"), "kernel line 1\nkernel line 2\n");
         String d = dir.toString().replace('\\', '/');
+        // the viewer and operator are named users who already chose their password (no built-in accounts for these roles)
+        Path home = TestUsers.home(dir);
+        TestUsers.write(home, new TestUsers.User("viewer", "viewer", VIEWER_PWD), new TestUsers.User("operator", "operator", OPERATOR_PWD));
         Path file = dir.resolve("ebx-data-observability.properties");
         Files.writeString(file, String.join("\n",
                 "obs.interval=1h",
                 "obs.server.context-path=/",
                 // its own port: the contexts of the other tests may still hold the default one
                 "obs.server.port=0",
-                "obs.secrets.mode=plain",
+                "obs.home=" + home.toString().replace('\\', '/'),
                 "obs.instances[0].id=it",
                 "obs.instances[0].environment=test",
                 "obs.instances[0].base-url=" + ebx.baseUrl(),
@@ -80,8 +84,6 @@ class AccessControlIT {
                 "obs.instances[0].database.enabled=false",
                 "obs.instances[0].log-dir=" + d + "/ebxLog",
                 "obs.security.admin.password=" + ADMIN_PWD,
-                "obs.security.viewer.password=" + VIEWER_PWD,
-                "obs.security.operator.password=" + OPERATOR_PWD,
                 "obs.control.actions[0].id=build",
                 "obs.control.actions[0].label=Build the test environment",
                 "obs.control.actions[0].environment=it",
@@ -414,7 +416,9 @@ class AccessControlIT {
                 "users", List.of(Map.of("name", "omar", "roles", List.of("operator"))),
                 "permissions", Map.of("viewer", Map.of("events", "rw"))));
         assertThat(refused.status()).isEqualTo(400);
-        assertThat(admin(HttpMethod.GET, "/api/v1/admin/users", null).body().toString()).as("nothing saved").doesNotContain("\"operator\"],\"enabled\"");
+        JsonNode omar = admin(HttpMethod.GET, "/api/v1/admin/users", null).body().path("users").valueStream()
+                .filter(u -> "omar".equals(u.path("name").asString())).findFirst().orElseThrow();
+        assertThat(omar.path("roles").toString()).as("nothing saved").isEqualTo("[\"viewer\"]");
         try {
             Res saved = admin(HttpMethod.PUT, "/api/v1/admin/access", Map.of(
                     "users", List.of(Map.of("name", "omar", "roles", List.of("operator", "viewer"))),
@@ -446,12 +450,12 @@ class AccessControlIT {
             JsonNode roles = call("vic", "Third-Pass-9012", HttpMethod.GET, "/api/v1/me", null).body().path("roles");
             assertThat(roles.toString()).contains("ROLE_OPERATOR").doesNotContain("ROLE_VIEWER");
 
-            // secure rules: a built-in account with a simple password changes it at its next sign-in
+            // secure rules: nobody is asked to change the password they have (a named user, the built-in admin), but a new one follows them
             assertThat(call("dana", "Second-Pass-5678", HttpMethod.PUT, "/api/v1/config/values", Map.of("obs.security.password-policy", "secure")).status()).isEqualTo(200);
-            Res blocked = viewer(HttpMethod.GET, "/api/v1/fleet");
-            assertThat(blocked.status()).isEqualTo(403);
-            assertThat(blocked.body().path("passwordChange").asBoolean()).isTrue();
-            assertThat(viewer(HttpMethod.GET, "/api/v1/me").body().path("mustChangePassword").asBoolean()).isTrue();
+            assertThat(viewer(HttpMethod.GET, "/api/v1/fleet").status()).isEqualTo(200);
+            assertThat(viewer(HttpMethod.GET, "/api/v1/me").body().path("mustChangePassword").asBoolean()).isFalse();
+            assertThat(admin(HttpMethod.GET, "/api/v1/fleet", null).status()).isEqualTo(200);
+            assertThat(admin(HttpMethod.GET, "/api/v1/me", null).body().path("mustChangePassword").asBoolean()).isFalse();
             assertThat(call("viewer", VIEWER_PWD, HttpMethod.POST, "/api/v1/me/password", Map.of("current", VIEWER_PWD, "password", "simple")).status()).isEqualTo(400);
         } finally {
             call("dana", "Second-Pass-5678", HttpMethod.PUT, "/api/v1/config/values", Map.of("obs.security.password-policy", "lite"));

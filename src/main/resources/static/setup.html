@@ -36,7 +36,6 @@
               <div class="field" id="adminBox0"><label>Admin user name</label><input id="sAdminUser" value="admin" autocomplete="username"><div class="hint">Simple is fine for testing, e.g. admin / admin.</div></div>
               <div class="field" id="adminBox"><label>Admin password</label><input id="sAdmin" type="password" autocomplete="new-password"><div class="hint">Use a longer one on shared or production machines.</div></div>
               <div class="field" id="adminBox2"><label>Type it again</label><input id="sAdmin2" type="password" autocomplete="new-password"></div>
-              <div class="field"><label>Read-only password (optional)</label><input id="sViewer" type="password" autocomplete="new-password"><div class="hint">For colleagues who only look: user <b>viewer</b>.</div></div>
             </div>
           </fieldset>
           <fieldset class="fsec">
@@ -108,8 +107,7 @@
           <fieldset class="fsec">
             <legend><svg class="i sm"><use href="#i-check"/></svg>Ready to start</legend>
             <div id="summary" class="facts"></div>
-            <label class="plain" style="margin-top:12px"><input type="checkbox" id="sEnc" checked autocomplete="off"> Store passwords encrypted</label>
-            <div class="hint">(a key file only this account can read is created for you; untick only on a test machine)</div>
+            <div class="hint" style="margin-top:12px">Passwords are stored encrypted, with a key file only this account can read, created for you.</div>
           </fieldset>
         </div>
         <div class="row nav"><div class="auto"><button class="secondary" data-back="2">Back</button></div><div></div><div class="auto"><button id="finish"><svg class="i sm"><use href="#i-check"/></svg>Save and start monitoring</button></div></div>

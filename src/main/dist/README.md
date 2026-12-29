@@ -141,9 +141,11 @@ or replace the WinSW XML.
 - **Changed:** every script is in `scripts/` (start, stop, restart, status, encrypt and the macOS double-click files);
   the top of the folder keeps the jar, the settings, this README and the user guide. See Upgrade.
 - **New:** three roles (administrator, operator, viewer), named users with hashed passwords, and per-screen permissions
-  (read-write, read-only, hidden) enforced by the server: **Configuration → Users and permissions**.
+  (read-write, read-only, hidden) enforced by the server: **Configuration → Users and permissions**. The only built-in
+  account is `admin`; viewers and operators are named users.
 - **New:** password rules (Configuration → Passwords): lite (default), secure or single sign-on only; a password an
-  administrator sets may be simple and is replaced at its owner's next sign-in. All changes of the Users and permissions
+  administrator sets for a named user may be simple and is replaced at its owner's first sign-in. A change of the
+  rules never makes anyone change the password they have. Passwords in the settings are always encrypted. All changes of the Users and permissions
   screen are saved at once, with changed values outlined. A person with several roles may do what each allows.
 - **Improved:** suggestions in text boxes are taken with Tab or the right arrow; changed fields are outlined until saved;
   the Configuration tabs stay on one line.
@@ -164,8 +166,9 @@ or replace the WinSW XML.
 - **Improved:** Standard and Advanced on every Configuration tab, in numbered sections that open one at a time.
 - **Improved:** Disks show folder sizes and Indexes, with a tip about antivirus scanning; Database space advice behind a
   Tip, with Explain with AI; 3D pies for memory and disks, one JVM details tile, slimmer main tabs.
-- **Upgrading:** nothing to do; the `admin` and `viewer` accounts keep working. Give operators a user, or set
-  `obs.security.operator.password`.
+- **Upgrading:** the `viewer` and `operator` built-in accounts are gone: add a named user with that role for each person
+  or script that used them, then remove `obs.security.viewer.*` and `obs.security.operator.*`. Remove
+  `obs.secrets.mode` too: passwords are always encrypted. The `admin` account keeps working.
 
 ### 1.3.0
 

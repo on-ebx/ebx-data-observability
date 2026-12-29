@@ -1,5 +1,5 @@
-/* Someone's own password: the key in the top bar, and the dialog that opens by itself when the password was set by
- * an administrator or does not follow the password rules (the server refuses everything else until it is changed).
+/* Someone's own password: the key in the top bar, and the dialog that opens by itself when a named user's password
+ * was set by an administrator (the server refuses everything else until it is changed).
  * While typing, each rule shows as met (green tick) or not yet (red cross), and Change stays off until all are met.
  * The rules are the server's (access/PasswordRules); the server checks them again. */
 import { $, api, esc, ic, state, toast } from './core.js';
@@ -39,7 +39,7 @@ function checkRules() {
 
 function open(forced) {
   var dlg = formDialog({ title: 'Change my password', icon: 'key', color: 'amber', ok: 'Change',
-    body: (forced ? '<p class="ronote">Choose your own password to go on: yours was set by an administrator or does not follow the password rules.</p>' : '') +
+    body: (forced ? '<p class="ronote">Choose your own password to go on: yours was set by an administrator.</p>' : '') +
       '<div class="field"><label for="myPwdOld">Current password</label><input id="myPwdOld" type="password" autocomplete="current-password"></div>' +
       '<div class="field"><label for="myPwdNew">New password</label><input id="myPwdNew" type="password" autocomplete="new-password"></div>' +
       '<div class="field"><label for="myPwdNew2">New password again</label><input id="myPwdNew2" type="password" autocomplete="new-password"></div>' +

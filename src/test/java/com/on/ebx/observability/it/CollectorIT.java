@@ -28,6 +28,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -353,8 +354,7 @@ class CollectorIT {
             start(String.join("\n",
                     "obs.instances[0].standby.mode=activate",
                     "obs.instances[0].standby.url=" + standby.baseUrl() + "/ebx",
-                    "obs.instances[0].standby.activation-key=Standby2026Key",
-                    "obs.secrets.mode=plain",   // the key as written (these tests are about failover)
+                    "obs.instances[0].standby.activation-key=" + activationKey(),
                     "obs.instances[0].standby.trigger=automatic",
                     "obs.instances[0].database.enabled=true",
                     "obs.instances[0].database.url=" + db,
@@ -410,12 +410,18 @@ class CollectorIT {
         return standby;
     }
 
-    private String standbySettings(FakeEbx standby, String db, String trigger) {
+    /** The standby's activation key, as a file: reference (passwords in the settings are never plain text). */
+    private String activationKey() throws IOException {
+        Path f = dir.resolve("activation-key.txt");
+        Files.writeString(f, "Standby2026Key");
+        return "file:" + f.toString().replace('\\', '/');
+    }
+
+    private String standbySettings(FakeEbx standby, String db, String trigger) throws IOException {
         return String.join("\n",
                 "obs.instances[0].standby.mode=activate",
                 "obs.instances[0].standby.url=" + standby.baseUrl(),
-                "obs.instances[0].standby.activation-key=Standby2026Key",
-                "obs.secrets.mode=plain",   // the key as written (these tests are about failover)
+                "obs.instances[0].standby.activation-key=" + activationKey(),
                 trigger == null ? "" : "obs.instances[0].standby.trigger=" + trigger,
                 "obs.instances[0].database.enabled=true",
                 "obs.instances[0].database.url=" + db,

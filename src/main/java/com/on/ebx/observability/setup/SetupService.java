@@ -139,9 +139,9 @@ public class SetupService {
         return out;
     }
 
-    public record Form(String adminPassword, String viewerPassword, String edition, List<InstanceForm> environments,
+    public record Form(String adminPassword, String edition, List<InstanceForm> environments,
                        String criticalEmail, String warningEmail, String mailHost, Integer mailPort, String mailFrom,
-                       String mailUser, String mailPassword, boolean encrypt, String adminUser) { }
+                       String mailUser, String mailPassword, String adminUser) { }
 
     /** Writes the settings: a documented file on the first run, otherwise the changes go into the existing file. */
     public synchronized Map<String, Object> complete(Form f) throws IOException {
@@ -193,20 +193,14 @@ public class SetupService {
         }
 
         Map<String, String> values = new LinkedHashMap<>();
-        String key = null;
-        if (f.encrypt()) {
-            Path keyFile = config.get().secretsDir().resolve("master.key");
-            if (!Files.exists(keyFile)) {
-                SecureFiles.createOwnerOnly(keyFile, SecretCipher.generateKey() + System.lineSeparator());
-            }
-            key = Files.readString(keyFile, StandardCharsets.UTF_8).trim();
-            values.put("obs.secrets.mode", "encrypted");
-            values.put("obs.secrets.master-key", "file:" + keyFile.toString().replace('\\', '/'));
-        } else {
-            // encrypted is the default: plain text only when asked for (a test machine)
-            values.put("obs.secrets.mode", "plain");
+        // passwords are always encrypted, with the key file of obs.home/secrets (made now, owner-only)
+        Path keyFile = config.get().secretsDir().resolve("master.key");
+        if (!Files.exists(keyFile)) {
+            SecureFiles.createOwnerOnly(keyFile, SecretCipher.generateKey() + System.lineSeparator());
         }
-        String k = key;
+        String k = Files.readString(keyFile, StandardCharsets.UTF_8).trim();
+        values.put("obs.secrets.mode", null);   // an older setting, no longer used
+        values.put("obs.secrets.master-key", "file:" + keyFile.toString().replace('\\', '/'));
         UnaryOperator<String> protect = v -> {
             if (v == null || v.isBlank()) {
                 return null;
@@ -214,7 +208,7 @@ public class SetupService {
             if (SecretResolver.isReference(v.trim()) || SecretResolver.isEncrypted(v)) {
                 return v.trim();
             }
-            return k != null ? SecretCipher.encrypt(v, k) : v;
+            return SecretCipher.encrypt(v, k);
         };
 
         // environments: the new ones replace those with the same name; the template's placeholder goes
@@ -239,7 +233,6 @@ public class SetupService {
             put(values, "obs.security.admin.user", trim(f.adminUser()));
             put(values, "obs.security.admin.password", protect.apply(f.adminPassword()));
         }
-        put(values, "obs.security.viewer.password", protect.apply(f.viewerPassword()));
         put(values, "obs.alerts.critical.email", emails(f.criticalEmail()));
         put(values, "obs.alerts.warning.email", emails(f.warningEmail()));
         put(values, "obs.mail.host", trim(f.mailHost()));

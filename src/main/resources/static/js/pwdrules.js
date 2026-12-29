@@ -1,11 +1,12 @@
 /* Configuration > Passwords, first panel: the password rules people's passwords follow (lite, secure, single
- * sign-on). A password an administrator sets may be simple: its owner replaces it at the next sign-in. */
+ * sign-on). A password an administrator sets for a named user may be simple: its owner replaces it at the next
+ * sign-in. A change of the rules never makes anyone change the password they have. */
 import { $, api, esc, ic, toast } from './core.js';
 
 /** The password rules: [value, icon, title, what it means]. */
 var POLICIES = [['lite', 'key', 'Lite', 'Any password. The default.'],
   ['secure', 'lock', 'Secure', 'At least 12 characters, with letters, digits and a special character.'],
-  ['sso', 'globe', 'Single sign-on', 'Named users sign in with their company account; the built-in accounts keep their passwords.']];
+  ['sso', 'globe', 'Single sign-on', 'Named users sign in with their company account; the built-in admin account keeps its password.']];
 var savedPolicy = null;
 
 function drawRules(policy, ssoOn) {
@@ -38,7 +39,7 @@ export function init() {
   var panel = document.createElement('div');
   panel.className = 'panel';
   panel.innerHTML = '<h2>' + ic('key') + 'Password rules</h2>' +
-    '<p class="hint" style="margin-top:-8px">For the passwords people choose: named users and the built-in accounts. A password an administrator sets may be simple; its owner replaces it with one that follows these rules at the next sign-in.</p>' +
+    '<p class="hint" style="margin-top:-8px">For the passwords people choose: named users and the built-in admin account. A password an administrator sets for a named user may be simple; its owner replaces it with one that follows these rules at the next sign-in. A change of the rules applies to new passwords only: nobody is asked to change the one they have.</p>' +
     '<div class="modes" id="pwdRules"></div>' +
     '<div class="ronote hidden" id="pwdSsoOff">Single sign-on is not on yet: until it is, named users cannot sign in. Set it up in Sign-in.</div>' +
     '<div class="row" style="margin-top:12px"><div class="auto"><button type="button" id="pwdRulesSave">' + ic('check', 'sm') + 'Save rules</button></div></div>';

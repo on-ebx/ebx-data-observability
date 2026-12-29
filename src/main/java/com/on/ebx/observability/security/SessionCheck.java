@@ -90,14 +90,13 @@ public class SessionCheck extends OncePerRequestFilter {
             return null;
         }
         String name = a.getName();
-        // the same order as the sign-in (ConfigUsers): a built-in account first, while it has a password
-        Optional<BuiltInAccounts.Account> account = builtIn.find(name);
-        if (account.isPresent() && (account.get().role() == Role.ADMIN || builtIn.hasPassword(account.get()))) {
+        // the same order as the sign-in (ConfigUsers): the built-in admin account first
+        if (builtIn.find(name).isPresent()) {
             return null;
         }
         Optional<LocalUser> named = users.find(name);
         if (named.isEmpty()) {
-            return account.isPresent() ? "the account has no password any more" : "the account was deleted";
+            return "the account was deleted";
         }
         LocalUser u = named.get();
         if (!u.enabled()) {

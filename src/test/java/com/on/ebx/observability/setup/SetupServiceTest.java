@@ -9,6 +9,8 @@ import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.config.SecretResolver;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.core.env.MapPropertySource;
+import org.springframework.core.env.StandardEnvironment;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 
@@ -16,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -29,6 +32,20 @@ class SetupServiceTest {
     private static InstanceForm env(String id, String url) {
         return new InstanceForm(id, "dev", url, "admin", "ebx-pass", null, null, null, null, true, null,
                 null, null, null, null, false, false, null, null, null, null, null, null, null, null, null, null, null, null, null);
+    }
+
+    /** The settings in the temporary folder, with obs.home there too (as given at start): the key file is made there. */
+    private ConfigService config(Path file) {
+        MockEnvironment env = new MockEnvironment().withProperty("obs.config", file.toString());
+        env.getPropertySources().addFirst(new MapPropertySource(StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME,
+                Map.of("obs.home", dir.resolve("home").toString())));
+        return new ConfigService(env);
+    }
+
+    private static String plain(ConfigService cfg, String value) {
+        SecretResolver secrets = new SecretResolver(new ObjectMapper());
+        secrets.attach(cfg);
+        return secrets.resolve(value);
     }
 
     private SetupService service(ConfigService cfg) {
@@ -49,36 +66,37 @@ class SetupServiceTest {
     @Test
     void firstRunWritesADocumentedSettingsFile() throws Exception {
         Path file = dir.resolve("ebx-data-observability.properties");
-        ConfigService cfg = new ConfigService(new MockEnvironment().withProperty("obs.config", file.toString()));
+        ConfigService cfg = config(file);
         SetupService setup = service(cfg);
         assertThat(setup.needed()).isTrue();
 
-        setup.complete(new SetupService.Form("admin-pass-1", null, "full", List.of(env("ft", "http://localhost:8080")),
-                "oncall@company.com", null, "smtp.company.com", 587, null, null, null, false, null));
+        setup.complete(new SetupService.Form("admin-pass-1", "full", List.of(env("ft", "http://localhost:8080")),
+                "oncall@company.com", null, "smtp.company.com", 587, null, null, null, null));
 
         assertThat(setup.needed()).isFalse();
         String text = Files.readString(file);
         assertThat(text).contains("# 6. EBX ENVIRONMENTS", "obs.instances[0].id=ft", "obs.instances[0].base-url=http://localhost:8080",
-                "obs.security.admin.password=admin-pass-1", "obs.edition=full", "obs.mail.host=smtp.company.com",
+                "obs.security.admin.password=ENC(", "obs.edition=full", "obs.mail.host=smtp.company.com",
                 "obs.alerts.critical.email=oncall@company.com");
         assertThat(text).doesNotContain("my-ebx");
         // the mail host replaced its commented example in section 8 instead of landing at the end
         assertThat(text.indexOf("obs.mail.host=")).isLessThan(text.indexOf("# 9. FAILOVER"));
         assertThat(cfg.get().getInstances()).hasSize(1);
         assertThat(cfg.loadError()).isNull();
+        assertThat(plain(cfg, cfg.get().getSecurity().getAdmin().getPassword())).isEqualTo("admin-pass-1");
     }
 
     @Test
-    void encryptedChoiceCreatesAKeyAndEncryptsEveryPassword() throws Exception {
+    void passwordsAreAlwaysEncryptedWithAKeyFileOfItsOwn() throws Exception {
         Path file = dir.resolve("ebx-data-observability.properties");
-        ConfigService cfg = new ConfigService(new MockEnvironment().withProperty("obs.config", file.toString()));
-        Files.writeString(file, "obs.home=" + dir.toString().replace('\\', '/') + "/home\n");
+        ConfigService cfg = config(file);
+        Files.writeString(file, "obs.home=" + dir.toString().replace('\\', '/') + "/home\nobs.secrets.mode=plain\n");
         cfg.reload();
         SetupService setup = service(cfg);
-        setup.complete(new SetupService.Form("admin-pass-1", "viewer-pass", "lite", List.of(env("ft", "http://localhost:8080")),
-                null, null, null, null, null, null, null, true, null));
+        setup.complete(new SetupService.Form("admin-pass-1", "lite", List.of(env("ft", "http://localhost:8080")),
+                null, null, null, null, null, null, null, null));
         String text = Files.readString(file);
-        assertThat(text).contains("obs.secrets.mode=encrypted", "obs.secrets.master-key=file:");
+        assertThat(text).contains("obs.secrets.master-key=file:").as("an older setting, removed").doesNotContain("obs.secrets.mode");
         assertThat(cfg.get().getInstances().get(0).getPassword()).startsWith("ENC(");
         assertThat(cfg.get().getSecurity().getAdmin().getPassword()).startsWith("ENC(");
         assertThat(dir.resolve("home/secrets/master.key")).exists();
@@ -87,12 +105,12 @@ class SetupServiceTest {
     @Test
     void runningItAgainAddsOrReplacesEnvironments() throws Exception {
         Path file = dir.resolve("ebx-data-observability.properties");
-        ConfigService cfg = new ConfigService(new MockEnvironment().withProperty("obs.config", file.toString()));
+        ConfigService cfg = config(file);
         SetupService setup = service(cfg);
-        setup.complete(new SetupService.Form("admin-pass-1", null, "lite", List.of(env("ft", "http://localhost:8080")),
-                null, null, null, null, null, null, null, false, null));
-        setup.complete(new SetupService.Form(null, null, null, List.of(env("sales", "http://localhost:9988"), env("ft", "http://localhost:8081")),
-                null, null, null, null, null, null, null, false, null));
+        setup.complete(new SetupService.Form("admin-pass-1", "lite", List.of(env("ft", "http://localhost:8080")),
+                null, null, null, null, null, null, null, null));
+        setup.complete(new SetupService.Form(null, null, List.of(env("sales", "http://localhost:9988"), env("ft", "http://localhost:8081")),
+                null, null, null, null, null, null, null, null));
         assertThat(cfg.get().getInstances()).extracting(i -> i.getId()).containsExactly("sales", "ft");
         assertThat(cfg.get().findInstance("ft").getBaseUrl()).isEqualTo("http://localhost:8081");
     }
@@ -100,25 +118,25 @@ class SetupServiceTest {
     @Test
     void simpleAdminNameAndPasswordAreAccepted() throws Exception {
         Path file = dir.resolve("ebx-data-observability.properties");
-        ConfigService cfg = new ConfigService(new MockEnvironment().withProperty("obs.config", file.toString()));
-        service(cfg).complete(new SetupService.Form("admin", null, "lite", List.of(env("ft", "http://localhost:8080")),
-                null, null, null, null, null, null, null, false, "admin"));
+        ConfigService cfg = config(file);
+        service(cfg).complete(new SetupService.Form("admin", "lite", List.of(env("ft", "http://localhost:8080")),
+                null, null, null, null, null, null, null, "admin"));
         assertThat(cfg.get().getSecurity().getAdmin().getUser()).isEqualTo("admin");
-        assertThat(cfg.get().getSecurity().getAdmin().getPassword()).isEqualTo("admin");
+        assertThat(plain(cfg, cfg.get().getSecurity().getAdmin().getPassword())).isEqualTo("admin");
     }
 
     @Test
     void badInputIsExplained() throws Exception {
-        ConfigService cfg = new ConfigService(new MockEnvironment().withProperty("obs.config", dir.resolve("x.properties").toString()));
+        ConfigService cfg = config(dir.resolve("x.properties"));
         SetupService setup = service(cfg);
-        assertThatThrownBy(() -> setup.complete(new SetupService.Form("", null, null, List.of(env("ft", "http://h")),
-                null, null, null, null, null, null, null, false, null))).hasMessageContaining("admin password");
-        assertThatThrownBy(() -> setup.complete(new SetupService.Form("admin-pass-1", null, null, List.of(env("a\nb", "http://h")),
-                null, null, null, null, null, null, null, false, null))).hasMessageContaining("line break");
-        assertThatThrownBy(() -> setup.complete(new SetupService.Form("admin-pass-1", null, null, List.of(env("ft", "localhost:8080")),
-                null, null, null, null, null, null, null, false, null))).hasMessageContaining("http://");
-        assertThatThrownBy(() -> setup.complete(new SetupService.Form("admin-pass-1", null, null, List.of(),
-                null, null, null, null, null, null, null, false, null))).hasMessageContaining("at least one");
+        assertThatThrownBy(() -> setup.complete(new SetupService.Form("", null, List.of(env("ft", "http://h")),
+                null, null, null, null, null, null, null, null))).hasMessageContaining("admin password");
+        assertThatThrownBy(() -> setup.complete(new SetupService.Form("admin-pass-1", null, List.of(env("a\nb", "http://h")),
+                null, null, null, null, null, null, null, null))).hasMessageContaining("line break");
+        assertThatThrownBy(() -> setup.complete(new SetupService.Form("admin-pass-1", null, List.of(env("ft", "localhost:8080")),
+                null, null, null, null, null, null, null, null))).hasMessageContaining("http://");
+        assertThatThrownBy(() -> setup.complete(new SetupService.Form("admin-pass-1", null, List.of(),
+                null, null, null, null, null, null, null, null))).hasMessageContaining("at least one");
     }
 
     @Test
@@ -138,9 +156,9 @@ class SetupServiceTest {
     @Test
     void namesWithSpacesAndDotsGetAnAutomaticId() throws Exception {
         Path file = dir.resolve("ebx-data-observability.properties");
-        ConfigService cfg = new ConfigService(new MockEnvironment().withProperty("obs.config", file.toString()));
-        service(cfg).complete(new SetupService.Form("admin-pass-1", null, "lite", List.of(env("Sales EU 6.3", "http://localhost:8080")),
-                null, null, null, null, null, null, null, false, null));
+        ConfigService cfg = config(file);
+        service(cfg).complete(new SetupService.Form("admin-pass-1", "lite", List.of(env("Sales EU 6.3", "http://localhost:8080")),
+                null, null, null, null, null, null, null, null));
         assertThat(Files.readString(file)).contains("obs.instances[0].label=Sales EU 6.3");
         var in = cfg.get().getInstances().get(0);
         assertThat(in.getId()).isEqualTo("sales-eu-6-3");
@@ -152,18 +170,18 @@ class SetupServiceTest {
     @Test
     void theAdminPasswordIsNeverReplacedOnceSet() throws Exception {
         Path file = dir.resolve("ebx-data-observability.properties");
-        ConfigService cfg = new ConfigService(new MockEnvironment().withProperty("obs.config", file.toString()));
+        ConfigService cfg = config(file);
         SetupService setup = service(cfg);
         assertThat(setup.locked()).isFalse();
-        setup.complete(new SetupService.Form("admin-pass-1", null, "lite", List.of(env("ft", "http://localhost:8080")),
-                null, null, null, null, null, null, null, false, "admin"));
+        setup.complete(new SetupService.Form("admin-pass-1", "lite", List.of(env("ft", "http://localhost:8080")),
+                null, null, null, null, null, null, null, "admin"));
         cfg.saveInstances(List.of());
         assertThat(setup.needed()).isTrue();
         assertThat(setup.locked()).isTrue();
 
-        setup.complete(new SetupService.Form("taken-over", null, "lite", List.of(env("ft", "http://localhost:8080")),
-                null, null, null, null, null, null, null, false, "intruder"));
-        assertThat(cfg.get().getSecurity().getAdmin().getPassword()).isEqualTo("admin-pass-1");
+        setup.complete(new SetupService.Form("taken-over", "lite", List.of(env("ft", "http://localhost:8080")),
+                null, null, null, null, null, null, null, "intruder"));
+        assertThat(plain(cfg, cfg.get().getSecurity().getAdmin().getPassword())).isEqualTo("admin-pass-1");
         assertThat(cfg.get().getSecurity().getAdmin().getUser()).isEqualTo("admin");
         assertThat(Files.readString(file)).doesNotContain("taken-over").doesNotContain("intruder");
     }
@@ -173,7 +191,7 @@ class SetupServiceTest {
     void aNamedAdministratorLocksTheSetupToo() throws Exception {
         Path file = dir.resolve("ebx-data-observability.properties");
         Files.writeString(file, "obs.home=" + dir.toString().replace('\\', '/') + "/home\n");
-        ConfigService cfg = new ConfigService(new MockEnvironment().withProperty("obs.config", file.toString()));
+        ConfigService cfg = config(file);
         UserStore users = new UserStore(cfg, PasswordEncoderFactories.createDelegatingPasswordEncoder());
         SetupService setup = new SetupService(cfg, new LocalJvmLocator(), users);
         assertThat(setup.locked()).isFalse();

@@ -5,6 +5,7 @@ import com.on.ebx.observability.alert.AlertEngine;
 import com.on.ebx.observability.alert.IgnoreRuleService;
 import com.on.ebx.observability.config.ConfigService;
 import com.on.ebx.observability.config.SecretResolver;
+import com.on.ebx.observability.config.SecretsGuard;
 import com.on.ebx.observability.full.FullNotifier;
 import com.on.ebx.observability.notify.NotificationService;
 import com.on.ebx.observability.store.ObsStore;
@@ -60,6 +61,11 @@ public final class TestEnv implements AutoCloseable {
                 "obs.checks[0].table=/root/Customer",
                 "obs.checks[0].freshness=24h",
                 "");
+    }
+
+    /** Encrypts the plain passwords of the settings file, as the service does at start ({@link SecretsGuard}). */
+    public void protect() throws IOException {
+        new SecretsGuard(config, secrets).protect();
     }
 
     public void rewrite(String properties) throws IOException {

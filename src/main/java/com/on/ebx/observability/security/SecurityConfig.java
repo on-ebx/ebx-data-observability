@@ -152,7 +152,7 @@ public class SecurityConfig {
                 // after the role check: a password chosen by an administrator is changed first, then the permissions of
                 // the screen areas (hidden, read-only) apply to the API too
                 .addFilterAfter(new AreaFilter(permissions), AuthorizationFilter.class)
-                .addFilterAfter(new PasswordChangeFilter(named, builtIn), AuthorizationFilter.class)
+                .addFilterAfter(new PasswordChangeFilter(named), AuthorizationFilter.class)
                 // direct sign-in: HTTP basic for scripts and tools, and the form of the sign-in page for people
                 // a wrong HTTP basic password is answered like no sign-in (the entry point below), not with the browser's
                 // password box: pages go to the sign-in page, the page's own calls get 401, scripts get 401 with HTTP basic.

@@ -43,11 +43,12 @@ class SecretsGuardTest {
     }
 
     @Test
-    void plainModeIsLeftAsAsked() throws Exception {
+    void anOlderPlainModeNoLongerKeepsPasswordsReadable() throws Exception {
         try (TestEnv env = new TestEnv(dir, "obs.secrets.mode=plain\n" + PLAIN)) {
-            assertThat(new SecretsGuard(env.config, env.secrets).protect()).isEqualTo(new SecretsGuard.Result(null, 0));
-            assertThat(Files.readString(env.file)).contains("Adm1n-secret");
-            assertThat(env.config.get().secretsDir().resolve("master.key")).doesNotExist();
+            SecretsGuard.Result r = new SecretsGuard(env.config, env.secrets).protect();
+            assertThat(r.encrypted()).isEqualTo(2);
+            assertThat(Files.readString(env.file)).doesNotContain("Adm1n-secret", "mail-secret");
+            assertThat(env.secrets.resolve(env.config.get().getSecurity().getAdmin().getPassword())).isEqualTo("Adm1n-secret");
         }
     }
 

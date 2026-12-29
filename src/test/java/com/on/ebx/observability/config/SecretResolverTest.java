@@ -28,18 +28,25 @@ class SecretResolverTest {
     }
 
     @Test
-    void plainModeUsesPlainTextAndStillReadsEncValues() {
+    void anOlderPlainModeIsIgnored() {
         s.setMode("plain");
         r.configure(s);
-        assertThat(r.resolve("s3cret")).isEqualTo("s3cret");
+        assertThat(r.resolve("s3cret")).isNull();
         assertThat(r.resolve(SecretCipher.encrypt("s3cret", key))).isEqualTo("s3cret");
-        assertThat(r.protect("typed")).isEqualTo("typed");
+        assertThat(r.protect("typed")).startsWith("ENC(");
+        assertThat(r.protectForCheck("typed")).startsWith("ENC(");
+    }
+
+    /** Only a resolver that was never given the settings (a command-line tool, a test) uses a value as given. */
+    @Test
+    void withoutTheSettingsAValueIsUsedAsGiven() {
+        SecretResolver bare = new SecretResolver(new ObjectMapper());
+        assertThat(bare.resolve("s3cret")).isEqualTo("s3cret");
+        assertThat(bare.protect("typed")).isEqualTo("typed");
     }
 
     @Test
-    void encryptedModeRefusesPlainTextAndEncryptsWhatIsTyped() {
-        s.setMode("encrypted");
-        r.configure(s);
+    void plainTextIsRefusedAndWhatIsTypedIsEncrypted() {
         assertThat(r.resolve("s3cret")).isNull();
         String saved = r.protect("typed");
         assertThat(saved).startsWith("ENC(");
@@ -67,7 +74,6 @@ class SecretResolverTest {
     /** A Test before the first setup made the master key: the typed password is still used, and never saved. */
     @Test
     void aPasswordTypedForATestWorksBeforeThereIsAMasterKey() throws Exception {
-        s.setMode("encrypted");
         s.setMasterKey("env:OBS_TEST_KEY_THAT_IS_NOT_SET");
         r.configure(s);
         assertThat(r.masterKey()).isNull();
@@ -81,15 +87,10 @@ class SecretResolverTest {
         assertThat(r.resolve(forCheck)).isEqualTo("typed");
         // with a master key it is encrypted with that key, as when saved
         assertThat(SecretCipher.decrypt(r.protectForCheck("again"), key)).isEqualTo("again");
-        // plain mode: as typed
-        s.setMode("plain");
-        r.configure(s);
-        assertThat(r.protectForCheck("typed")).isEqualTo("typed");
     }
 
     private ObsConfig.Secrets fileKey() {
         ObsConfig.Secrets k = new ObsConfig.Secrets();
-        k.setMode("encrypted");
         k.setMasterKey("file:" + dir.resolve("master.key"));
         return k;
     }

@@ -64,24 +64,10 @@ public class ConfigUsers implements UserDetailsService {
             }
             return account(adminUser, pwd, Role.ADMIN);
         }
-        UserDetails builtIn = optional(sec.getViewer(), "viewer", name, Role.VIEWER);
-        if (builtIn == null) {
-            builtIn = optional(sec.getOperator(), "operator", name, Role.OPERATOR);
-        }
-        if (builtIn != null) {
-            return builtIn;
-        }
         LocalUser u = named.forSignIn(name).orElseThrow(() -> new UsernameNotFoundException("Unknown user"));
         // with password rules "single sign-on", named users sign in with their company account only
         boolean ssoOnly = PasswordRules.SSO.equals(named.policy());
         return User.withUsername(u.name()).password(u.passwordHash()).authorities(Role.authorities(u.roles())).disabled(!u.enabled() || ssoOnly).build();
-    }
-
-    /** A built-in account that is on only when it has a password (viewer, operator), or null when it is not this one. */
-    private UserDetails optional(ObsConfig.Account a, String defaultName, String name, Role role) {
-        String user = userName(a, defaultName);
-        String pwd = secrets.resolve(a.getPassword());
-        return user.equals(name) && pwd != null && !pwd.isBlank() ? account(user, pwd, role) : null;
     }
 
     private UserDetails account(String user, String pwd, Role role) {

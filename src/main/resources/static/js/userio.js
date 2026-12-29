@@ -58,7 +58,7 @@ export function importDialog(ctx, done) {
   var sso = ctx.passwordPolicy === 'sso';
   var dlg = formDialog({ title: 'Import users', icon: 'upload', color: 'indigo', ok: 'Import',
     body: '<p class="hint">Start from Export: one line per user with the columns user, full name, email, roles (such as admin+operator) and on (yes or no).</p>' +
-      '<p class="hint">Users not in the file are kept as they are. Built-in accounts are skipped.</p>' +
+      '<p class="hint">Users not in the file are kept as they are. The built-in admin account is skipped.</p>' +
       '<div class="field"><label for="ioFile">CSV file</label><input id="ioFile" type="file" accept=".csv,text/csv,text/plain"></div>' +
       '<div class="field"><label for="ioText">Or paste the lines</label><textarea id="ioText" rows="5" spellcheck="false" translate="no"></textarea></div>' +
       (sso ? '' : '<div class="field"><label for="ioPwd">First password of new users</label><input id="ioPwd" type="password" autocomplete="new-password">' +

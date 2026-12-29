@@ -23,7 +23,7 @@ class SummaryBackupTest {
     @TempDir
     Path dir;
 
-    private static final String MAIN_DOWN = "obs.secrets.mode=plain\nobs.ai.llm.provider=openai-compatible\nobs.ai.llm.model=m\n"
+    private static final String MAIN_DOWN = "obs.ai.llm.provider=openai-compatible\nobs.ai.llm.model=m\n"
             + "obs.ai.llm.api-key=plain-test-key\nobs.ai.llm.endpoint=http://127.0.0.1:9/v1\nobs.ai.llm.timeout=5s\n";
 
     /** The explanation of an alert, and the status line afterwards. */
@@ -31,6 +31,7 @@ class SummaryBackupTest {
 
     private Result explain(String properties) throws Exception {
         try (TestEnv env = new TestEnv(dir, TestEnv.instance("prod", "prod", "http://127.0.0.1:9", dir) + properties)) {
+            env.protect();   // the API keys are encrypted, as at the start of the service
             Alert a = new Alert();
             a.setId("A1");
             a.setInstance("prod");

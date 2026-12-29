@@ -413,7 +413,7 @@
       st.envs.map(function (e) { return line('<span translate="no">' + esc(e.label) + '</span> <span class="muted">(' + esc(e.environment) + ')</span>', '<span translate="no">' + esc(e.baseUrl) + '</span>'); }).join('') +
       line('Alerts', mails.length ? '<span translate="no">' + esc(mails.join(', ')) + '</span>' : '<span class="muted">on screen only</span>') +
       (mails.length && !$('sHost').value.trim() ? line('Mail server', '<span class="pathbad">not set yet: email waits until it is</span>', true) : '') +
-      line('Sign in', st.status.adminConfigured ? 'unchanged' : '<span>' + esc($('sAdminUser').value.trim()) + ' + your password</span>' + ($('sViewer').value ? '<br><span>viewer (read-only)</span>' : ''));
+      line('Sign in', st.status.adminConfigured ? 'unchanged' : '<span>' + esc($('sAdminUser').value.trim()) + ' + your password</span>');
   }
   $('finish').onclick = function () {
     syncSame();
@@ -422,13 +422,11 @@
     $('finish').disabled = true;
     var body = {
       adminPassword: st.status.adminConfigured ? null : $('sAdmin').value,
-      viewerPassword: $('sViewer').value || null,
       edition: document.querySelector('input[name="sEd"]:checked').value,
       environments: st.envs.map(form),
       criticalEmail: $('sCrit').value || null, warningEmail: $('sWarn').value || null,
       mailHost: $('sHost').value || null, mailPort: $('sPort').value ? Number($('sPort').value) : null,
       mailFrom: $('sFrom').value || null, mailUser: $('sMUser').value || null, mailPassword: $('sMPwd').value || null,
-      encrypt: $('sEnc').checked,
       adminUser: st.status.adminConfigured ? null : $('sAdminUser').value.trim()
     };
     api('POST', 'api/v1/setup/complete', body).then(function (r) {

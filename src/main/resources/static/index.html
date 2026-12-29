@@ -243,7 +243,7 @@
                 <div class="fgrid">
                   <div class="field"><label>Read-only EBX user</label><input id="wUser" placeholder="obs-reader"></div>
                   <div class="field"><label>Password</label><input id="wPwd" type="password" autocomplete="new-password"></div>
-                  <div class="hint full">Plain text, ENC(...) or env:/vault:/file:. Encrypted automatically when passwords are set to Encrypted. Leave empty to keep the current one.</div>
+                  <div class="hint full">The password, ENC(...) or env:/vault:/file:. A typed password is stored encrypted. Leave empty to keep the current one.</div>
                 </div>
               </details>
               <details class="fsec opt" data-sec="files">
@@ -608,21 +608,16 @@
       <div data-cfgpane="secrets" class="hidden nui" id="secPane">
         <div class="nacclist">
           <details class="nacc" data-sec="mode" name="secacc" data-group="secacc"><summary><span class="nnum"></span><span class="nbadge sm nb-blue"><svg class="i sm"><use href="#i-lock"/></svg></span><b class="ntitle">How passwords are kept</b><span class="nsum" id="secSum-mode"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
-              <p class="hint"><span>Passwords are encrypted by default (AES-256-GCM), with a master key kept outside the settings file and readable by the service's account only.</span> <span>For the most sensitive ones, a reference to a secret store (env:, file: or vault:) is better still; references work in both modes.</span></p>
-              <div class="modes" id="secModes">
-              <label class="mode"><input type="radio" name="secMode" value="encrypted"><span><b>Encrypted (default)</b><small>Passwords are stored as ENC(...) or references. What you type is encrypted before it is saved, and a plain one found in the file is encrypted at once.</small></span></label>
-              <label class="mode"><input type="radio" name="secMode" value="plain"><span><b>Plain text</b><small>Passwords are used as written. Test machines only.</small></span></label>
-              </div>
+              <p class="hint"><span>Passwords are always encrypted (AES-256-GCM), with a master key kept outside the settings file and readable by the service's account only.</span> <span>What you type is encrypted before it is saved, and a plain one found in the file is encrypted at once.</span> <span>For the most sensitive ones, a reference to a secret store (env:, file: or vault:) is better still.</span></p>
               <div class="facts" id="secKey" style="margin-top:14px"></div>
               <div class="row" style="margin-top:12px">
               <div class="hint" id="secMsg"></div>
               <div class="auto"><button class="secondary" id="secKeyFile"><svg class="i sm"><use href="#i-key"/></svg>Create a master key file</button></div>
               <div class="auto"><button class="secondary" id="secEncAll"><svg class="i sm"><use href="#i-lock"/></svg>Encrypt all plain passwords</button></div>
-              <div class="auto"><button id="secSave"><svg class="i sm"><use href="#i-check"/></svg>Save mode</button></div>
               </div>
               <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
           <details class="nacc" data-sec="all" name="secacc" data-group="secacc"><summary><span class="nnum"></span><span class="nbadge sm nb-teal"><svg class="i sm"><use href="#i-list"/></svg></span><b class="ntitle">Every password in the configuration</b><span class="nsum" id="secSum-all"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
-              <p class="hint">Fix or Change sets a password here directly: what you type is stored encrypted in Encrypted mode (as typed in Plain text mode). You can also enter a reference instead: <code>env:NAME</code>, <code>file:C:/path.txt</code> or <code>vault:path#field</code>. It applies at once.</p>
+              <p class="hint">Fix or Change sets a password here directly: what you type is stored encrypted. You can also enter a reference instead: <code>env:NAME</code>, <code>file:C:/path.txt</code> or <code>vault:path#field</code>. It applies at once.</p>
               <div class="scrollx"><table><thead><tr><th>Setting</th><th>Stored as</th><th>Usable here</th><th></th></tr></thead><tbody id="secRows"></tbody></table></div>
               <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
           <details class="nacc nadv" data-sec="one" name="secacc" data-group="secacc"><summary><span class="nnum"></span><span class="nbadge sm nb-amber"><svg class="i sm"><use href="#i-key"/></svg></span><b class="ntitle">Encrypt one password</b><span class="nsum" id="secSum-one"></span><svg class="i sm nchev"><use href="#i-chevd"/></svg></summary><div class="naccbody">
@@ -643,7 +638,7 @@
               <p class="hint">With single sign-on, people use their company account (Microsoft Entra ID, Okta, Ping, ADFS, Keycloak, Google...). Only login ids mapped to the admin, operator or viewer role below get in. Set it up step by step: nothing changes for anyone until you switch it on, and the built-in accounts can stay as a direct way in.</p>
               <ol class="ssosteps" id="ssoSteps"></ol>
               <div class="modes" id="ssoModes">
-              <label class="mode"><input type="radio" name="ssoType" value="none"><span><b>Built-in accounts only</b><small>The admin and viewer accounts of the properties file.</small></span></label>
+              <label class="mode"><input type="radio" name="ssoType" value="none"><span><b>Built-in accounts only</b><small>The admin account of the properties file and the named users.</small></span></label>
               <label class="mode"><input type="radio" name="ssoType" value="oidc"><span><b>OpenID Connect (OIDC)</b><small>Entra ID, Okta, Auth0, Keycloak, Google, Ping. Needs an issuer URL, a client id and a secret.</small></span></label>
               <label class="mode"><input type="radio" name="ssoType" value="saml2"><span><b>SAML 2.0</b><small>ADFS, Entra ID, Okta, Ping, Shibboleth. Needs the identity provider's metadata, and HTTPS.</small></span></label>
               </div>

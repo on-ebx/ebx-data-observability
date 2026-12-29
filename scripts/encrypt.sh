@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Password tools for ebx-data-observability.properties (obs.secrets.mode=encrypted).
+# Password tools for ebx-data-observability.properties (passwords are always encrypted).
 #   scripts/encrypt.sh               asks for the password (hidden) and prints ENC(...)
 #   scripts/encrypt.sh genkey FILE   creates a new master key file
 #   scripts/encrypt.sh verify 'ENC(...)'  checks a value decrypts with this host's key

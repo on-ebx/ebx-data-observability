@@ -12,12 +12,10 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 
 /**
- * Someone whose password was chosen by an administrator (a named user), or does not follow the password rules (a
- * built-in account), changes it before anything else: until then the API
+ * A named user whose password was chosen by an administrator changes it before anything else: until then the API
  * answers 403 (with passwordChange=true) to everything but who they are and the password change itself. Pages still
  * load, and the screen opens the password dialog. One look-up in memory per request.
  */
@@ -29,11 +27,9 @@ public class PasswordChangeFilter extends OncePerRequestFilter {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private final UserStore users;
-    private final BuiltInAccounts builtIn;
 
-    public PasswordChangeFilter(UserStore users, BuiltInAccounts builtIn) {
+    public PasswordChangeFilter(UserStore users) {
         this.users = users;
-        this.builtIn = builtIn;
     }
 
     @Override
@@ -44,7 +40,7 @@ public class PasswordChangeFilter extends OncePerRequestFilter {
             rsp.setContentType("application/json");
             rsp.setCharacterEncoding("UTF-8");
             rsp.getWriter().write(JSON.writeValueAsString(Map.of("error",
-                    "Choose a new password first: yours was set by an administrator or does not follow the password rules.", "passwordChange", true)));
+                    "Choose a new password first: yours was set by an administrator.", "passwordChange", true)));
             return;
         }
         chain.doFilter(req, rsp);
@@ -52,13 +48,12 @@ public class PasswordChangeFilter extends OncePerRequestFilter {
 
     /**
      * Someone signed in with a password (not single sign-on) who has to change it: a named user whose password an
-     * administrator chose, or a built-in account whose password does not follow the password rules.
+     * administrator chose. A change of the password rules never makes anyone change a password they already have.
      */
     boolean mustChange(Authentication a) {
         if (!(a instanceof UsernamePasswordAuthenticationToken) || !a.isAuthenticated()) {
             return false;
         }
-        Optional<LocalUser> named = users.find(a.getName());
-        return named.isPresent() ? named.get().mustChangePassword() : builtIn.mustChange(a.getName());
+        return users.find(a.getName()).map(LocalUser::mustChangePassword).orElse(false);
     }
 }

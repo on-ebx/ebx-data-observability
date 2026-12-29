@@ -37,6 +37,7 @@ import org.springframework.test.web.servlet.client.EntityExchangeResult;
 import org.springframework.test.web.servlet.client.RestTestClient;
 
 import com.on.ebx.observability.harness.FakeEbx;
+import com.on.ebx.observability.harness.TestUsers;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -70,15 +71,17 @@ class ApplicationIT {
         dir = Files.createTempDirectory("obs-it");
         Files.writeString(dir.resolve("ebx.txt"), FakeEbx.PASSWORD);
         Files.writeString(dir.resolve("admin.txt"), ADMIN_PWD);
-        Files.writeString(dir.resolve("viewer.txt"), VIEWER_PWD);
         Files.writeString(dir.resolve("mcp.txt"), MCP_TOKEN);
         Files.writeString(dir.resolve("metrics.txt"), METRICS_TOKEN);
         String d = dir.toString().replace('\\', '/');
+        // the viewer is a named user who already chose their password (there is no built-in viewer account)
+        Path home = TestUsers.home(dir);
+        TestUsers.write(home, new TestUsers.User("viewer", "viewer", VIEWER_PWD));
         Path file = dir.resolve("ebx-data-observability.properties");
         Files.writeString(file, String.join("\n",
                 "# integration test configuration",
                 "obs.edition=full",
-                "obs.home=" + d + "/home",
+                "obs.home=" + home.toString().replace('\\', '/'),
                 "obs.interval=1h",
                 // at the root of the port (the default is /ebx-observability: ContextPathIT)
                 "obs.server.context-path=/",
@@ -94,8 +97,6 @@ class ApplicationIT {
                 "obs.checks[0].freshness=24h",
                 "obs.security.admin.user=admin",
                 "obs.security.admin.password=file:" + d + "/admin.txt",
-                "obs.security.viewer.user=viewer",
-                "obs.security.viewer.password=file:" + d + "/viewer.txt",
                 "obs.ai.mcp.enabled=true",
                 "obs.ai.mcp.tokens[0].client=it-client",
                 "obs.ai.mcp.tokens[0].token=file:" + d + "/mcp.txt",

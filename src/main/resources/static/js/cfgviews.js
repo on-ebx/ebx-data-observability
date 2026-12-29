@@ -42,10 +42,11 @@ function server() {
 }
 
 function secrets() {
-  var m = radio('secMode');
-  accSummary('secSum-mode', m ? '<span>' + esc(m.closest('.mode').querySelector('b').textContent) + '</span>' : '');
+  // passwords are always encrypted: the part is done once the master key is on this server
+  var key = $('secKeyFile').classList.contains('hidden');
+  accSummary('secSum-mode', '<span>Encrypted</span>');
   accSummary('secSum-all', sv(text('secMsg')));
-  accDone($('secPane').querySelector('.nacclist'), 'mode', !!m && m.value === 'encrypted');
+  accDone($('secPane').querySelector('.nacclist'), 'mode', key);
 }
 
 function signin() {

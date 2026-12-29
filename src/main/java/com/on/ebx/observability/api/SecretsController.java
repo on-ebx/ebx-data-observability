@@ -37,13 +37,12 @@ public class SecretsController {
         this.secrets = secrets;
     }
 
-    // ---------------------------------------------------------------- passwords (plain or encrypted)
+    // ---------------------------------------------------------------- passwords (always encrypted)
     @GetMapping("/admin/secrets")
     public Map<String, Object> secretsStatus() {
         ObsConfig c = config.get();
         String key = secrets.masterKey();
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("mode", c.getSecrets().encrypted() ? "encrypted" : "plain");
         out.put("masterKey", secrets.masterKeySource());
         out.put("keyAvailable", key != null);
         out.put("fingerprint", key == null ? null : SecretCipher.fingerprint(key));
@@ -55,7 +54,7 @@ public class SecretsController {
             r.put("value", SecretResolver.describe(v));
             boolean ok = secrets.canResolve(v);
             r.put("resolves", ok);
-            r.put("problem", ok ? null : secretProblem(v, c.getSecrets().encrypted(), key != null));
+            r.put("problem", ok ? null : secretProblem(v, key != null));
             r.put("removable", !k.equals("obs.security.admin.password"));
             rows.add(r);
         });
@@ -66,7 +65,7 @@ public class SecretsController {
     }
 
     /** Why a stored password cannot be used on this server, in plain words. */
-    static String secretProblem(String v, boolean encryptedMode, boolean keyAvailable) {
+    static String secretProblem(String v, boolean keyAvailable) {
         String t = v.trim();
         if (t.startsWith("env:")) {
             String name = t.substring(4).trim();
@@ -82,14 +81,14 @@ public class SecretsController {
         if (SecretResolver.isEncrypted(t)) {
             return keyAvailable ? "it was encrypted with another master key" : "no master key on this server to decrypt it";
         }
-        return encryptedMode ? "plain text is refused in Encrypted mode" : "it cannot be used";
+        return "plain text is never used: encrypt it";
     }
 
     public record SecretForm(String key, String value, Boolean remove) { }
 
     /**
-     * Sets one password of the configuration directly (Configuration > Passwords): the value typed is stored encrypted
-     * in Encrypted mode (as typed in Plain mode); an env:, file: or vault: reference is stored as it is. Remove takes
+     * Sets one password of the configuration directly (Configuration > Passwords): the value typed is stored
+     * encrypted; an env:, file: or vault: reference is stored as it is. Remove takes
      * the setting out of the file (for a feature that is not used).
      */
     @PutMapping("/admin/secrets/value")
@@ -114,7 +113,7 @@ public class SecretsController {
                 throw new IllegalArgumentException("Type the password, or a reference (env:NAME, file:path, vault:path#field).");
             }
             boolean reference = SecretResolver.isReference(raw.trim());
-            if (!reference && c.getSecrets().encrypted() && secrets.masterKey() == null) {
+            if (!reference && secrets.masterKey() == null) {
                 throw new IllegalArgumentException("No master key on this server to encrypt it: create a master key file first.");
             }
             String stored = reference ? raw.trim() : secrets.protect(raw);
@@ -122,7 +121,7 @@ public class SecretsController {
             boolean ok = secrets.canResolve(stored);
             out.put("stored", reference ? "reference" : SecretResolver.isEncrypted(stored) ? "encrypted" : "plain");
             out.put("resolves", ok);
-            out.put("problem", ok ? null : secretProblem(stored, c.getSecrets().encrypted(), secrets.masterKey() != null));
+            out.put("problem", ok ? null : secretProblem(stored, secrets.masterKey() != null));
         }
         out.put("warnings", view.warnings());
         return out;

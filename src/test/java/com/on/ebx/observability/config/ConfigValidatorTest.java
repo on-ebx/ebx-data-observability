@@ -26,6 +26,13 @@ class ConfigValidatorTest {
         return validator.validate(ConfigService.bind(text), null);
     }
 
+    /** A secret as a file: reference (passwords in the settings are never plain text). */
+    private static String ref(Path tmp, String name, String value) throws Exception {
+        Path f = tmp.resolve(name + ".txt");
+        Files.writeString(f, value);
+        return "file:" + f.toString().replace('\\', '/');
+    }
+
     private static boolean has(List<ConfigValidator.Warning> ws, ConfigValidator.Level level, String keyPart) {
         return ws.stream().anyMatch(w -> w.level() == level && w.key().contains(keyPart));
     }
@@ -71,19 +78,28 @@ class ConfigValidatorTest {
     }
 
     @Test
-    void plainPasswordsWorkOnlyInPlainModeAndAreAWarning() throws Exception {
+    void anOlderPlainModeIsOnlyANoteAndPlainPasswordsAreStillRefused() throws Exception {
         List<ConfigValidator.Warning> ws = validate(BASE.replace("https://ebx-prod:8443", "ebx-prod")
                 + "obs.secrets.mode=plain\nobs.instances[0].user=obs-reader\nobs.instances[0].password=plain-text\n");
         assertThat(has(ws, ConfigValidator.Level.ERROR, "base-url")).isTrue();
-        assertThat(has(ws, ConfigValidator.Level.WARNING, "obs.secrets.mode")).isTrue();
-        assertThat(has(ws, ConfigValidator.Level.ERROR, "obs.instances[0].password")).isFalse();
+        assertThat(ws).anyMatch(w -> w.level() == ConfigValidator.Level.INFO && w.key().equals("obs.secrets.mode") && w.message().contains("always encrypted"));
+        assertThat(has(ws, ConfigValidator.Level.ERROR, "obs.instances[0].password")).isTrue();
+    }
+
+    /** The built-in viewer and operator accounts are gone: a password still set for one is a warning, a user name alone a note. */
+    @Test
+    void theRetiredViewerAndOperatorAccountsAreReported() throws Exception {
+        List<ConfigValidator.Warning> ws = validate(BASE + "obs.security.viewer.user=viewer\nobs.security.viewer.password=env:OBS_TEST_VIEWER\n"
+                + "obs.security.operator.user=operator\n");
+        assertThat(ws).anyMatch(w -> w.level() == ConfigValidator.Level.WARNING && w.key().equals("obs.security.viewer.password")
+                && w.message().contains("add a named user with the viewer role"));
+        assertThat(ws).anyMatch(w -> w.level() == ConfigValidator.Level.INFO && w.key().equals("obs.security.operator.user"));
+        assertThat(validate(BASE)).noneMatch(w -> w.key().startsWith("obs.security.viewer") || w.key().startsWith("obs.security.operator"));
+        assertThat(ConfigValidator.secretValues(ConfigService.bind(BASE + "obs.security.viewer.password=env:X\n"))).doesNotContainKey("obs.security.viewer.password");
     }
 
     @Test
     void passwordsAreEncryptedByDefault() throws Exception {
-        assertThat(new ObsConfig().getSecrets().encrypted()).isTrue();
-        assertThat(ConfigService.bind(BASE).getSecrets().encrypted()).isTrue();
-        assertThat(ConfigService.bind(BASE + "obs.secrets.mode=\n").getSecrets().encrypted()).isTrue();
         // a plain password in the file is not used until it is encrypted (at the next start)
         List<ConfigValidator.Warning> ws = validate(BASE + "obs.instances[0].user=obs-reader\nobs.instances[0].password=plain-text\n");
         assertThat(ws).anyMatch(w -> w.level() == ConfigValidator.Level.ERROR && w.key().equals("obs.instances[0].password")
@@ -185,13 +201,12 @@ class ConfigValidatorTest {
     }
 
     @Test
-    void theFreeGeminiPresetIsValidAndAnUnknownReasoningEffortIsNot() throws Exception {
+    void theFreeGeminiPresetIsValidAndAnUnknownReasoningEffortIsNot(@TempDir Path tmp) throws Exception {
         String gemini = BASE + String.join("\n",
                 "obs.ai.llm.provider=openai-compatible",
                 "obs.ai.llm.endpoint=https://generativelanguage.googleapis.com/v1beta/openai",
                 "obs.ai.llm.model=gemini-3.8-flash",
-                "obs.secrets.mode=plain",
-                "obs.ai.llm.api-key=plain-test-key",
+                "obs.ai.llm.api-key=" + ref(tmp, "api-key", "test-key"),
                 "obs.ai.llm.reasoning-effort=low", "");
         List<ConfigValidator.Warning> ok = validate(gemini);
         assertThat(ok).noneMatch(w -> w.key().startsWith("obs.ai.llm") && w.level() != ConfigValidator.Level.INFO);
@@ -200,13 +215,12 @@ class ConfigValidatorTest {
     }
 
     @Test
-    void tokensMustBeLongEnoughAndPrometheusAsksForOne() throws Exception {
+    void tokensMustBeLongEnoughAndPrometheusAsksForOne(@TempDir Path tmp) throws Exception {
         List<ConfigValidator.Warning> ws = validate(BASE + String.join("\n",
-                "obs.secrets.mode=plain",
                 "obs.ai.mcp.tokens[0].client=claude",
-                "obs.ai.mcp.tokens[0].token=too-short",
+                "obs.ai.mcp.tokens[0].token=" + ref(tmp, "short", "too-short"),
                 "obs.ai.mcp.tokens[1].client=copilot",
-                "obs.ai.mcp.tokens[1].token=0123456789abcdefghijklmnopqrstuvwxyz",
+                "obs.ai.mcp.tokens[1].token=" + ref(tmp, "long", "0123456789abcdefghijklmnopqrstuvwxyz"),
                 "obs.ai.mcp.tokens[2].client=empty",
                 ""));
         assertThat(ws).anyMatch(w -> w.level() == ConfigValidator.Level.ERROR && w.key().equals("obs.ai.mcp.tokens[0].token")

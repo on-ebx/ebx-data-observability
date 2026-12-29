@@ -42,7 +42,7 @@ class CodeSizeTest {
     private static final Set<String> LONG_METHODS = Set.of(
             "ConfigValidator.java#validate", "Advisor.java#advise", "Advisor.java#connectionAdvice", "CollectorService.java#collect",
             "ObsMetrics.java#publish", "AlertEngine.java#evaluate", "AlertEngine.java#candidates", "LogTailer.java#parse",
-            "SetupService.java#complete", "SsoCheck.java#saml2", "JmxProbe.java#collect", "JmxProbe.java#platform",
+            "SetupService.java#complete", "SsoCheck.java#saml2", "JmxProbe.java#collect",
             "JmxProbe.java#requestThreads", "Probes.java#table", "ThreadWatch.java#look", "LlmClient.java#chat",
             "ConfigService.java#instanceLines");
 

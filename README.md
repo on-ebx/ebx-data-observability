@@ -407,6 +407,7 @@ JMX gives:
 - GC time;
 - threads, deadlocks and stuck threads (below);
 - CPU and uptime, so restarts are detected and a starting EBX is told apart from a down one (below);
+- the processor of EBX's machine and its speed (below);
 - the server's request threads: Tomcat's connector thread pool, JBoss's XNIO worker (`task-max-threads`), Liberty's Default Executor (Liberty has no fixed maximum, so only the busy count is shown).
 
 In the Full edition JMX also gives each server's requests per connector and active web sessions. The database connection pools are read in both editions (see [Database connections, per data source](#database-connections-per-data-source)). On JBoss this needs `statistics-enabled=true` on the `undertow` subsystem and on the datasource; on Liberty the `monitor-1.0` feature. JBoss's listener counters leave out requests upgraded to HTTP/2; the access log counts every request.
@@ -435,6 +436,19 @@ There are two ways to connect, as in VisualVM:
 - if EBX still does not answer after the grace time, the usual critical alert is raised, saying "EBX did not finish starting"; look at kernel.log for the first ERROR.
 
 Another critical problem (the repository database not answering, for example) still shows as **CRITICAL** while EBX starts. Without JMX the service cannot see the JVM, so an EBX that does not answer is reported as down. `0` turns this off.
+
+### Processor and its speed
+
+The **Platform** panel shows the processor of EBX's machine (**Processor**, as the machine names it, for example `Intel Xeon Gold 6338 CPU @ 2.00GHz`) and, when the machine says it, **Processor speed**: the most the processors may run at, their speed **now** when it is lower, and **held at** when a limit keeps them well below it. They come from Java's own diagnostic command `VM.info` (Java 9 and later), sent over the JMX connection like a thread dump: it only reads, once when EBX starts and then once an hour. Only the processor lines are kept from its answer; the rest (JVM options, environment) is never stored, logged or shown.
+
+| Machine | What is shown |
+|---|---|
+| Windows | The name, the maximum speed, the speed now, and the limit set by the power plan or by heat |
+| Linux | The name (with its speed when the name has one, as Intel's do) and a limit set in the BIOS |
+| macOS | The model only |
+| Java 8, or `VM.info` refused | Nothing: the lines are left out |
+
+In a virtual machine the name is the host's processor. A speed that drops while EBX is quiet is normal power saving and is not reported. Only a limit under 90 % of the top speed gives an item in **What needs attention**, a tip and never an alert: on Windows, set the power plan to **High performance** (or the maximum processor state to 100 %) and check the cooling; on Linux, check the BIOS power profile.
 
 ### Stuck threads, deadlocks and the memory forecast
 

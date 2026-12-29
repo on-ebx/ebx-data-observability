@@ -182,6 +182,7 @@ public final class Advisor {
                             + "or an outside call. Take a thread dump in Diagnostics before restarting EBX, for support."));
         }
         a.addAll(connectionAdvice(cfg, in.getEnvironment(), s.getConnections()));
+        cpuAdvice(s.getPlatform(), a);
         Snapshot.Reclaim rc = s.getReclaim();
         if (rc != null && "OK".equals(rc.status()) && rc.reclaimableMb() != null && cfg.isFullEdition()
                 && rc.reclaimableMb() >= cfg.getFull().getDatabase().getReclaimNoteMb()) {
@@ -389,4 +390,21 @@ public final class Advisor {
         return (seconds / 86400) + " days";
     }
 
+    /**
+     * A tip, never an alert, when the processors of EBX's machine are held well below their speed (a limit under 90 %
+     * of it): the Windows power plan or heat, or a BIOS limit on Linux. A normal power-saving that speeds up under load
+     * is not reported: only a limit is.
+     */
+    static void cpuAdvice(Snapshot.Platform p, List<Snapshot.Advice> a) {
+        Snapshot.Cpu cpu = p == null ? null : p.cpu();
+        if (cpu == null || !cpu.heldBack()) {
+            return;
+        }
+        a.add(new Snapshot.Advice("INFO", "cpu", "The processors are held at " + cpu.limitMhz() + " MHz of their " + cpu.topMhz() + " MHz.",
+                "windows".equals(cpu.limitBy())
+                        ? "Set the Windows power plan of this server to High performance (or the maximum processor state to 100 %), and "
+                                + "check its cooling. A held-back processor slows every request of EBX."
+                        : "Ask the server team to check the BIOS power settings of this server (a power-saving profile) and its cooling. "
+                                + "A held-back processor slows every request of EBX."));
+    }
 }

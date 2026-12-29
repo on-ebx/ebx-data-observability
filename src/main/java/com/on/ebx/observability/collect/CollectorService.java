@@ -545,7 +545,7 @@ public class CollectorService {
             }
         } else if (ebxVersion(in) != null) {
             s.setPlatform(new Snapshot.Platform(ebxVersion(in), null, null, null, null, null, null, null, null,
-                    null, null, null, null, null, null, null, null));
+                    null, null, null, null, null, null, null, null, null));
         }
 
         // the database connections per data source (both editions), looked at once a minute

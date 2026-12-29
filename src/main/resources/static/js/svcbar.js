@@ -6,7 +6,7 @@
 import { $, api, dur, esc, gb, ic, level, store, toast } from './core.js';
 
 var EVERY = 15000, FOLD_KEY = 'obs.svcbarFolded';
-var bar = { on: false, timer: null };
+var bar = { on: false, timer: null, gen: 0 };
 var PERIODS = [[1, 'Last 24 hours'], [7, 'Last 7 days'], [30, 'Last 30 days'], [0, 'All']];
 
 function url(path) { return 'api/v1/service/' + path; }
@@ -39,9 +39,12 @@ function draw(st) {
 
 function load() {
   clearTimeout(bar.timer);
+  // a newer load (the tab shown again during a request) ends this one: never two loops
+  var gen = ++bar.gen;
   if (!bar.on) return;
   if (document.hidden) return;
-  api('GET', url('status')).then(draw).catch(function () { }).then(function () { bar.timer = setTimeout(load, EVERY); });
+  api('GET', url('status')).then(function (st) { if (gen === bar.gen) draw(st); }).catch(function () { })
+    .then(function () { if (gen === bar.gen) bar.timer = setTimeout(load, EVERY); });
 }
 
 function fold(folded) {

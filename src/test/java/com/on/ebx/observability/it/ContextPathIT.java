@@ -209,7 +209,8 @@ class ContextPathIT {
         assertThat(mapper.readTree(me.body()).path("admin").asBoolean()).isTrue();
 
         // sign out: back to the signed-out page under the path
-        HttpResponse<String> out = get(CTX + "/logout", "Cookie", cookie, "Accept", "text/html");
+        HttpResponse<String> out = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + CTX + "/logout")).header("Cookie", cookie)
+                .header("Accept", "text/html").POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
         assertThat(out.statusCode()).isEqualTo(302);
         assertThat(URI.create(location(out)).getPath()).isEqualTo(CTX + "/signed-out");
     }

@@ -82,7 +82,7 @@ public class ApiController {
     }
 
     @GetMapping("/fleet")
-    public Map<String, Object> fleet() {
+    public Map<String, Object> fleet(Authentication who) {
         ObsConfig cfg = config.get();
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("edition", cfg.isFullEdition() ? "full" : "lite");
@@ -91,7 +91,10 @@ public class ApiController {
         out.put("lastCycle", collector.lastCycle());
         out.put("slowCheckMs", cfg.thresholdsInUse().getSlowCheck() == null ? 10000 : cfg.thresholdsInUse().getSlowCheck().toMillis());
         out.put("interval", cfg.getInterval() == null ? null : cfg.getInterval().getSeconds());
-        out.put("instances", collector.latest().values());
+        // viewers get no addresses or folders
+        boolean admin = ConfigController.isAdmin(who);
+        out.put("instances", admin ? collector.latest().values()
+                : collector.latest().values().stream().map(s -> SnapshotView.forViewer(mapper, s)).toList());
         out.put("openAlerts", alerts.open());
         out.put("warnings", validator.validateCached(cfg, config.loadError()));
         out.put("serverTime", Instant.now());
@@ -99,9 +102,12 @@ public class ApiController {
     }
 
     @GetMapping("/instances/{id}")
-    public ResponseEntity<Snapshot> instance(@PathVariable String id) {
+    public ResponseEntity<Object> instance(@PathVariable String id, Authentication who) {
         Snapshot s = collector.latest(id);
-        return s == null ? ResponseEntity.notFound().build() : ResponseEntity.ok(s);
+        if (s == null) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(ConfigController.isAdmin(who) ? s : SnapshotView.forViewer(mapper, s));
     }
 
     @GetMapping("/instances/{id}/series")

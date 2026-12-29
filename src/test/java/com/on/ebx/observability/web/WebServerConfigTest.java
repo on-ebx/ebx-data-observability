@@ -117,4 +117,29 @@ class WebServerConfigTest {
         r.setContextPath(contextPath);
         return r;
     }
+
+    private static MockHttpServletRequest plainHttp(String host, String uri, String query) {
+        MockHttpServletRequest r = new MockHttpServletRequest("GET", uri);
+        r.setServerName(host);
+        r.setQueryString(query);
+        return r;
+    }
+
+    /** HTTP is sent on to HTTPS at the public address, or at the host asked for when it is a host name: never elsewhere. */
+    @Test
+    void theHttpsRedirectNeverGoesToAnotherSiteChosenByTheClient() {
+        assertThat(WebServerConfig.httpsTarget(plainHttp("obs.company.com", "/ebx-observability/", "env=a"), null, 8443))
+                .isEqualTo("https://obs.company.com:8443/ebx-observability/?env=a");
+        assertThat(WebServerConfig.httpsTarget(plainHttp("10.0.0.5", "/", null), "", 443)).isEqualTo("https://10.0.0.5/");
+        assertThat(WebServerConfig.httpsTarget(plainHttp("::1", "/", null), null, 8443)).isEqualTo("https://[::1]:8443/");
+        // the public address wins over whatever the client sent
+        assertThat(WebServerConfig.httpsTarget(plainHttp("evil.example", "/x", null), "https://obs.company.com/ebx-observability", 8443))
+                .isEqualTo("https://obs.company.com/x");
+        // a Host header that is not a host name: no redirect
+        for (String bad : new String[] {"evil.example/", "user@evil.example", "evil.example\\x", "a b", ""}) {
+            assertThat(WebServerConfig.httpsTarget(plainHttp(bad, "/", null), null, 8443)).as(bad).isNull();
+        }
+        // an http:// public address is not used for the HTTPS redirect
+        assertThat(WebServerConfig.httpsTarget(plainHttp("obs", "/", null), "http://obs.company.com", 8443)).isEqualTo("https://obs:8443/");
+    }
 }

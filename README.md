@@ -14,7 +14,8 @@ An ON EBX accelerator: a standalone Spring Boot service that watches one or many
 
 Every edition provides:
 
-- a live dashboard with the EBX look;
+- a live dashboard with the EBX look, in a System, Light or Dark theme chosen by each person;
+- an environment's **Diagnostics** tab for administrators: stuck-thread analysis, a support bundle, thread dumps, a flight recording and a class histogram (see [Diagnostics](#diagnostics-administrators));
 - email and Teams/Slack alerts with de-duplication, repeats, escalation and "resolved" messages;
 - known-issue rules that you can add, search and remove;
 - Prometheus and OTLP metrics for Grafana, Datadog, Dynatrace, Splunk or Elastic;
@@ -136,7 +137,7 @@ obs.notify.routes[1].critical=Ops email
 | `obs.alerts.warning.digest` | Warnings sent by email are grouped, at most this often (15m) |
 | `obs.alerts.renotify` | An alert still open is sent again after this long (30m) |
 | `obs.alerts.send-resolved` | Also send a message when an alert clears (true) |
-| `obs.mail.host`, `.port`, `.from`, `.user`, `.password` | The mail server: 587 with STARTTLS by default, 465 uses SSL from the start, 25 for a company relay |
+| `obs.mail.host`, `.port`, `.from`, `.user`, `.password` | The mail server: 587 with STARTTLS by default, 465 uses SSL from the start, 25 for a company relay. With a user, STARTTLS is required and the server's certificate must name it, so the password never travels in plain text |
 
 #### Standard and Advanced
 
@@ -286,6 +287,12 @@ mvn verify -Pperformance -Dobs.perf.rowsPerSecond=5000   (a lower budget for a s
 ```
 node tools/perf/fake-ebx.js --envs 10 --dir ./perf-env
 node tools/perf/perf.js --url http://127.0.0.1:48090/ebx-observability --user operator --password '...' --users 20 --seconds 60 --budget-p95 300
+```
+
+**Security checks of a running service** (`tools/pentest/pentest.mjs`, Node 18 or later, no libraries): signs in as an admin and a viewer and checks what must be refused: calls without sign-in, admin calls as a viewer, addresses in what viewers read, requests from other sites, sign-out by GET, security headers, error texts, paths outside the service, `TRACE`, large bodies, open redirects and password guessing with a changing `X-Forwarded-For`. `--destructive` also checks that a deleted user loses their session and that the setup cannot be reopened (it deletes every environment). Exit code 1 when a check fails. Only on a test service: the password-guessing check blocks the address for 15 minutes, so run it last.
+
+```
+node tools/pentest/pentest.mjs --url http://127.0.0.1:48090/ebx-observability --admin 'admin:...' --viewer 'viewer:...' [--destructive]
 ```
 
 Rule for new tests: do not assert on elapsed time in a `*Test` or `*IT`; put timing checks in a test tagged `performance`, or compare against something measured on the same machine.
@@ -623,7 +630,7 @@ Only that exact certificate is accepted for that environment, and only while it 
 People sign in on the service's own sign-in page, with a named user, the built-in **admin**, **operator** or **viewer** account (or, when it is on, single sign-on, below). Every sign-in, sign-out, refused password, expired session and blocked address is kept in the audit trail (see [Users, roles and permissions](#users-roles-and-permissions)). The sign-in lasts as a session of 8 hours (`server.servlet.session.timeout`), kept in a cookie only.
 
 - **The sign-in page** has the look of the ON EBX sign-in page (the Bitter and Work Sans fonts, shipped with the service under the SIL Open Font License, in `static/fonts`) and a language choice at the top right (English, Français, Español), remembered in the browser for the dashboard too.
-- **Sign out**: the sign-out icon at the top right, next to the user name, ends the session and shows *You are signed out*. Opening the dashboard again asks to sign in. With single sign-on, set `obs.security.sso.logout-url` to also end the company sign-in (below).
+- **Sign out**: the sign-out icon at the top right, next to the user name, ends the session and shows *You are signed out*. Sign-out is a `POST /logout` from this page; a link or a request from another site does not sign anyone out. Opening the dashboard again asks to sign in. With single sign-on, set `obs.security.sso.logout-url` to also end the company sign-in (below).
 - **Wrong passwords** count towards the sign-in limit of the address they come from, as for scripts.
 - **Scripts and tools** (`curl`, Prometheus, monitoring tools) calling `/api/...` or `/actuator/...` keep signing in with HTTP basic, or the metrics token. A refused call gets `401` with `WWW-Authenticate: Basic`, and no session is made for it.
 - **Signed in through the browser's own password box** (before this version, or by opening an API address in the browser): there is no **Sign out**, because the browser sends that password again with every request until it is closed. Close the browser to sign out.
@@ -674,7 +681,7 @@ Set it up in **Configuration → Sign-in**, one step at a time. Nothing changes 
 4. **Check settings** (optional, before saving). This server reads the identity provider with the values as typed; nobody signs in.
    - **OIDC:** the discovery document; the issuer, which must match exactly; whether a groups claim is offered; and whether the client ID and secret are accepted.
    - **SAML:** the metadata; the sign-on addresses; the signing certificates and when they expire; whether signed requests are required; and HTTPS.
-5. **Map login IDs to roles:** administrator and viewer login IDs (user names or e-mails, comma separated, ignoring case; `*` as a viewer means everyone). Administrator and viewer groups are an optional extra. Anyone else is told they are not authorized and that their login ID must be mapped to the admin or viewer role. Role changes apply at once.
+5. **Map login IDs to roles:** administrator and viewer login IDs (user names or e-mails, comma separated, ignoring case; `*` as a viewer means everyone). Administrator and viewer groups are an optional extra. Anyone else is told they are not authorized and that their login ID must be mapped to the admin or viewer role. A change of these lists applies at the next single sign-on sign-in; switching single sign-on off ends the single sign-on sessions at once.
 6. **Save, then restart** (`scripts\restart.cmd`). Identity provider settings are loaded at start; the tab says when a restart is needed.
 7. **Test sign-in:** your identity provider opens in a new window; sign in with the account to try. You stay signed in as yourself in the dashboard. The tab shows the login ID, e-mail and groups that came back, the role they get or why they are refused, and everything the identity provider sent.
 8. **Switch single sign-on on.** This is possible only after a test sign-in went through with the settings loaded now. It applies at once, and **Switch off** applies at once too. Saving changed identity-provider settings switches it off again until they are tested.
@@ -905,9 +912,9 @@ Other settings file: `set OBS_CONFIG=C:\path\my.properties` before starting. To 
 | Path | Who | Purpose |
 |---|---|---|
 | `/` | viewer | Live dashboard, alerts, events, known issues, configuration. Every path in this table is under `/ebx-observability` (`obs.server.context-path`) |
-| `/setup` | open (this machine, the setup token, or a signed-in admin) | First-run setup (`setup.html`); `/startup` and `setup.html` send you on to it |
+| `/setup` | open (this machine or the setup token) until an administrator exists; then a signed-in admin | First-run setup (`setup.html`); `/startup` and `setup.html` send you on to it. Once an admin password or a named administrator exists, the setup never sets or replaces the admin password |
 | `/signin`, `/signed-out` | open | The sign-in page, and the page shown after **Sign out**. No page address has `.html`: `signin.html`, `signed-out.html`, `sso-test-done.html` and `index.html` send you on to `/signin`, `/signed-out`, `/sso-test-done` and `/` |
-| `/api/v1/...` | viewer (GET) / admin (changes), within the permissions of each screen area | Same data as JSON. Viewers get `/api/v1/config` without addresses, accounts, folders, secret references or recipients |
+| `/api/v1/...` | viewer (GET) / admin (changes), within the permissions of each screen area | Same data as JSON. Viewers get `/api/v1/config`, `/api/v1/fleet` and `/api/v1/instances/{id}` without addresses, accounts, folders, secret references or recipients. Changes to a user (deleted, switched off, new password, roles) apply to their open session at the next request |
 | `POST /api/v1/ai/summary?instance=`, `POST /api/v1/ai/explain/{alertId}` | viewer | AI summary of the fleet or one environment, and explanation of an alert (POST: they spend the daily token budget) |
 | `POST /api/v1/ai/explain/tip/{tip}?instance=` | viewer | A tip of an environment's details explained by the AI (`db-space`); its figures are read on the server, the built-in tip comes back when the AI is off, out of budget or fails |
 | `GET /api/v1/series?metric=&instances=&minutes=` | viewer | One measure for up to 20 environments in one request (My views) |
@@ -1239,6 +1246,7 @@ scripts                     developer scripts: build.* builds the jar (when miss
                             folder; cleanup.* empties the logs or the history; release.* tags a release
 tools/js-check              optional Node check of the page modules (missing imports, name clashes)
 tools/perf                  optional Node load test of a running service, with a fake EBX (tools/perf/README.md)
+tools/pentest               optional Node security checks of a running test service (pentest.mjs)
 docs                        user guide (Word and PDF), release notes, design notes
 .github                     build workflow (GitHub Actions), Dependabot, instructions for Copilot
 AGENTS.md, CLAUDE.md        how to change this code base (rules for people and AI coding assistants)

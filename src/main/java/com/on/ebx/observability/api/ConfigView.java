@@ -100,7 +100,7 @@ public class ConfigView {
                                List<PathView> paths, String repositoryDir, boolean diskTest, LicenseLimits license) {
 
         InstanceView forViewer() {
-            return new InstanceView(id, label, standby.forViewer(), environment, baseUrl, null, null, null, logs, null, null, enabled,
+            return new InstanceView(id, label, standby.forViewer(), environment, null, null, null, null, logs, null, null, enabled,
                     databaseMonitored, serverType, null, null, alertsOn, alerting, jmxEnabled, jmxLocal, null, null, null, null, null,
                     null, null, databaseSource, null, null, null, List.of(), null, diskTest, license);
         }

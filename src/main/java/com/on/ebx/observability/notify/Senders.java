@@ -85,8 +85,9 @@ final class Senders {
         JavaMailSenderImpl s = new JavaMailSenderImpl();
         s.setHost(m.getHost().trim());
         s.setPort(m.getPort());
-        s.getJavaMailProperties().putAll(smtpProperties(m.getPort(), m.isStarttls()));
-        if (m.getUser() != null && !m.getUser().isBlank()) {
+        boolean auth = m.getUser() != null && !m.getUser().isBlank();
+        s.getJavaMailProperties().putAll(smtpProperties(m.getPort(), m.isStarttls(), auth));
+        if (auth) {
             s.setUsername(m.getUser().trim());
             s.setPassword(password);
             s.getJavaMailProperties().put("mail.smtp.auth", "true");
@@ -134,17 +135,27 @@ final class Senders {
 
     /**
      * The mail settings for a port: 465 is SMTP over SSL from the first byte (smtps), the others start in plain text
-     * and switch to TLS when the server offers it (STARTTLS, 587 and most relays on 25).
+     * and switch to TLS (STARTTLS, 587 and most relays on 25). When a password is sent (auth) and STARTTLS is on, the
+     * switch is required, so a server (or someone in between) that does not offer it gets no password, and the
+     * server's certificate must name the mail server. A relay without a password keeps working as before: TLS when
+     * offered. obs.mail.starttls=false for a relay that only speaks plain text.
      */
-    static Properties smtpProperties(int port, boolean starttls) {
+    static Properties smtpProperties(int port, boolean starttls, boolean auth) {
         Properties p = new Properties();
         p.put("mail.smtp.connectiontimeout", "10000");
         p.put("mail.smtp.timeout", "10000");
         p.put("mail.smtp.writetimeout", "10000");
         if (port == 465) {
             p.put("mail.smtp.ssl.enable", "true");
+            if (auth) {
+                p.put("mail.smtp.ssl.checkserveridentity", "true");
+            }
         } else {
             p.put("mail.smtp.starttls.enable", String.valueOf(starttls));
+            if (starttls && auth) {
+                p.put("mail.smtp.starttls.required", "true");
+                p.put("mail.smtp.ssl.checkserveridentity", "true");
+            }
         }
         return p;
     }
@@ -166,6 +177,10 @@ final class Senders {
         }
         if (a.contains("authenticationfailed") || a.contains("535") || a.contains("authentication")) {
             return "The mail server refused the user or password.";
+        }
+        if (a.contains("starttls is required")) {
+            return "The mail server " + m.getHost() + " does not offer an encrypted connection (STARTTLS): use port 465, "
+                    + "or set obs.mail.starttls=false for a relay that only speaks plain text.";
         }
         if (a.contains("ssl") || a.contains("handshake") || a.contains("starttls") || a.contains("certificate")) {
             return "The secure connection to the mail server failed: try the other port (587 or 465).";

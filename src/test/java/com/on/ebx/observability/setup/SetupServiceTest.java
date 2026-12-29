@@ -1,6 +1,8 @@
 package com.on.ebx.observability.setup;
 
 import tools.jackson.databind.ObjectMapper;
+import com.on.ebx.observability.access.Role;
+import com.on.ebx.observability.access.UserStore;
 import com.on.ebx.observability.api.InstanceForm;
 import com.on.ebx.observability.collect.LocalJvmLocator;
 import com.on.ebx.observability.config.ConfigService;
@@ -8,9 +10,11 @@ import com.on.ebx.observability.config.SecretResolver;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.mock.env.MockEnvironment;
+import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.EnumSet;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -142,5 +146,40 @@ class SetupServiceTest {
         assertThat(in.getId()).isEqualTo("sales-eu-6-3");
         assertThat(in.getLabel()).isEqualTo("Sales EU 6.3");
         assertThat(in.displayName()).isEqualTo("Sales EU 6.3");
+    }
+
+    /** Every environment deleted: the setup is needed again, but it keeps the admin account and never replaces its password. */
+    @Test
+    void theAdminPasswordIsNeverReplacedOnceSet() throws Exception {
+        Path file = dir.resolve("ebx-data-observability.properties");
+        ConfigService cfg = new ConfigService(new MockEnvironment().withProperty("obs.config", file.toString()));
+        SetupService setup = service(cfg);
+        assertThat(setup.locked()).isFalse();
+        setup.complete(new SetupService.Form("admin-pass-1", null, "lite", List.of(env("ft", "http://localhost:8080")),
+                null, null, null, null, null, null, null, false, "admin"));
+        cfg.saveInstances(List.of());
+        assertThat(setup.needed()).isTrue();
+        assertThat(setup.locked()).isTrue();
+
+        setup.complete(new SetupService.Form("taken-over", null, "lite", List.of(env("ft", "http://localhost:8080")),
+                null, null, null, null, null, null, null, false, "intruder"));
+        assertThat(cfg.get().getSecurity().getAdmin().getPassword()).isEqualTo("admin-pass-1");
+        assertThat(cfg.get().getSecurity().getAdmin().getUser()).isEqualTo("admin");
+        assertThat(Files.readString(file)).doesNotContain("taken-over").doesNotContain("intruder");
+    }
+
+    /** A named administrator also counts as an admin account: the setup is then for a signed-in admin only. */
+    @Test
+    void aNamedAdministratorLocksTheSetupToo() throws Exception {
+        Path file = dir.resolve("ebx-data-observability.properties");
+        Files.writeString(file, "obs.home=" + dir.toString().replace('\\', '/') + "/home\n");
+        ConfigService cfg = new ConfigService(new MockEnvironment().withProperty("obs.config", file.toString()));
+        UserStore users = new UserStore(cfg, PasswordEncoderFactories.createDelegatingPasswordEncoder());
+        SetupService setup = new SetupService(cfg, new LocalJvmLocator(), users);
+        assertThat(setup.locked()).isFalse();
+        users.create("jane", EnumSet.of(Role.VIEWER), "Correct-Horse-42");
+        assertThat(setup.locked()).isFalse();
+        users.create("boss", EnumSet.of(Role.ADMIN), "Correct-Horse-42");
+        assertThat(setup.locked()).isTrue();
     }
 }

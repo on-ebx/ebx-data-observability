@@ -8,6 +8,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import java.io.IOException;
 import java.lang.management.ThreadInfo;
 import java.net.MalformedURLException;
 import java.net.URL;
@@ -35,6 +36,7 @@ import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.management.MBeanServerConnection;
 import javax.management.ObjectName;
 import javax.management.openmbean.CompositeData;
@@ -62,6 +64,10 @@ public class JmxProbe {
     private final SecretResolver secrets;
     private final LocalJvmLocator locator;
     private final Map<String, JMXConnector> connectors = new ConcurrentHashMap<>();
+    /** environment id -> the address its connector was opened with: a changed address closes it */
+    private final Map<String, String> addresses = new ConcurrentHashMap<>();
+    /** environment id -> lock held while connecting, so two callers never open two connections */
+    private final Map<String, Object> connectLocks = new ConcurrentHashMap<>();
     private final Map<String, Prev> previous = new ConcurrentHashMap<>();
     private final Map<String, Integer> lastDeadlock = new ConcurrentHashMap<>();
     private final Map<String, Long> lastDeadlockScan = new ConcurrentHashMap<>();
@@ -299,6 +305,7 @@ public class JmxProbe {
 
     public Snapshot.Jvm read(ObsConfig.Instance in) {
         if (!enabled(in)) {
+            drop(in.getId());   // JMX switched off: its connection is not kept open
             return Snapshot.Jvm.off();
         }
         try {
@@ -1035,6 +1042,24 @@ public class JmxProbe {
     }
 
     private MBeanServerConnection connection(ObsConfig.Instance in) throws Exception {
+        synchronized (connectLocks.computeIfAbsent(in.getId(), k -> new Object())) {
+            return openConnection(in);
+        }
+    }
+
+    /** What the JMX connection of an environment is opened with: when it changes, the connection is opened again. */
+    static String address(ObsConfig.Instance in) {
+        ObsConfig.Jmx j = in.getJmx();
+        String logDir = in.getServer() == null ? null : in.getServer().getLogDir();
+        return j.isLocal() + "|" + j.serviceUrl() + "|" + j.getUser() + "|" + j.getClientJar() + "|" + j.getLocalMatch() + "|"
+                + j.getLocalHttpPort() + "|" + logDir;
+    }
+
+    private MBeanServerConnection openConnection(ObsConfig.Instance in) throws Exception {
+        String address = address(in);
+        if (connectors.containsKey(in.getId()) && !address.equals(addresses.get(in.getId()))) {
+            drop(in.getId());   // its address changed in the settings
+        }
         JMXConnector existing = connectors.get(in.getId());
         if (existing != null) {
             try {
@@ -1088,7 +1113,11 @@ public class JmxProbe {
             connector = connect(() -> locator.connectorAddress(j.getLocalMatch(), j.getLocalHttpPort()), Map.of(), timeout);
             how = "local attach";
         }
-        connectors.put(in.getId(), connector);
+        addresses.put(in.getId(), address);
+        JMXConnector replaced = connectors.put(in.getId(), connector);
+        if (replaced != null && replaced != connector) {
+            closeQuietly(replaced);
+        }
         MBeanServerConnection mbs = connector.getMBeanServerConnection();
         AppServer found = AppServer.fromMBeans(mbs);
         if (found != null) {
@@ -1195,8 +1224,10 @@ public class JmxProbe {
      * Connects within the timeout. The address is found inside it too: for local attach that means attaching to the
      * Java processes of this machine, which can block when one of them does not answer (stopping, suspended).
      */
-    private JMXConnector connect(Callable<String> address, Map<String, ?> env, Duration timeout) throws Exception {
+    JMXConnector connect(Callable<String> address, Map<String, ?> env, Duration timeout) throws Exception {
         Object loader = env.get(JMXConnectorFactory.PROTOCOL_PROVIDER_CLASS_LOADER);
+        // set once by whoever is first: the connect handing its connector over, or the caller giving up waiting
+        AtomicBoolean settled = new AtomicBoolean();
         Future<JMXConnector> f;
         try {
             f = connectPool.submit(() -> {
@@ -1206,11 +1237,16 @@ public class JmxProbe {
                 if (loader instanceof ClassLoader cl) {
                     t.setContextClassLoader(cl);   // the client's own classes are found through it while connecting
                 }
+                JMXConnector c;
                 try {
-                    return JMXConnectorFactory.connect(url, env);
+                    c = open(url, env);
                 } finally {
                     t.setContextClassLoader(before);
                 }
+                if (!settled.compareAndSet(false, true)) {
+                    closeQuietly(c);   // connected after the caller gave up (connect ignores interrupts): nobody else would close it
+                }
+                return c;
             });
         } catch (RejectedExecutionException full) {
             throw new IllegalStateException(MAX_CONNECTING + " JMX connections are still waiting for an answer; not trying another one now "
@@ -1218,17 +1254,50 @@ public class JmxProbe {
         }
         try {
             return f.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
-        } catch (TimeoutException e) {
-            f.cancel(true);
+        } catch (TimeoutException | InterruptedException e) {
+            giveUp(f, settled);
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+                throw e;
+            }
             throw new IllegalStateException("no answer within " + timeout.toSeconds() + " s (JMX connection or local attach)");
         } catch (ExecutionException e) {
             throw e.getCause() instanceof Exception ex ? ex : e;
         }
     }
 
+    /** Stops waiting for a connect; a connector it handed over just now is closed. */
+    private static void giveUp(Future<JMXConnector> f, AtomicBoolean settled) {
+        if (settled.compareAndSet(false, true)) {
+            f.cancel(true);
+            return;
+        }
+        try {
+            closeQuietly(f.get(1, TimeUnit.SECONDS));
+        } catch (Exception ignored) {
+            // it ended without a connector
+        }
+    }
+
+    /** Opens a JMX connection (tests replace it). */
+    JMXConnector open(JMXServiceURL url, Map<String, ?> env) throws IOException {
+        return JMXConnectorFactory.connect(url, env);
+    }
+
+    private static void closeQuietly(JMXConnector c) {
+        if (c != null) {
+            try {
+                c.close();
+            } catch (Exception ignored) {
+                // already broken
+            }
+        }
+    }
+
     /** Forgets an environment removed from the settings: closes its JMX connection and drops what was kept for it. */
     public void forget(String id) {
         drop(id);
+        connectLocks.remove(id);
         for (Map<String, ?> m : List.of(previous, lastDeadlock, lastDeadlockScan, deadlockNotChecked, lastThreads, lastThreadScan, watches,
                 platformCache, platformCachedAt, detected, poolsBackOff)) {
             m.remove(id);
@@ -1245,13 +1314,7 @@ public class JmxProbe {
     }
 
     private void drop(String id) {
-        JMXConnector c = connectors.remove(id);
-        if (c != null) {
-            try {
-                c.close();
-            } catch (Exception ignored) {
-                // already broken
-            }
-        }
+        addresses.remove(id);
+        closeQuietly(connectors.remove(id));
     }
 }

@@ -7,6 +7,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -16,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -26,6 +28,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** Diagnostics in the background: the screen gets an answer at once, then polls for the result or its file. */
@@ -35,6 +38,7 @@ class DiagJobsTest {
     Path home;
     DiagnosticsService diag;
     LogArchiveService logs;
+    CollectorService collector;
     DiagJobs jobs;
 
     @BeforeEach
@@ -46,7 +50,8 @@ class DiagJobsTest {
         diag = mock(DiagnosticsService.class);
         when(diag.checkReady("prod")).thenReturn("prod");
         logs = mock(LogArchiveService.class);
-        jobs = new DiagJobs(diag, config, mock(CollectorService.class), logs);
+        collector = mock(CollectorService.class);
+        jobs = new DiagJobs(diag, config, collector, logs);
     }
 
     @AfterEach
@@ -120,6 +125,21 @@ class DiagJobsTest {
         assertThat(s.growth()).extracting(Histogram.Growth::cls).containsExactly("com.acme.Cache");
         assertThat(s.growth().get(0).delta()).isEqualTo(8_000_000);
         assertThat(Files.readString(jobs.download("prod", (String) second.get("id")).file(), StandardCharsets.UTF_8)).contains("com.acme.Cache");
+    }
+
+    @Test
+    void aRemovedEnvironmentLosesItsLastClassHistogram() throws Exception {
+        ArgumentCaptor<Consumer<String>> forget = ArgumentCaptor.captor();
+        verify(collector).onForget(forget.capture());
+        when(diag.classHistogram("prod", "admin")).thenReturn(" num     #instances         #bytes  class name (module)\n   1:   100   5000000  [B (java.base@21)\n");
+        jobs.start("prod", "class-histogram", "admin");
+        waitDone("class-histogram");
+
+        forget.getValue().accept("prod");
+
+        jobs.start("prod", "class-histogram", "admin");
+        Histogram.Summary s = (Histogram.Summary) waitDone("class-histogram").get("result");
+        assertThat(s.previousAt()).as("nothing kept from before the removal").isNull();
     }
 
     @Test

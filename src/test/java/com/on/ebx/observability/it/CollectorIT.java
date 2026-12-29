@@ -35,6 +35,7 @@ import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -110,6 +111,23 @@ class CollectorIT {
         assertThat(ebx.requests()).noneMatch(r -> r.contains("PUT") || r.contains("POST") || r.contains("DELETE"));
         // the workflow service is not monitored
         assertThat(ebx.requests()).noneMatch(r -> r.contains("/rest/workflow/"));
+    }
+
+    @Test
+    void aRemovedEnvironmentIsForgottenEverywhereWithItsMetrics() throws Exception {
+        start("");
+        List<String> forgotten = new CopyOnWriteArrayList<>();
+        collector.onForget(forgotten::add);
+        collector.runCycle();
+        assertThat(registry.find("ebx.obs.up").tag("instance", "prod").gauges()).hasSize(1);
+
+        // renamed in the settings: the old id goes, with its metrics
+        env.rewrite(TestEnv.instance("prod2", "prod", ebx.baseUrl(), dir));
+        collector.runCycle();
+        assertThat(forgotten).containsExactly("prod");
+        assertThat(registry.getMeters()).noneMatch(m -> "prod".equals(m.getId().getTag("instance")));
+        assertThat(registry.find("ebx.obs.up").tag("instance", "prod2").gauges()).hasSize(1);
+        assertThat(collector.latest("prod")).isNull();
     }
 
     @Test

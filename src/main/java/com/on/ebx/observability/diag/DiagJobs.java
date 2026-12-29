@@ -127,6 +127,8 @@ public class DiagJobs {
         this.config = config;
         this.collector = collector;
         this.logs = logs;
+        // an environment removed from the settings: its last class histogram goes too
+        collector.onForget(histograms::remove);
         AtomicInteger n = new AtomicInteger();
         this.pool = Executors.newFixedThreadPool(2, r -> {
             Thread t = new Thread(r, "obs-diag-" + n.incrementAndGet());

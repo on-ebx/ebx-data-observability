@@ -2,10 +2,16 @@ package com.on.ebx.observability.control;
 
 import com.on.ebx.observability.config.ControlOptions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -57,6 +63,35 @@ class CommandRunnerTest {
     }
 
     @Test
+    void aCommandIsStoppedWhenTheServiceStopsWaitingForIt(@TempDir Path dir) throws Exception {
+        Path pidFile = dir.resolve("pid");
+        List<String> argv = List.of(JAVA, "-cp", System.getProperty("java.class.path"), Sleeper.class.getName(), pidFile.toString());
+        AtomicReference<Throwable> ended = new AtomicReference<>();
+        Thread waiting = new Thread(() -> {
+            try {
+                ProcessExec.run(argv, null, Instant.now().plusSeconds(60), line -> { });
+            } catch (Throwable t) {
+                ended.set(t);
+            }
+        });
+        waiting.start();
+        Optional<ProcessHandle> sleeper = Optional.empty();
+        for (int i = 0; i < 500 && sleeper.isEmpty(); i++) {
+            Thread.sleep(20);
+            if (Files.exists(pidFile) && !Files.readString(pidFile).isBlank()) {
+                sleeper = ProcessHandle.of(Long.parseLong(Files.readString(pidFile).trim()));
+            }
+        }
+        assertThat(sleeper).as("the command started").isPresent();
+
+        waiting.interrupt();   // as ControlService's shutdownNow does
+        waiting.join(10_000);
+        assertThat(ended.get()).isInstanceOf(InterruptedException.class);
+        sleeper.get().onExit().get(10, TimeUnit.SECONDS);
+        assertThat(sleeper.get().isAlive()).isFalse();
+    }
+
+    @Test
     void sshAndScGetFixedArguments() {
         ControlOptions.Action a = command("sudo systemctl restart tomcat");
         a.setHost("-oProxyCommand=evil");
@@ -70,9 +105,13 @@ class CommandRunnerTest {
         assertThat(WindowsServiceRunner.argv(a, "stop")).containsExactly("sc.exe", "\\\\ebx-01", "stop", "Tomcat9");
     }
 
-    /** Waits for a minute: stands for a command that hangs. */
+    /** Waits for a minute: stands for a command that hangs (writes its process id to the file given, if any). */
     public static final class Sleeper {
-        public static void main(String[] args) throws InterruptedException {
+        public static void main(String[] args) throws Exception {
+            if (args.length > 0) {
+                Files.writeString(Path.of(args[0] + ".tmp"), String.valueOf(ProcessHandle.current().pid()));
+                Files.move(Path.of(args[0] + ".tmp"), Path.of(args[0]));
+            }
             Thread.sleep(60_000);
         }
     }

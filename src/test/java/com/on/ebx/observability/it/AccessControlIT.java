@@ -18,6 +18,12 @@ import org.springframework.test.web.servlet.client.RestTestClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -223,6 +229,53 @@ class AccessControlIT {
         }
     }
 
+    /** Signs in on the sign-in page's form: the session cookie (JSESSIONID=...). */
+    private String signIn(HttpClient http, String user, String pwd) throws Exception {
+        String form = "username=" + URLEncoder.encode(user, StandardCharsets.UTF_8) + "&password=" + URLEncoder.encode(pwd, StandardCharsets.UTF_8);
+        HttpResponse<String> in = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/login/direct"))
+                .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(form)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(in.headers().firstValue("Location").orElse("")).doesNotContain("error");
+        return in.headers().allValues("Set-Cookie").stream().filter(c -> c.startsWith("JSESSIONID=")).findFirst().orElseThrow().split(";")[0];
+    }
+
+    /** The status of a GET made by the page with the session cookie. */
+    private int withSession(HttpClient http, String cookie, String path) throws Exception {
+        return http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).header("Cookie", cookie)
+                .header("X-Requested-With", "XMLHttpRequest").build(), HttpResponse.BodyHandlers.discarding()).statusCode();
+    }
+
+    /**
+     * Changes to a named user apply to a session already open, at its next call: a role taken away is refused at once
+     * (the other role still works), and a new password chosen by an administrator or deleting the user signs them out.
+     */
+    @Test
+    void changesToAUserApplyToTheirOpenSessionAtOnce() throws Exception {
+        admin(HttpMethod.DELETE, "/api/v1/admin/users/sam", null);
+        admin(HttpMethod.POST, "/api/v1/admin/users", Map.of("name", "sam", "roles", List.of("admin", "operator"), "password", "first"));
+        call("sam", "first", HttpMethod.POST, "/api/v1/me/password", Map.of("current", "first", "password", "Second-Pass-5678"));
+        HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
+        try {
+            String cookie = signIn(http, "sam", "Second-Pass-5678");
+            assertThat(withSession(http, cookie, "/api/v1/admin/users")).isEqualTo(200);
+            assertThat(withSession(http, cookie, "/api/v1/control")).isEqualTo(200);
+
+            assertThat(admin(HttpMethod.PUT, "/api/v1/admin/users/sam", Map.of("roles", List.of("operator"))).status()).isEqualTo(200);
+            assertThat(withSession(http, cookie, "/api/v1/admin/users")).as("role taken away").isEqualTo(403);
+            assertThat(withSession(http, cookie, "/api/v1/control")).as("role kept").isEqualTo(200);
+
+            assertThat(admin(HttpMethod.POST, "/api/v1/admin/users/sam/password", Map.of("password", "Reset-Pass-9012")).status()).isEqualTo(200);
+            assertThat(withSession(http, cookie, "/api/v1/me")).as("password reset").isEqualTo(401);
+
+            String again = signIn(http, "sam", "Reset-Pass-9012");
+            assertThat(withSession(http, again, "/api/v1/me")).isEqualTo(200);
+            assertThat(admin(HttpMethod.DELETE, "/api/v1/admin/users/sam", null).status()).isEqualTo(200);
+            assertThat(withSession(http, again, "/api/v1/me")).as("user deleted").isEqualTo(401);
+        } finally {
+            admin(HttpMethod.DELETE, "/api/v1/admin/users/sam", null);
+        }
+    }
+
     @Test
     void aNamedUserChangesThePasswordAnAdministratorChose() throws Exception {
         admin(HttpMethod.DELETE, "/api/v1/admin/users/jane", null);   // left by an earlier run of the tests (the home folder is kept)
@@ -336,13 +389,13 @@ class AccessControlIT {
 
     @Test
     void aHiddenConfigurationPaneIsLeftOutOfTheSettingsSummary() {
-        assertThat(viewer(HttpMethod.GET, "/api/v1/config").body().path("instances").path(0).path("baseUrl").asString()).isNotBlank();
+        assertThat(viewer(HttpMethod.GET, "/api/v1/config").body().path("instances").path(0).path("serverType").asString()).isNotBlank();
         Res set = admin(HttpMethod.PUT, "/api/v1/admin/permissions", Map.of("roles", Map.of("viewer", Map.of("config-envs", "hidden", "config-ai", "hidden"))));
         assertThat(set.status()).isEqualTo(200);
         try {
             JsonNode cfg = viewer(HttpMethod.GET, "/api/v1/config").body();
             assertThat(cfg.path("instances").path(0).path("id").asString()).isEqualTo("it");
-            assertThat(cfg.path("instances").path(0).path("baseUrl").isNull()).isTrue();
+            assertThat(cfg.path("instances").path(0).path("serverType").isNull()).isTrue();
             assertThat(cfg.path("ai").path("provider").isNull()).isTrue();
             assertThat(cfg.path("thresholds").isObject()).isTrue();
             JsonNode full = admin(HttpMethod.GET, "/api/v1/config", null).body();

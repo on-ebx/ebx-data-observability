@@ -4,6 +4,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import com.on.ebx.observability.ai.SummaryService;
 import com.on.ebx.observability.alert.IgnoreRuleService;
+import com.on.ebx.observability.api.SnapshotView;
 import com.on.ebx.observability.collect.CollectorService;
 import com.on.ebx.observability.collect.Snapshot;
 import com.on.ebx.observability.config.ConfigService;
@@ -92,7 +93,7 @@ public class McpTools {
             case "get_fleet_status" -> fleet();
             case "get_instance_health" -> {
                 Snapshot s = collector.latest(req(a, "instance"));
-                yield s != null ? s : Map.of("error", "No data yet for environment " + req(a, "instance"));
+                yield s != null ? SnapshotView.forViewer(mapper, s) : Map.of("error", "No data yet for environment " + req(a, "instance"));
             }
             case "list_alerts" -> {
                 String status = opt(a, "status", "open");
@@ -117,7 +118,6 @@ public class McpTools {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", in.getId());
             m.put("environment", in.getEnvironment());
-            m.put("baseUrl", in.getBaseUrl());
             m.put("enabled", in.isEnabled());
             Snapshot s = latest.get(in.getId());
             m.put("overall", s == null ? "UNKNOWN" : s.getOverall());
@@ -214,7 +214,7 @@ public class McpTools {
         if (s == null) {
             throw new IllegalArgumentException("No data for environment " + id);
         }
-        return s;
+        return SnapshotView.forViewer(mapper, s);
     }
 
     public List<Map<String, Object>> prompts() {

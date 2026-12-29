@@ -29,10 +29,12 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -71,6 +73,10 @@ public class CollectorService {
     private final Map<String, Long> lastDetail = new ConcurrentHashMap<>();
 
     private final Map<String, Snapshot> latest = new ConcurrentHashMap<>();
+    /** The environment ids of the previous cycle: one no longer set is forgotten. */
+    private Set<String> known = Set.of();
+    /** Told the id of an environment removed from the settings (other services keeping something per environment). */
+    private final List<Consumer<String>> forgetListeners = new CopyOnWriteArrayList<>();
     private final ScheduledExecutorService loop = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "obs-collector");
         t.setDaemon(true);
@@ -204,6 +210,7 @@ public class CollectorService {
             }
             ids.add(in.getId());
             if (!in.isEnabled()) {
+                jmx.reset(in.getId());   // a disabled environment keeps no JMX connection open
                 continue;
             }
             Running now = new Running();
@@ -237,16 +244,11 @@ public class CollectorService {
             }
         }
         // an environment removed from the settings: its connection and what was kept for it go, so nothing grows over time
-        for (String gone : new ArrayList<>(latest.keySet())) {
-            if (!ids.contains(gone)) {
-                jmx.forget(gone);
-                heapForecast.forget(gone);
-                connections.forget(gone);
-                disks.forget(gone);
-                files.forget(gone);
-            }
-        }
-        latest.keySet().retainAll(ids);
+        Set<String> gone = new HashSet<>(known);
+        gone.addAll(latest.keySet());
+        gone.removeAll(ids);
+        gone.forEach(this::forget);
+        known = Set.copyOf(ids);
         if (cfg.isFullEdition()) {
             full.afterCycle(cfg, latest());
         }
@@ -258,12 +260,41 @@ public class CollectorService {
         }
     }
 
+    /** Calls the listener with the id of each environment removed from the settings. */
+    public void onForget(Consumer<String> listener) {
+        forgetListeners.add(listener);
+    }
+
+    /** Forgets an environment removed from the settings: its connections and everything kept for it. */
+    private void forget(String id) {
+        jmx.forget(id);
+        heapForecast.forget(id);
+        connections.forget(id);
+        disks.forget(id);
+        files.forget(id);
+        kernel.forget(id);
+        logs.forget(id);
+        probes.forget(id);
+        metrics.forget(id);
+        lastData.remove(id);
+        lastDetail.remove(id);
+        latest.remove(id);
+        for (Consumer<String> l : forgetListeners) {
+            try {
+                l.accept(id);
+            } catch (RuntimeException e) {
+                LOG.warn("Could not forget {} everywhere: {}", id, e.toString());
+            }
+        }
+    }
+
     /**
      * A check that has not finished for much longer than its timeouts allow is stuck (for example on a Java process
      * that stopped answering). Its environment would otherwise keep showing the last result, however old, and never
      * be checked again. So: the card says so (STALE, with the step it waits on), the place it waits is logged once,
      * its JMX connection is closed and the thread interrupted to free it; if it still does not end, it is abandoned
-     * (its late result is ignored) and the next cycle starts a new check.
+     * (its late result is ignored) and the next cycle starts a new check. A check still waiting for a free thread (the
+     * others stuck) is never abandoned: a new one would only queue behind it.
      */
     private void watchdog(ObsConfig cfg, ObsConfig.Instance in, Running r) {
         long timeout = in.getTimeout() == null ? 10_000 : in.getTimeout().toMillis();
@@ -296,7 +327,7 @@ public class CollectorService {
             if (t != null) {
                 t.interrupt();
             }
-        } else if (age > stuckAfter + 60_000 && busy.remove(in.getId(), r)) {
+        } else if (r.thread != null && age > stuckAfter + 60_000 && busy.remove(in.getId(), r)) {
             LOG.warn("The check of {} still does not end after {} s; it is abandoned and a new check starts.", in.getId(), age / 1000);
             jmx.reset(in.getId());
         }

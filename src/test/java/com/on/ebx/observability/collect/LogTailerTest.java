@@ -1,7 +1,11 @@
 package com.on.ebx.observability.collect;
 
+import com.on.ebx.observability.config.ObsConfig;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
@@ -9,6 +13,9 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class LogTailerTest {
+
+    @TempDir
+    Path dir;
 
     @Test
     void parsesEbxLinesStackTracesAndHeartbeats() {
@@ -101,6 +108,25 @@ class LogTailerTest {
         LogTailer.parseAccess("127.0.0.1 - [12/Nov/2026:09:40:01 -0500] \"GET /ebx/ HTTP/1.1\" 200 512 250000", acc, sum,
                 AppServer.LIBERTY.accessTimeToMs(1));
         assertThat(sum[0]).isEqualTo(250.0);
+    }
+
+    @Test
+    void rotatedFilesGoneFromTheFolderAreNotRememberedAndARemovedEnvironmentIsForgotten() throws Exception {
+        ObsConfig.Instance in = new ObsConfig.Instance();
+        in.setId("prod");
+        in.setLogs("shared-folder");
+        in.setLogDir(dir.toString());
+        LogTailer tailer = new LogTailer();
+        for (int day = 1; day <= 5; day++) {
+            // each day a new dated file, the one of the day before removed by the rotation
+            Files.deleteIfExists(dir.resolve("kernel-2026-12-0" + (day - 1) + ".log"));
+            Files.writeString(dir.resolve("kernel-2026-12-0" + day + ".log"), "2026-12-0" + day + " 10:00:00,000 UTC INFO   log.kernel 6.3.0 [main] x\n");
+            tailer.tail(in);
+        }
+        assertThat(tailer.followed()).isEqualTo(1);
+
+        tailer.forget("prod");
+        assertThat(tailer.followed()).isZero();
     }
 
     @Test

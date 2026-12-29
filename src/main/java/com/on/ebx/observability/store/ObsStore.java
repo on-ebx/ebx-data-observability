@@ -1134,13 +1134,16 @@ public class ObsStore {
         try (PreparedStatement a = conn.prepareStatement("DELETE FROM samples WHERE ts < ?");
              PreparedStatement b = conn.prepareStatement("DELETE FROM events WHERE ts < ? AND (source IS DISTINCT FROM '" + AUDIT + "' OR ts < ?)");
              PreparedStatement c = conn.prepareStatement("DELETE FROM alerts WHERE status NOT IN ('OPEN', 'DISMISSED') AND last_seen < ?");
-             PreparedStatement d = conn.prepareStatement("DELETE FROM deliveries WHERE ts < ?")) {
+             PreparedStatement d = conn.prepareStatement("DELETE FROM deliveries WHERE ts < ?");
+             // AI proposals already decided (pending ones wait for a person)
+             PreparedStatement p = conn.prepareStatement("DELETE FROM proposals WHERE status <> 'PENDING' AND ts < ?")) {
             a.setLong(1, cutoff);
             b.setLong(1, cutoff);
             b.setLong(2, auditCutoff);
             c.setLong(1, cutoff);
             d.setLong(1, cutoff);
-            int n = a.executeUpdate() + b.executeUpdate() + c.executeUpdate() + d.executeUpdate();
+            p.setLong(1, cutoff);
+            int n = a.executeUpdate() + b.executeUpdate() + c.executeUpdate() + d.executeUpdate() + p.executeUpdate();
             if (n > 0) {
                 LOG.info("Purged {} rows older than {}", n, retention);
                 try (Statement cp = conn.createStatement()) {

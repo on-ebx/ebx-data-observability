@@ -1,5 +1,5 @@
 /* The JVM details tile of an environment's Overview (Full edition): what only matters when tuning Java, folded under one
- * summary line (heap, non-heap, time spent collecting, classes, threads). Open, it shows the memory pools (the three
+ * row of figures (heap, non-heap, time spent collecting, classes, threads). Open, it shows the memory pools (the three
  * code caches as one) and the garbage collectors side by side. The real memory pressure stays in the Memory tile. */
 import { esc, gb, level, num, pct } from './core.js';
 import { hbars } from './minicharts.js';
@@ -46,22 +46,22 @@ function poolsHtml(pools) {
 function used(pools, type) {
   return pools.filter(function (m) { return (m.type || '').toUpperCase().replace('-', '_') === type; }).reduce(function (t, m) { return t + (m.usedMb || 0); }, 0);
 }
-/** The folded tile: one line of figures, and the pools and collectors when opened. */
+/** The folded tile: a row of figures, and the pools and collectors when opened. */
 export function jvmBody(d) {
   var pools = d.pools || [], gcs = d.collectors || [];
   var gcMs = gcs.reduce(function (t, g) { return t + (g.timeMs || 0); }, 0);
-  var line = '<span><span>Heap</span> <b>' + gb(used(pools, 'HEAP')) + '</b></span><span><span>Non-heap</span> <b>' + gb(used(pools, 'NON_HEAP')) + '</b></span>' +
-    '<span><span>Collecting since start</span> <b translate="no">' + num(Math.round(gcMs / 1000)) + ' s</b></span>' +
-    '<span><span>Classes loaded</span> <b>' + num(d.classesLoaded) + '</b></span>' +
-    '<span><span>Peak / daemon threads</span> <b>' + esc((d.peakThreads || '-') + ' / ' + (d.daemonThreads || '-')) + '</b></span>' +
-    (d.openFiles !== null && d.openFiles !== undefined ? '<span><span>Open files</span> <b>' + num(d.openFiles) + (d.maxFiles ? ' / ' + num(d.maxFiles) : '') + '</b></span>' : '') +
-    '<span><span>Active web sessions</span> <b>' + num(d.activeSessions) + '</b></span>';
+  function stat(k, v, no) { return '<div class="jst"><span class="k">' + k + '</span><b' + (no ? ' translate="no"' : '') + '>' + v + '</b></div>'; }
+  var line = stat('Heap', gb(used(pools, 'HEAP'))) + stat('Non-heap', gb(used(pools, 'NON_HEAP'))) +
+    stat('Collecting since start', num(Math.round(gcMs / 1000)) + ' s', true) + stat('Classes loaded', num(d.classesLoaded)) +
+    stat('Peak / daemon threads', esc((d.peakThreads || '-') + ' / ' + (d.daemonThreads || '-'))) +
+    (d.openFiles !== null && d.openFiles !== undefined ? stat('Open files', num(d.openFiles) + (d.maxFiles ? ' / ' + num(d.maxFiles) : '')) : '') +
+    stat('Active web sessions', num(d.activeSessions));
   var gcHtml = gcs.length ? hbars(gcs.map(function (g) {
     return { label: g.name.replace(/^G1 /, ''), value: g.timeMs || 0, color: 'var(--nb-cyan)', tip: gcTip(g.name), note: g.name, text: num(g.timeMs) + ' ms <span class="muted">· ' + num(g.count) + ' runs</span>' };
   })) : '<div class="muted">not available</div>';
-  return '<div class="jvmline">' + line + '</div><details class="jvmfold"' + (jvmOpen ? ' open' : '') + '><summary>Memory pools and garbage collectors</summary>' +
-    '<div class="jvmcols"><div><div class="dxsub2">Memory pools</div>' + poolsHtml(pools) + '</div>' +
-    '<div><div class="dxsub2">Time spent collecting</div>' + gcHtml + '</div></div></details>';
+  return '<div class="jvmstats">' + line + '</div><details class="jvmfold"' + (jvmOpen ? ' open' : '') + '><summary>Memory pools and garbage collectors</summary>' +
+    '<div class="jvmcols"><div class="jvmcol"><div class="dxsub2">Memory pools</div>' + poolsHtml(pools) + '</div>' +
+    '<div class="jvmcol"><div class="dxsub2">Time spent collecting</div>' + gcHtml + '</div></div></details>';
 }
 /** Remembers whether the fold is open (plain assignment: wiring again never doubles it). */
 export function wireJvm(box) {

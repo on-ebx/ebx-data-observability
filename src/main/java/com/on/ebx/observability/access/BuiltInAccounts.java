@@ -46,6 +46,12 @@ public class BuiltInAccounts {
         return all().stream().filter(a -> a.name().equals(name)).findFirst();
     }
 
+    /** The account has a password in the settings (the viewer and operator accounts are off without one). One look in memory. */
+    public boolean hasPassword(Account a) {
+        String stored = stored(a);
+        return stored != null && !stored.isBlank();
+    }
+
     /** The account has a password that does not follow the password rules: its owner changes it first. */
     public boolean mustChange(String name) {
         Optional<Account> a = find(name);

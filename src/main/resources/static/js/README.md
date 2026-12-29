@@ -17,7 +17,8 @@ The dashboard and configuration screens are written as native ES modules, one fi
 | `charts.js` | History charts: lazy loading, one request for the charts that need points (`/api/v1/instances/{id}/charts`), points kept until a new one is due (`freshFor`), time axis, batched painting, chart modal |
 | `detail.js` | Drill-down for one environment (memory pools, application server, stuck threads and long tasks, the memory forecast, database connections per data source) |
 | `detaildisks.js` | The Disks tile of the Overview: one compact line per disk, folders on the same disk together |
-| `detailjvm.js` | The JVM details tile (Full edition): one summary line, memory pools and garbage collectors folded |
+| `detailjvm.js` | The JVM details tile (Full edition): a row of figures; memory pools and garbage collectors folded, side by side |
+| `detailpeaks.js` | In the Database connections tile: the daily peak of 7 days as a column chart, and the sessions per machine folded |
 | `diagnostics.js` | The Diagnostics tab of an environment (administrators): its tiles, the Tools tile (thread dump, flight recording, class histogram, GC) and their recent results; starts and polls the background actions |
 | `diagthreads.js` | The Threads tile of the Diagnostics tab: figures of the last check, the stuck-thread analysis (what did not move, crowded locks, busiest threads) |
 | `diaglogs.js` | The Log files tile of the Diagnostics tab: zips of the EBX and application-server logs made in the background |

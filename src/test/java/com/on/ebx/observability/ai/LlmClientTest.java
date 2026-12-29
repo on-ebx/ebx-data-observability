@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.net.ConnectException;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.net.http.HttpClient;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicReference;
@@ -118,5 +119,17 @@ class LlmClientTest {
         assertThat(LlmClient.unreachable(uri, new IOException(new UnknownHostException("ai.example")))).contains("not known on the network");
         assertThat(LlmClient.unreachable(uri, new IOException("java.io.EOFException"))).contains("the connection failed").doesNotContain("Exception");
         assertThat(LlmClient.unreachable(uri, new IOException("Connection reset by peer"))).endsWith(": Connection reset by peer.");
+    }
+
+    @Test
+    void oneClientPerOutboundProxyNotOnePerRequest() {
+        ObsConfig.Llm l = llm("/v1/", null);
+        assertThat(client.client(l)).isSameAs(client.client(l));
+        l.setProxy("127.0.0.1:3128");
+        HttpClient viaProxy = client.client(l);
+        assertThat(client.client(l)).isSameAs(viaProxy);
+        assertThat(viaProxy.proxy()).isPresent();
+        l.setProxy("http://127.0.0.1:8080");
+        assertThat(client.client(l)).isNotSameAs(viaProxy);
     }
 }

@@ -3,6 +3,7 @@ package com.on.ebx.observability.alert;
 import com.on.ebx.observability.collect.Snapshot;
 import com.on.ebx.observability.config.ObsConfig;
 import com.on.ebx.observability.harness.TestEnv;
+import com.on.ebx.observability.notify.NotificationService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -15,6 +16,9 @@ import java.util.List;
 import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 /** Alert life cycle, known-issue rules and the JVM / database candidates (Lite and Full). */
 class AlertEngineTest {
@@ -229,6 +233,27 @@ class AlertEngineTest {
         s.setDatabase(new Snapshot.Database("UP", "postgresql", 2000, null));
         env.alerts.evaluate(cfg(), prod(), s, List.of());
         assertThat(openKeys()).doesNotContain("db-slow");
+    }
+
+    @Test
+    void anOpenAlertSuppressedByANewRuleIsClosedInTheNotificationsToo() throws Exception {
+        NotificationService notifier = mock(NotificationService.class);
+        AlertEngine alerts = new AlertEngine(env.store, env.ignore, notifier);
+        Snapshot s = snapshot("UP");
+        s.setDatabase(new Snapshot.Database("UP", "postgresql", 2000, null));
+        alerts.evaluate(cfg(), prod(), s, List.of());
+        assertThat(alerts.open()).extracting(Alert::getRuleKey).contains("db-slow");
+
+        env.rewrite(TestEnv.instance("prod", "prod", "http://127.0.0.1:1", dir) + String.join("\n",
+                "obs.ignore[0].match.text=Repository database of prod is slow",
+                "obs.ignore[0].source=alert:db-slow",
+                "obs.ignore[0].owner=ops",
+                "obs.ignore[0].reason=known storage maintenance",
+                "obs.ignore[0].expires=" + LocalDate.now().plusDays(10), ""));
+        alerts.evaluate(cfg(), prod(), s, List.of());
+
+        assertThat(alerts.open()).extracting(Alert::getRuleKey).doesNotContain("db-slow");
+        verify(notifier).closed(argThat(a -> "db-slow".equals(a.getRuleKey())));
     }
 
     @Test

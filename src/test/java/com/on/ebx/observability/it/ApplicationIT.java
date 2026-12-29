@@ -217,8 +217,19 @@ class ApplicationIT {
         assertThat(signedIn.statusCode()).isEqualTo(200);
         assertThat(mapper.readTree(signedIn.body()).path("signOut").asBoolean()).isTrue();
 
-        // Sign out: the session ends
-        HttpResponse<String> out = http.send(HttpRequest.newBuilder(URI.create(base + "/logout")).header("Cookie", cookie).header("Accept", "text/html").build(),
+        // a GET of /logout (a link or an image on any site) does not sign out, nor does a POST sent from another site
+        http.send(HttpRequest.newBuilder(URI.create(base + "/logout")).header("Cookie", cookie).header("Accept", "text/html").build(),
+                HttpResponse.BodyHandlers.discarding());
+        assertThat(http.send(me, HttpResponse.BodyHandlers.ofString()).statusCode()).as("GET /logout").isEqualTo(200);
+        HttpResponse<String> forged = http.send(HttpRequest.newBuilder(URI.create(base + "/logout")).header("Cookie", cookie)
+                .header("Origin", "https://evil.example").header("Sec-Fetch-Site", "cross-site").POST(HttpRequest.BodyPublishers.noBody()).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(forged.statusCode()).isEqualTo(403);
+        assertThat(http.send(me, HttpResponse.BodyHandlers.ofString()).statusCode()).as("POST /logout from another site").isEqualTo(200);
+
+        // Sign out (a POST from the page): the session ends
+        HttpResponse<String> out = http.send(HttpRequest.newBuilder(URI.create(base + "/logout")).header("Cookie", cookie).header("Accept", "text/html")
+                .header("Origin", base).header("Sec-Fetch-Site", "same-origin").POST(HttpRequest.BodyPublishers.noBody()).build(),
                 HttpResponse.BodyHandlers.ofString());
         assertThat(out.statusCode()).isEqualTo(302);
         assertThat(out.headers().firstValue("Location").orElse("")).endsWith("/signed-out");
@@ -518,6 +529,27 @@ class ApplicationIT {
         assertThat(viewer.toString()).doesNotContain(FakeEbx.USER).doesNotContain(dir.toString().replace('\\', '/'));
         // listing the Java processes of this machine attaches to each one: administrators only
         assertThat(viewer().getForEntity("/api/v1/jmx/local").getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    /** What viewers (and AI assistants over MCP) get of the environments carries no addresses or folders; admins get them. */
+    @Test
+    void viewersSeeNoAddressesOrFoldersOfTheEnvironments() throws Exception {
+        assertThat(admin().postForEntity("/api/v1/collect", null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        JsonNode admin = mapper.readTree(admin().getForObject("/api/v1/fleet")).path("instances").get(0);
+        assertThat(admin.path("baseUrl").asString()).isEqualTo(ebx.baseUrl());
+        assertThat(admin.path("ebxUrl").asString()).startsWith(ebx.baseUrl());
+        assertThat(mapper.readTree(admin().getForObject("/api/v1/instances/it")).path("baseUrl").asString()).isEqualTo(ebx.baseUrl());
+
+        String fleet = viewer().getForObject("/api/v1/fleet");
+        String one = viewer().getForObject("/api/v1/instances/it");
+        String config = viewer().getForObject("/api/v1/config");
+        assertThat(mapper.readTree(fleet).path("instances").get(0).path("id").asString()).isEqualTo("it");
+        for (String viewer : List.of(fleet, one, config)) {
+            assertThat(viewer).doesNotContain("\"baseUrl\":\"", "\"ebxUrl\"", "\"ebxHome\"", "\"catalinaBase\"").doesNotContain(ebx.baseUrl());
+        }
+        String mcp = mcp(MCP_TOKEN, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"list_instances\",\"arguments\":{}}}").getBody()
+                + mcp(MCP_TOKEN, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"get_instance_health\",\"arguments\":{\"instance\":\"it\"}}}").getBody();
+        assertThat(mcp).contains("it").doesNotContain(ebx.baseUrl());
     }
 
     @Test

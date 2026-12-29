@@ -31,6 +31,8 @@ var TIPS = {
   "Java": "The Java runtime that runs EBX, and its vendor.",
   "Operating system": "The operating system of the machine that runs EBX.",
   "Processors": "Processor cores the Java process of EBX can use.",
+  "Processor": "The processor of the machine EBX runs on, as the machine names it (in a virtual machine: the host's processor).",
+  "Processor speed": "The most the processors may run at; now: their speed when last read; held at: a limit below it, from the power plan, heat or the BIOS.",
   "Running since": "When the Java process of EBX started.",
   "Uptime": "How long EBX has been running since its last restart.",
   "Process id": "The process number of EBX on its machine, to find it in Task Manager or with ps.",

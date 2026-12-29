@@ -298,6 +298,19 @@ function timingText(ms) {
 /** The colour of each Overview tile's badge: one hue per kind of figure, the same on every environment. */
 var TILE_COLORS = { platform: 'indigo', memory: 'blue', jvm: 'slate', activity: 'teal', threads: 'orange', attention: 'rose', trends: 'violet', data: 'green',
   pools: 'blue', gc: 'cyan', requests: 'indigo', disks: 'amber', connections: 'teal', dbspace: 'magenta', timings: 'orange', lasterror: 'rose' };
+function ghz(mhz) { return '<b translate="no">' + esc((mhz / 1000).toFixed(2) + ' GHz') + '</b>'; }
+/** The processor of EBX's machine: its name, and its speed when the machine says it (top, now, and a limit holding it back). */
+function cpuFacts(c) {
+  if (!c) return '';
+  var out = c.model ? factHtml('zap', 'Processor', '<span translate="no" title="' + esc(c.model) + '">' + esc(c.model) + '</span>') : '';
+  var top = c.maxMhz || (c.baseGhz ? Math.round(c.baseGhz * 1000) : null);
+  if (!c.maxMhz && !c.limitMhz) return out;
+  var held = c.limitMhz && top && c.limitMhz < 0.9 * top;
+  var v = top ? ghz(top) : '';
+  if (c.currentMhz && top && c.currentMhz < 0.95 * top) v += ' <span class="muted">·</span> <span class="muted">now</span> ' + ghz(c.currentMhz);
+  if (held) v += ' <span class="muted">·</span> <span class="twarn">held at</span> <span class="twarn">' + ghz(c.limitMhz) + '</span>';
+  return out + (v ? factHtml('gauge', 'Processor speed', v) : '');
+}
 /** The tiles of the Overview tab: what the last check saw, the trends, and the details of the Full edition. */
 function overviewSections(s) {
   var p = s.platform || {}, j = s.jvm || {}, t = s.tomcat || {}, d = s.jvmDetail;
@@ -312,7 +325,7 @@ function overviewSections(s) {
   }
   sec('platform', 4, 'box', 'Platform', '<div class="facts">' +
     fact('layers', 'EBX version', p.ebxVersion) + fact('globe', 'Application server', p.tomcatVersion) + fact('coffee', 'Java', p.javaVersion ? p.javaVersion + (p.javaVendor ? ' (' + p.javaVendor + ')' : '') : null) +
-    fact('monitor', 'Operating system', p.os) + fact('cpu', 'Processors', p.cpus) + fact('clock', 'Running since', p.startTime ? time(p.startTime) : null) +
+    fact('monitor', 'Operating system', p.os) + fact('cpu', 'Processors', p.cpus) + cpuFacts(p.cpu) + fact('clock', 'Running since', p.startTime ? time(p.startTime) : null) +
     fact('timer', 'Uptime', p.uptimeSeconds ? dur(p.uptimeSeconds) : null) + fact('hash', 'Process id', p.pid) + ebxFacts(s) + '</div>');
   sec('memory', 4, 'mem', 'Memory',
     ring(heapMax ? 100 * heapUsed / heapMax : null, 'Heap ' + gb(heapUsed) + ' of ' + gb(heapMax), 'Allocated max heap (-Xmx) ' + gb(heapMax) + (p.committedHeapMb ? ' · committed ' + gb(p.committedHeapMb) : ''), 'Heap') +

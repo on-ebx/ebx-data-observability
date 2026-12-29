@@ -72,11 +72,32 @@ public class Snapshot {
     /**
      * Platform facts: versions, memory, machine. Read over JMX (and the EBX log for the EBX version).
      * tomcatVersion is the application server and its version, catalinaBase its folder, whichever server it is.
+     * cpu: the processor of EBX's machine (null when it could not be read).
      */
     public record Platform(String ebxVersion, String tomcatVersion, String javaVersion, String javaVendor, String os,
                            Integer cpus, Double machineRamMb, Double machineFreeRamMb, Double maxHeapMb, Double usedHeapMb,
                            Double committedHeapMb, Long startTime, Long uptimeSeconds, String pid, String ebxHome,
-                           String catalinaBase, Double systemLoad) { }
+                           String catalinaBase, Double systemLoad, Cpu cpu) { }
+
+    /**
+     * The processor of EBX's machine, from Java's own VM.info (see {@link CpuInfo}). model: as the machine names it
+     * ("Intel Xeon Gold 6338 CPU @ 2.00GHz"); baseGhz: the speed in that name, when there is one. maxMhz, currentMhz and
+     * limitMhz: the most it may run at, what it ran at when read, and the most it is allowed now (Windows: power plan
+     * or heat; Linux: the BIOS limit), each null when the machine does not say. limitBy: "windows" or "bios".
+     * readAt: when it was read (epoch ms).
+     */
+    public record Cpu(String model, Double baseGhz, Integer maxMhz, Integer currentMhz, Integer limitMhz, String limitBy, Long readAt) {
+        /** The highest speed known, in MHz: the Windows maximum, else the speed in the model's name. */
+        public Integer topMhz() {
+            return maxMhz != null && maxMhz > 0 ? maxMhz : baseGhz != null ? (int) Math.round(baseGhz * 1000) : null;
+        }
+
+        /** True when the processor is held well below its speed (a limit under 90 % of the top speed). */
+        public boolean heldBack() {
+            Integer top = topMhz();
+            return limitMhz != null && limitMhz > 0 && top != null && limitMhz < 0.9 * top;
+        }
+    }
 
     /** Full edition: detailed JMX. */
     public record MemoryPool(String name, String type, Double usedMb, Double maxMb, Double percent) { }

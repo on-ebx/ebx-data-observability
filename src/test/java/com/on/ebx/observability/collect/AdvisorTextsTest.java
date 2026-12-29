@@ -157,6 +157,12 @@ class AdvisorTextsTest {
         }
         texts.add(Advisor.human(null));
         texts.add(Advisor.human(300_000L));
+        // a held-back processor, on Windows and by the BIOS on Linux
+        for (Snapshot.Cpu cpu : List.of(new Snapshot.Cpu("x", null, 2600, 800, 800, "windows", 0L),
+                new Snapshot.Cpu("x @ 2.40GHz", 2.4, null, null, 1200, "bios", 0L))) {
+            Advisor.cpuAdvice(new Snapshot.Platform(null, null, null, null, null, null, null, null, null, null, null, null, null,
+                    null, null, null, null, cpu), all);
+        }
         for (Snapshot.Advice a : all) {
             texts.add(a.reason());
             texts.add(a.fix());

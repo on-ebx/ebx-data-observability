@@ -513,7 +513,7 @@ public class JmxProbe {
     }
 
     /**
-     * Versions, heap and machine memory. Static facts are re-read every 10 minutes;
+     * Versions, heap, machine memory and processor. Static facts ({@link PlatformFacts}) are re-read every 10 minutes;
      * heap and free RAM on every call. Null when JMX is off or not connected.
      */
     public Snapshot.Platform platform(ObsConfig.Instance in, String ebxVersionFromLogs) {
@@ -530,58 +530,12 @@ public class JmxProbe {
             Long at = platformCachedAt.get(in.getId());
             ObjectName rt = new ObjectName("java.lang:type=Runtime");
             ObjectName os = new ObjectName("java.lang:type=OperatingSystem");
-            String ebxVersion = cached != null && cached.ebxVersion() != null ? cached.ebxVersion() : ebxVersionFromLogs;
-            String tomcat = cached == null ? null : cached.tomcatVersion();
-            String java = cached == null ? null : cached.javaVersion();
-            String vendor = cached == null ? null : cached.javaVendor();
-            String osName = cached == null ? null : cached.os();
-            Integer cpus = cached == null ? null : cached.cpus();
-            Double ram = cached == null ? null : cached.machineRamMb();
-            Long start = cached == null ? null : cached.startTime();
-            String pid = cached == null ? null : cached.pid();
-            String ebxHome = cached == null ? null : cached.ebxHome();
-            String catalina = cached == null ? null : cached.catalinaBase();
+            PlatformFacts f = PlatformFacts.of(cached, ebxVersionFromLogs);
             if (cached == null || at == null || System.currentTimeMillis() - at > 600_000) {
-                tomcat = serverVersion(c, server(in));
-                java = str(attr(c, rt, "SpecVersion"));
-                String vmVersion = str(attr(c, rt, "VmVersion"));
-                if (vmVersion != null) {
-                    java = vmVersion;
-                }
-                vendor = str(attr(c, rt, "VmVendor"));
-                osName = str(attr(c, os, "Name"));
-                String osVersion = str(attr(c, os, "Version"));
-                if (osName != null && osVersion != null) {
-                    osName = osName + " " + osVersion;
-                }
-                Object n = attr(c, os, "AvailableProcessors");
-                cpus = n instanceof Integer i ? i : null;
-                Object total = attr(c, os, "TotalMemorySize");
-                if (!(total instanceof Long)) {
-                    total = attr(c, os, "TotalPhysicalMemorySize");
-                }
-                ram = total instanceof Long l ? l / MB : null;
-                Object st = attr(c, rt, "StartTime");
-                start = st instanceof Long l ? l : null;
-                String name = str(attr(c, rt, "Name"));
-                pid = name != null && name.contains("@") ? name.substring(0, name.indexOf('@')) : null;
-                Properties sys = systemProperties(c);
-                if (sys.getProperty("ebx.home") != null) {
-                    ebxHome = sys.getProperty("ebx.home");
-                }
-                String v = sys.getProperty("ebx.version", sys.getProperty("ebx.product.version"));
-                if (v != null) {
-                    ebxVersion = v;
-                }
-                String base = server(in).baseDir(sys);
-                if (base != null) {
-                    catalina = base;
-                }
+                f = PlatformFacts.read(c, server(in), f);
                 platformCachedAt.put(in.getId(), System.currentTimeMillis());
             }
-            if (ebxVersion == null) {
-                ebxVersion = ebxVersionFromLogs;
-            }
+            String ebxVersion = f.ebxVersion() != null ? f.ebxVersion() : ebxVersionFromLogs;
             Object free = attr(c, os, "FreeMemorySize");
             if (!(free instanceof Long)) {
                 free = attr(c, os, "FreePhysicalMemorySize");
@@ -590,10 +544,10 @@ public class JmxProbe {
             CompositeData heap = (CompositeData) c.getAttribute(new ObjectName("java.lang:type=Memory"), "HeapMemoryUsage");
             long max = (Long) heap.get("max");
             Object up = attr(c, rt, "Uptime");
-            Snapshot.Platform p = new Snapshot.Platform(ebxVersion, tomcat, java, vendor, osName, cpus, ram,
+            Snapshot.Platform p = new Snapshot.Platform(ebxVersion, f.tomcat(), f.java(), f.vendor(), f.os(), f.cpus(), f.ramMb(),
                     free instanceof Long l ? l / MB : null, max > 0 ? max / MB : null, ((Long) heap.get("used")) / MB,
-                    ((Long) heap.get("committed")) / MB, start, up instanceof Long u ? u / 1000 : null, pid, ebxHome, catalina,
-                    load instanceof Double d && d >= 0 ? d : null);
+                    ((Long) heap.get("committed")) / MB, f.start(), up instanceof Long u ? u / 1000 : null, f.pid(), f.ebxHome(), f.catalina(),
+                    load instanceof Double d && d >= 0 ? d : null, f.cpu());
             platformCache.put(in.getId(), p);
             return p;
         } catch (Exception e) {

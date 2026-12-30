@@ -96,7 +96,7 @@ public class SsoRoles implements AuthenticationSuccessHandler, AuthenticationFai
     public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response, Authentication auth) throws IOException, ServletException {
         ObsConfig.Sso sso = live.get();
         Map<String, Object> attrs = attributes(auth.getPrincipal());
-        Decision d = decide(auth.getName(), attrs);
+        Decision d = decide(loginId(auth, attrs, sso.getOidc().getUsernameClaim()), attrs);
         String via = "oidc".equals(sso.effectiveType()) ? "OIDC" : "SAML";
         HttpSession session = request.getSession(false);
         if (session != null && Boolean.TRUE.equals(session.getAttribute(TEST))) {
@@ -167,7 +167,24 @@ public class SsoRoles implements AuthenticationSuccessHandler, AuthenticationFai
 
     private static String email(Map<String, Object> attrs) {
         return first(attrs, "email", "mail", "upn", "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
-                "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn");
+                "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn", "urn:oid:0.9.2342.19200300.100.1.3");
+    }
+
+    /**
+     * The person's login id. SAML: the name the identity provider sent (NameID). OIDC: the username-claim, or when the
+     * provider does not send it the first of preferred_username (Entra ID, Okta, Keycloak), email, upn and
+     * cognito:username (AWS Cognito); the subject (sub) when none is there.
+     */
+    static String loginId(Authentication auth, Map<String, Object> attrs, String claim) {
+        Object p = auth.getPrincipal();
+        if (p == null || !p.getClass().getName().contains(".oauth2.")) {
+            return auth.getName();
+        }
+        String id = claim == null || claim.isBlank() ? null : first(attrs, claim.trim());
+        if (id == null) {
+            id = first(attrs, "preferred_username", "email", "upn", "cognito:username");
+        }
+        return id != null ? id : auth.getName();
     }
 
     /** Claims or attributes as short text, for the test result (tokens and very long values are left out). */

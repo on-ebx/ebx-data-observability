@@ -15,8 +15,11 @@ import java.util.Map;
 /**
  * Turns the short obs.security.sso.* settings into Spring Boot's own OIDC and SAML 2.0 settings, at start:
  * <ul>
- *   <li>OIDC: one client registration "sso" found from the issuer URL (spring.security.oauth2.client.*);</li>
- *   <li>SAML 2.0: one relying party "sso" read from the identity provider's metadata (spring.security.saml2.relyingparty.*).</li>
+ *   <li>OIDC: one client registration "sso" found from the issuer URL (spring.security.oauth2.client.*), for any
+ *   provider that publishes /.well-known/openid-configuration (Microsoft Entra ID, Okta, PingOne and PingFederate,
+ *   AWS Cognito, Keycloak, Google...);</li>
+ *   <li>SAML 2.0: one relying party "sso" read from the identity provider's metadata (spring.security.saml2.relyingparty.*),
+ *   for Entra ID, ADFS, Okta, Ping, AWS IAM Identity Center and other SAML 2.0 providers.</li>
  * </ul>
  * The session cookie is also relaxed so the identity provider's answer reaches this service: SameSite=Lax for OIDC
  * (a redirect back), SameSite=None and Secure for SAML (a cross-site POST, so SAML needs HTTPS, or localhost).
@@ -50,7 +53,9 @@ public class SsoEnvironment implements EnvironmentPostProcessor {
             put(env, p, reg + "client-name", label(sso));
             put(env, p, reg + "authorization-grant-type", "authorization_code");
             put(env, p, prov + "issuer-uri", o.getIssuerUri());
-            put(env, p, prov + "user-name-attribute", o.getUsernameClaim() == null || o.getUsernameClaim().isBlank() ? "preferred_username" : o.getUsernameClaim());
+            // "sub" is in every ID token; the login id is then taken from username-claim, or the first of the usual
+            // claims the provider sends (SsoRoles.loginId): AWS Cognito and some Ping setups send no preferred_username
+            put(env, p, prov + "user-name-attribute", "sub");
             p.put("server.servlet.session.cookie.same-site", "lax");   // over the built-in strict
         } else {
             ObsConfig.Saml2 s = sso.getSaml2();

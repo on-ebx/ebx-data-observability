@@ -58,11 +58,12 @@ import java.util.function.Supplier;
  * whose password an administrator chose changes it first ({@link PasswordChangeFilter}). The MCP endpoint uses its own
  * per-client bearer tokens; Prometheus scraping and the health probe are open.
  *
- * <p>People sign in with the built-in admin, viewer and operator accounts or a named user (HTTP basic, or the sign-in page), or with single
+ * <p>People sign in with the built-in admin account or a named user (HTTP basic, or the sign-in page), or with single
  * sign-on (OIDC or SAML 2.0). The identity provider is loaded at start (obs.security.sso.type) so an administrator can
  * test a sign-in; single sign-on is then switched on (obs.security.sso.enabled), which applies at once. Only login ids
  * mapped to the admin, operator or viewer role get in ({@link SsoRoles}). The built-in accounts can stay as a direct way in
- * (obs.security.sso.direct-access: any, local or off; {@link DirectAccessFilter}).
+ * (obs.security.sso.direct-access: any, local or off; {@link DirectAccessFilter}), or be turned off with one line,
+ * obs.security.built-in.enabled=false, which applies while single sign-on is on.
  */
 @Configuration
 public class SecurityConfig {
@@ -146,7 +147,8 @@ public class SecurityConfig {
                 .addFilterBefore(new DirectAccessFilter(live, ssoState), BasicAuthenticationFilter.class)
                 // changes to people apply at their next request: a deleted, switched-off or reset user's session ends, new
                 // roles apply at once (before the audit trail, so it records who the person is now)
-                .addFilterBefore(new SessionCheck(named, builtIn, () -> ssoState.active(live.get())), ExceptionTranslationFilter.class)
+                .addFilterBefore(new SessionCheck(named, builtIn, () -> ssoState.active(live.get()),
+                        req -> DirectAccessFilter.allowed(ssoState, live.get(), req)), ExceptionTranslationFilter.class)
                 // the audit trail: every change and download, with the account, after sign-in and before the role check
                 .addFilterBefore(audit.filter(), ExceptionTranslationFilter.class)
                 // after the role check: a password chosen by an administrator is changed first, then the permissions of

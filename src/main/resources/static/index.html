@@ -682,7 +682,7 @@
               <div class="field nadv"><label>Direct sign-in with the built-in accounts</label><select id="ssoDirect" data-default="any">
               <option value="any">Allowed: people choose on the sign-in page; scripts and tools keep working</option>
               <option value="local">From this machine only (a way in when the identity provider is down)</option>
-              <option value="off">Off: single sign-on only</option></select></div>
+              <option value="off">Off: single sign-on only</option></select><div class="hint hidden" id="ssoBuiltInOff">The built-in accounts are turned off in the properties file (obs.security.built-in.enabled=false).</div></div>
               </div>
               <div class="row" style="align-items:center"><div class="hint" id="ssoMsg"></div><div class="auto"><button id="ssoSave"><svg class="i sm"><use href="#i-check"/></svg>Save</button></div></div>
               <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
@@ -695,6 +695,13 @@
               <div class="hint" id="ssoSwitchMsg"></div>
               </div>
               <div id="ssoTestOut"></div>
+              <p class="hint">Before switching off: test a built-in sign-in, the user name and password of the admin account or of a named administrator. It is checked without signing in, so you know someone can still get in.</p>
+              <div class="row" style="align-items:flex-end">
+              <div class="field"><label>Built-in user name</label><input id="ssoDirectUser" autocomplete="off" placeholder="admin"></div>
+              <div class="field"><label>Password</label><input id="ssoDirectPwd" type="password" autocomplete="new-password"></div>
+              <div class="auto"><button class="secondary" id="ssoDirectTest"><svg class="i sm"><use href="#i-key"/></svg>Test built-in sign-in</button></div>
+              </div>
+              <div id="ssoDirectOut"></div>
               <div class="nnext"><button type="button" class="secondary" data-nnext>Continue<svg class="i sm"><use href="#i-chevd"/></svg></button></div></div></details>
         </div>
       </div>

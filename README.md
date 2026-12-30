@@ -676,7 +676,7 @@ Three roles. A person has exactly the roles given and may do everything each of 
 
 ### Single sign-on: OIDC and SAML 2.0
 
-By default people sign in with the built-in accounts and named users. With single sign-on they use their company account instead: Microsoft Entra ID, Okta, Ping, ADFS, Keycloak, Google or any other OIDC or SAML 2.0 identity provider. **Only login IDs mapped to the admin, operator or viewer role get in.** The built-in accounts can stay as a direct way in.
+By default people sign in with the built-in accounts and named users. With single sign-on they use their company account instead: Microsoft Entra ID, Okta, Ping (PingOne, PingFederate), AWS (Cognito, IAM Identity Center), ADFS, Keycloak, Google or any other OIDC or SAML 2.0 identity provider. One provider is used at a time. **Only login IDs mapped to the admin, operator or viewer role get in.** The built-in accounts can stay as a direct way in.
 
 Set it up in **Configuration → Sign-in**, one step at a time. Nothing changes for anyone until the last step.
 
@@ -685,15 +685,27 @@ Set it up in **Configuration → Sign-in**, one step at a time. Nothing changes 
    - **OIDC:** a web application (authorization code flow, with a client secret) and its redirect URI, `<address>/login/oauth2/code/sso`.
    - **SAML:** the entity ID and reply URL `<address>/login/saml2/sso/sso`, or simply this service's metadata at `<address>/saml2/service-provider-metadata/sso`.
 3. **Enter what the identity provider gives back:**
-   - **OIDC:** the issuer URL (for Entra ID, `https://login.microsoftonline.com/<tenant id>/v2.0`), the client ID and the secret. The secret is stored like any password.
-   - **SAML:** the metadata URL or file.
+   - **OIDC:** the issuer URL, the client ID and the secret. The secret is stored like any password. Issuer URLs:
+
+     | Provider | Issuer URL |
+     |---|---|
+     | Microsoft Entra ID | `https://login.microsoftonline.com/<tenant id>/v2.0` |
+     | Okta | `https://<org>.okta.com/oauth2/default` (custom authorization server) or `https://<org>.okta.com` |
+     | PingOne | `https://auth.pingone.<region>/<environment id>/as` |
+     | PingFederate | `https://<host>:9031` |
+     | AWS Cognito | `https://cognito-idp.<region>.amazonaws.com/<user pool id>` |
+     | Keycloak | `https://<host>/realms/<realm>` |
+
+     The login ID is the `username-claim` (`preferred_username` by default). When the provider does not send it (AWS Cognito, some Ping setups), the first of `email`, `upn`, `cognito:username` and `sub` is used. Groups are read from `groups`, `roles`, `memberOf` or `cognito:groups`; Okta and Ping send groups only once a `groups` claim is added to the ID token.
+   - **SAML:** the metadata URL or file: the federation metadata URL of Entra ID or ADFS, the metadata URL of an Okta or Ping SAML application, or the metadata file downloaded from AWS IAM Identity Center. The login ID is the NameID; the e-mail address is the simplest choice.
 4. **Check settings** (optional, before saving). This server reads the identity provider with the values as typed; nobody signs in.
    - **OIDC:** the discovery document; the issuer, which must match exactly; whether a groups claim is offered; and whether the client ID and secret are accepted.
    - **SAML:** the metadata; the sign-on addresses; the signing certificates and when they expire; whether signed requests are required; and HTTPS.
 5. **Map login IDs to roles:** administrator and viewer login IDs (user names or e-mails, comma separated, ignoring case; `*` as a viewer means everyone). Administrator and viewer groups are an optional extra. Anyone else is told they are not authorized and that their login ID must be mapped to the admin or viewer role. A change of these lists applies at the next single sign-on sign-in; switching single sign-on off ends the single sign-on sessions at once.
 6. **Save, then restart** (`scripts\restart.cmd`). Identity provider settings are loaded at start; the tab says when a restart is needed.
 7. **Test sign-in:** your identity provider opens in a new window; sign in with the account to try. You stay signed in as yourself in the dashboard. The tab shows the login ID, e-mail and groups that came back, the role they get or why they are refused, and everything the identity provider sent.
-8. **Switch single sign-on on.** This is possible only after a test sign-in went through with the settings loaded now. It applies at once, and **Switch off** applies at once too. Saving changed identity-provider settings switches it off again until they are tested.
+8. **Switch single sign-on on.** This is possible only after a test sign-in went through with the settings loaded now. It applies at once. Saving changed identity-provider settings switches it off again until they are tested.
+9. **Switch off** applies at once too: people sign in with the built-in accounts again. An administrator signed in with single sign-on first uses **Test built-in sign-in**: the user name and password of the admin account or of a named administrator, checked without signing in (a wrong password counts like one on the sign-in page). **Switch off** is refused until such a test worked in the last 30 minutes, so someone can still get in. An administrator signed in with a built-in account does not need it.
 
 **Direct sign-in with the built-in accounts** while single sign-on is on (`obs.security.sso.direct-access`):
 
@@ -703,7 +715,9 @@ Set it up in **Configuration → Sign-in**, one step at a time. Nothing changes 
 | `local` | From this machine only: a way in when the identity provider is down, not open to the network |
 | `off` | Single sign-on only. Allowed only when the tested login ID is an administrator, so someone can still change settings |
 
-While single sign-on is off, the built-in accounts always work, so nobody is locked out.
+**The built-in accounts on or off with one line:** `obs.security.built-in.enabled=false` in the properties file turns off the admin account and the named users: single sign-on only, the same as `direct-access=off`, whatever `direct-access` says. Set it back to `true` to allow them again. It applies without a restart, at the next check (`obs.interval`: the file is read again when it changes), and open sessions of built-in accounts end at their next request. Map a login ID or group to the admin role first: the configuration check says so with an error otherwise.
+
+While single sign-on is off, the built-in accounts always work, so nobody is locked out; the configuration check warns when `obs.security.built-in.enabled=false` has no effect for that reason.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -711,13 +725,14 @@ While single sign-on is off, the built-in accounts always work, so nobody is loc
 | `obs.security.sso.enabled` | `false` | Single sign-on in use. Set with **Switch on** after a test sign-in; the Configuration screens refuse to set it otherwise |
 | `obs.security.sso.admin-users` / `viewer-users` | | Login IDs mapped to each role (comma separated; `*` = every viewer) |
 | `obs.security.sso.admin-groups` / `viewer-groups` | | Optional: groups mapped to each role |
-| `obs.security.sso.groups-attribute` | groups, roles, memberOf, Entra ID and ADFS group and role claims | Claims or attributes holding the groups |
+| `obs.security.sso.groups-attribute` | groups, roles, memberOf, cognito:groups, Entra ID and ADFS group and role claims | Claims or attributes holding the groups |
+| `obs.security.built-in.enabled` | `true` | The admin account and named users on or off (`false` = single sign-on only). Applies while single sign-on is on. Set in the properties file only |
 | `obs.security.sso.direct-access` | `any` | Direct sign-in with the built-in accounts: `any`, `local` or `off` |
 | `obs.security.sso.label` | | Text of the single sign-on button |
 | `obs.security.sso.logout-url` | | The identity provider's sign-out address. After **Sign out**, people who signed in with single sign-on go there, so their company sign-in ends too (built-in accounts still see the signed-out page). `{return}` = this service's signed-out page, `{id_token}` = the OIDC ID token, both URL-encoded. Examples: Entra ID `https://login.microsoftonline.com/<tenant id>/oauth2/v2.0/logout?post_logout_redirect_uri={return}`; Okta `https://<org>.okta.com/oauth2/v1/logout?id_token_hint={id_token}&post_logout_redirect_uri={return}`; Keycloak `https://<host>/realms/<realm>/protocol/openid-connect/logout?id_token_hint={id_token}&post_logout_redirect_uri={return}`. Register the signed-out page (`<address>/signed-out`) as an allowed sign-out return address at the identity provider. Must be `https://` (`http://` only on localhost). Set in **Configuration → Sign-in** |
 | `obs.security.sso.oidc.issuer-uri` / `client-id` / `client-secret` | | The OIDC registration |
 | `obs.security.sso.oidc.scopes` | `openid,profile,email` | Scopes asked for |
-| `obs.security.sso.oidc.username-claim` | `preferred_username` | Claim used as the login ID |
+| `obs.security.sso.oidc.username-claim` | `preferred_username` | Claim used as the login ID; when it is not sent, the first of `email`, `upn`, `cognito:username`, `sub` |
 | `obs.security.sso.saml2.idp-metadata-uri` | | The identity provider's metadata (URL or file) |
 | `obs.security.sso.saml2.entity-id` | `<address>/saml2/service-provider-metadata/sso` | This service's entity ID |
 | `obs.security.sso.saml2.signing-key-file` / `signing-certificate-file` | | PEM files, when the identity provider wants signed requests |
@@ -953,6 +968,7 @@ Other settings file: `set OBS_CONFIG=C:\path\my.properties` before starting. To 
 | `POST /api/v1/me/password` | named user or the built-in admin | Changes their own password (`current`, `password`), following the password rules |
 | `/api/v1/admin/users[/{name}]` | admin | Named users and the built-in admin account: `GET` (with `fullName`, `email` and `lastSignIn`; never a password); `POST` adds (`name`, `roles`, `password`, optional `fullName` and `email`); `PUT` changes `roles` or `enabled`; `DELETE`; `POST /{name}/password` chooses a new one, to change at the next sign-in |
 | `GET /api/v1/admin/users/export` | admin | The named users as a CSV file (`user,full name,email,roles,on`); never a password |
+| `POST /api/v1/admin/sso/test-direct` | admin | Tests a built-in sign-in (`user`, `password`) without signing in: it must work and be an administrator. Needed before an administrator signed in with single sign-on switches it off. A wrong password counts like one on the sign-in page |
 | `POST /api/v1/admin/users/import` | admin | Imports users from CSV text: `{"csv": "...", "password": "first password of new users", "apply": false}` answers line by line what would happen (`ADD`, `CHANGE` with `was`, `SAME`, `SKIP`, `ERROR` with `message`), `notInFile`, `problem` and `canApply`, changing nothing; `"apply": true` applies it in one write, refused (400) when a line has an error or nothing changes |
 | `PUT /api/v1/admin/access` | admin | Saves the screen's changes at once: `users` (`name` with `roles`, `enabled`, `fullName` and/or `email`; a blank `fullName` or `email` removes it), `permissions` (`{"viewer":{"events":"hidden"}}`). All are checked first; one refused change saves none. The audit trail says which details changed, not the name or address |
 | `/api/v1/admin/permissions` | admin | `GET` every screen area with each role's permission, default and limits; `PUT {"roles":{"viewer":{"events":"hidden"}}}`; `POST /reset` back to the defaults |

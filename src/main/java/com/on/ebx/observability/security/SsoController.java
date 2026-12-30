@@ -8,6 +8,10 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -28,9 +32,13 @@ import java.util.Map;
  *   <li>restart, which loads the identity provider;</li>
  *   <li><b>test</b> a sign-in: an administrator signs in at the identity provider in a separate window; what comes
  *       back (user, groups, the role they would get) is shown, and the administrator stays who they were;</li>
- *   <li><b>switch on</b>: possible only after a test sign-in that went through. It applies at once, and can be
- *       switched off again at once.</li>
+ *   <li><b>switch on</b>: possible only after a test sign-in that went through. It applies at once.</li>
+ *   <li><b>switch off</b>: people sign in with the built-in accounts again, at once. An administrator who signed in with
+ *       single sign-on first <b>tests a built-in sign-in</b> (an administrator's user name and password, checked without
+ *       signing in), so it is known that someone can still get in.</li>
  * </ol>
+ * The built-in accounts can be turned off altogether with one line of the properties file,
+ * obs.security.built-in.enabled=false; it applies while single sign-on is on.
  */
 @RestController
 public class SsoController {
@@ -39,9 +47,16 @@ public class SsoController {
     private final SecretResolver secrets;
     private final ObsStore store;
     private final SsoState state;
+    private final UserDetailsService users;
+    private final PasswordEncoder encoder;
+    private final LoginThrottle throttle;
 
-    public SsoController(ConfigService config, SecretResolver secrets, ObsStore store, SsoState state) {
+    public SsoController(ConfigService config, SecretResolver secrets, ObsStore store, SsoState state, UserDetailsService users,
+                         PasswordEncoder encoder, LoginThrottle throttle) {
         this.state = state;
+        this.users = users;
+        this.encoder = encoder;
+        this.throttle = throttle;
         this.config = config;
         this.secrets = secrets;
         this.store = store;
@@ -76,8 +91,11 @@ public class SsoController {
         m.put("enabled", s.isEnabled());
         m.put("active", state.active(s));
         m.put("directAccess", s.effectiveDirectAccess());
+        m.put("builtIn", s.builtInEnabled());
         m.put("tested", state.tested());
         m.put("test", state.last());
+        m.put("directTested", state.directTested());
+        m.put("directTest", state.lastDirect());
         return m;
     }
 
@@ -122,6 +140,41 @@ public class SsoController {
         res.sendRedirect(req.getContextPath() + SecurityConfig.startPath(s));
     }
 
+    /** A user name and password to test; the password is never kept or logged. */
+    public record DirectSignIn(String user, String password) { }
+
+    /**
+     * Tests a built-in sign-in (the admin account or a named administrator) without signing in, before single sign-on
+     * is switched off: it must work and be an administrator. A wrong password counts like one on the sign-in page.
+     */
+    @PostMapping("/api/v1/admin/sso/test-direct")
+    public Map<String, Object> testDirect(@RequestBody DirectSignIn body, HttpServletRequest req, Authentication who) {
+        String user = body == null || body.user() == null ? "" : body.user().trim();
+        if (user.isEmpty() || body.password() == null || body.password().isEmpty()) {
+            throw new IllegalArgumentException("Type the user name and password of the built-in admin account or of a named administrator.");
+        }
+        String reason = null;
+        try {
+            UserDetails u = users.loadUserByUsername(user);
+            if (!encoder.matches(body.password(), u.getPassword())) {
+                reason = "wrong user name or password";
+            } else if (!u.isEnabled()) {
+                reason = "this account cannot sign in with a password (switched off, or password rules are \"single sign-on only\")";
+            } else if (u.getAuthorities().stream().noneMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()))) {
+                reason = "this account is not an administrator: after single sign-on is off, nobody could change settings with it";
+            }
+        } catch (UsernameNotFoundException e) {
+            reason = "wrong user name or password";
+        }
+        if ("wrong user name or password".equals(reason)) {
+            throttle.recordFailure(req.getRemoteAddr());
+        }
+        state.recordDirect(new SsoState.DirectTest(Instant.now(), reason == null, user, reason));
+        store.event("service", ObsStore.AUDIT, "sign-in", reason == null ? "INFO" : "WARN", "built-in sign-in of " + user + " tested by "
+                + (who == null ? "an administrator" : who.getName()) + (reason == null ? ": it works" : ": " + reason), null, Instant.now());
+        return state();
+    }
+
     public record Switch(Boolean enabled, String directAccess) { }
 
     /** Switches single sign-on on (after a test sign-in that went through) or off; applies at once. */
@@ -129,15 +182,25 @@ public class SsoController {
     public Map<String, Object> enable(@RequestBody Switch body, Authentication who) throws IOException {
         ObsConfig.Sso s = sso();
         Map<String, String> values = new LinkedHashMap<>();
+        String direct = s.effectiveDirectAccess();
         if (body.directAccess() != null) {
             String d = body.directAccess().trim().toLowerCase(Locale.ROOT);
             if (!ObsConfig.Sso.DIRECT.contains(d)) {
                 throw new IllegalArgumentException("Direct sign-in: choose any, local or off.");
             }
-            values.put("obs.security.sso.direct-access", d);
+            if (s.builtInEnabled()) {
+                values.put("obs.security.sso.direct-access", d);
+                direct = d;
+            } else if (!"off".equals(d)) {
+                throw new IllegalStateException("The built-in accounts are turned off in the properties file (obs.security.built-in.enabled=false): "
+                        + "set it to true to allow direct sign-in.");
+            }
         }
-        String direct = body.directAccess() != null ? body.directAccess().trim().toLowerCase(Locale.ROOT) : s.effectiveDirectAccess();
         boolean on = Boolean.TRUE.equals(body.enabled());
+        if (Boolean.FALSE.equals(body.enabled()) && state.active(s) && (who == null || who instanceof SsoRoles.SsoAuthentication) && !state.directTested()) {
+            throw new IllegalStateException("Test a built-in sign-in first (Test built-in sign-in): the user name and password of the admin account "
+                    + "or of a named administrator, so someone can still get in once single sign-on is off.");
+        }
         if (on) {
             if (!s.configured()) {
                 throw new IllegalStateException("Choose and save an identity provider first.");

@@ -374,6 +374,25 @@ class AccessControlIT {
         assertThat(zip.getResponseBody()).startsWith((byte) 'P', (byte) 'K');
     }
 
+    /** Before single sign-on is switched off, an administrator tests a built-in sign-in; it is checked without signing in. */
+    @Test
+    void aBuiltInSignInIsTestedWithoutSigningIn() {
+        String path = "/api/v1/admin/sso/test-direct";
+        assertThat(viewer(HttpMethod.POST, path).status()).isEqualTo(403);
+        Res wrong = admin(HttpMethod.POST, path, Map.of("user", "admin", "password", "not-it"));
+        assertThat(wrong.status()).isEqualTo(200);
+        assertThat(wrong.body().path("directTested").asBoolean()).isFalse();
+        assertThat(wrong.body().path("directTest").path("reason").asText()).isEqualTo("wrong user name or password");
+        Res notAdmin = admin(HttpMethod.POST, path, Map.of("user", "viewer", "password", VIEWER_PWD));
+        assertThat(notAdmin.body().path("directTested").asBoolean()).isFalse();
+        assertThat(notAdmin.body().path("directTest").path("reason").asText()).contains("not an administrator");
+        Res ok = admin(HttpMethod.POST, path, Map.of("user", "admin", "password", ADMIN_PWD));
+        assertThat(ok.body().path("directTested").asBoolean()).isTrue();
+        assertThat(ok.body().path("builtIn").asBoolean()).isTrue();
+        assertThat(ok.body().toString()).doesNotContain(ADMIN_PWD);
+        assertThat(admin(HttpMethod.POST, path, Map.of("user", "admin")).status()).isEqualTo(400);
+    }
+
     @Test
     void theServiceStatusBarIsForAdministratorsAndOperatorsOnly() {
         assertThat(viewer(HttpMethod.GET, "/api/v1/service/status").status()).isEqualTo(403);

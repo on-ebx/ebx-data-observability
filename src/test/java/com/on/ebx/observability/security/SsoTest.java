@@ -2,9 +2,18 @@ package com.on.ebx.observability.security;
 
 import com.on.ebx.observability.config.ObsConfig;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.StandardEnvironment;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
+import org.springframework.security.oauth2.core.oidc.OidcIdToken;
+import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
 
+import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -87,6 +96,55 @@ class SsoTest {
     }
 
     @Test
+    void oneLineTurnsTheBuiltInAccountsOffButOnlyWhileSingleSignOnIsOn() {
+        ObsConfig.Security sec = new Binder(new MapConfigurationPropertySource(Map.of("obs.security.built-in.enabled", "false",
+                "obs.security.sso.type", "oidc", "obs.security.sso.oidc.client-id", "obs", "obs.security.sso.direct-access", "any")))
+                .bind("obs.security", ObsConfig.Security.class).get();
+        ObsConfig.Sso s = sec.getSso();
+        assertThat(s.builtInEnabled()).isFalse();
+        assertThat(s.effectiveDirectAccess()).as("built-in off wins over direct-access=any").isEqualTo("off");
+        SsoState state = new SsoState();
+        state.started(s);
+        assertThat(DirectAccessFilter.allowed(state, s, null)).as("single sign-on off: nobody is locked out").isTrue();
+        s.setEnabled(true);
+        assertThat(DirectAccessFilter.allowed(state, s, null)).isFalse();
+        // back on with the same one line
+        sec.getBuiltIn().setEnabled(true);
+        assertThat(DirectAccessFilter.allowed(state, s, null)).isTrue();
+        // a settings file without the line: on
+        assertThat(new ObsConfig.Security().getSso().builtInEnabled()).isTrue();
+    }
+
+    private static OAuth2AuthenticationToken oidc(Map<String, Object> claims) {
+        Map<String, Object> all = new LinkedHashMap<>(claims);
+        all.put("sub", "00u1a2b3");
+        OidcIdToken token = new OidcIdToken("t", Instant.now(), Instant.now().plusSeconds(60), all);
+        DefaultOidcUser user = new DefaultOidcUser(AuthorityUtils.NO_AUTHORITIES, token, "sub");
+        return new OAuth2AuthenticationToken(user, AuthorityUtils.NO_AUTHORITIES, "sso");
+    }
+
+    @Test
+    void theLoginIdComesFromTheClaimsEachProviderSends() {
+        // Entra ID, Okta, Keycloak: preferred_username
+        OAuth2AuthenticationToken okta = oidc(Map.of("preferred_username", "jane@company.com", "email", "jane.doe@company.com"));
+        assertThat(SsoRoles.loginId(okta, SsoRoles.attributes(okta.getPrincipal()), "preferred_username")).isEqualTo("jane@company.com");
+        // a claim chosen in username-claim
+        assertThat(SsoRoles.loginId(okta, SsoRoles.attributes(okta.getPrincipal()), "email")).isEqualTo("jane.doe@company.com");
+        // AWS Cognito and some Ping setups: no preferred_username, so e-mail, then cognito:username, then sub
+        OAuth2AuthenticationToken cognito = oidc(Map.of("email", "joe@company.com", "cognito:username", "joe"));
+        assertThat(SsoRoles.loginId(cognito, SsoRoles.attributes(cognito.getPrincipal()), "preferred_username")).isEqualTo("joe@company.com");
+        OAuth2AuthenticationToken noEmail = oidc(Map.of("cognito:username", "joe"));
+        assertThat(SsoRoles.loginId(noEmail, SsoRoles.attributes(noEmail.getPrincipal()), null)).isEqualTo("joe");
+        OAuth2AuthenticationToken bare = oidc(Map.of());
+        assertThat(SsoRoles.loginId(bare, SsoRoles.attributes(bare.getPrincipal()), "preferred_username")).isEqualTo("00u1a2b3");
+        // not OIDC (SAML, or a built-in account): the name as given (SAML NameID)
+        UsernamePasswordAuthenticationToken other = UsernamePasswordAuthenticationToken.authenticated("ann@company.com", null, AuthorityUtils.NO_AUTHORITIES);
+        assertThat(SsoRoles.loginId(other, Map.of("email", "x@company.com"), "email")).isEqualTo("ann@company.com");
+        // AWS Cognito groups are read without setting groups-attribute
+        assertThat(roles(null, null, "ebx-admins", null).decide("joe", Map.of("cognito:groups", List.of("ebx-admins"))).roles()).containsExactly("ADMIN");
+    }
+
+    @Test
     void shortSettingsBecomeSpringSettings() {
         StandardEnvironment env = new StandardEnvironment();
         env.getPropertySources().addFirst(new MapPropertySource("t", Map.of(
@@ -99,7 +157,8 @@ class SsoTest {
         assertThat(env.getProperty("spring.security.oauth2.client.provider.sso.issuer-uri")).isEqualTo("https://login.example.com/tenant/v2.0");
         assertThat(env.getProperty("spring.security.oauth2.client.registration.sso.client-id")).isEqualTo("abc");
         assertThat(env.getProperty("spring.security.oauth2.client.registration.sso.client-secret")).isEqualTo("s3cret");
-        assertThat(env.getProperty("spring.security.oauth2.client.provider.sso.user-name-attribute")).isEqualTo("preferred_username");
+        // "sub" is in every ID token; the login id comes from the claims afterwards (SsoRoles.loginId)
+        assertThat(env.getProperty("spring.security.oauth2.client.provider.sso.user-name-attribute")).isEqualTo("sub");
         assertThat(env.getProperty("server.servlet.session.cookie.same-site")).isEqualTo("lax");
 
         StandardEnvironment saml = new StandardEnvironment();

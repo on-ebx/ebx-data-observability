@@ -50,6 +50,18 @@ class ConfigValidatorTest {
         assertThat(has(validate(oidc + "obs.security.sso.logout-url=javascript:alert(1)\n"), ConfigValidator.Level.WARNING, "logout-url")).isTrue();
     }
 
+    /** Turning the built-in accounts off is told to be without effect while single sign-on is off (nobody is locked out). */
+    @Test
+    void builtInAccountsOffNeedsSingleSignOnOn() throws Exception {
+        assertThat(has(validate(BASE), ConfigValidator.Level.WARNING, "built-in")).isFalse();
+        assertThat(has(validate(BASE + "obs.security.built-in.enabled=false\n"), ConfigValidator.Level.WARNING, "built-in")).isTrue();
+        String on = BASE + "obs.security.sso.type=oidc\nobs.security.sso.oidc.issuer-uri=https://idp.example.com\n"
+                + "obs.security.sso.oidc.client-id=obs\nobs.security.sso.enabled=true\nobs.security.built-in.enabled=false\n";
+        assertThat(has(validate(on + "obs.security.sso.admin-users=jane\n"), ConfigValidator.Level.WARNING, "built-in")).isFalse();
+        // with the built-in accounts off, single sign-on must give someone the admin role
+        assertThat(has(validate(on), ConfigValidator.Level.ERROR, "admin-users")).isTrue();
+    }
+
     @Test
     void timeAllowedToStartMustBeSensible() throws Exception {
         assertThat(has(validate(BASE), ConfigValidator.Level.WARNING, "startup-grace")).isFalse();

@@ -42,6 +42,11 @@ function ssoState() {
     $('ssoTest').disabled = !(cfgd && st.loaded);
     $('ssoOn').disabled = !(st.loaded && st.tested) || st.active;
     $('ssoOff').disabled = !st.enabled;
+    $('ssoDirect').disabled = st.builtIn === false;
+    $('ssoBuiltInOff').classList.toggle('hidden', st.builtIn !== false);
+    var dt = st.directTest;
+    $('ssoDirectOut').innerHTML = !dt ? '' : ssoLine({ level: dt.ok ? 'ok' : 'error', item: 'Built-in sign-in of ' + dt.user,
+      text: (dt.ok ? 'works, as an administrator' : dt.reason) + ' (tested ' + ago(dt.at) + ')' });
     $('ssoSwitchMsg').textContent = st.active ? 'On: people sign in with ' + names[st.saved] + '.' : st.enabled ? 'On in the file, but not loaded: restart.' : 'Off: nothing changes for anyone yet.';
     var t = st.test;
     $('ssoTestOut').innerHTML = !t ? '' : '<div class="ssotest">' +
@@ -76,7 +81,7 @@ export function renderSso(s) {
 var ssoWin = null;
 function ssoSwitch(on) {
   if (!on && !confirm('Switch single sign-on off? People sign in with the built-in accounts again, at once.')) return;
-  api('PUT', 'api/v1/admin/sso/enabled', { enabled: on, directAccess: $('ssoDirect').value }).then(function () {
+  api('PUT', 'api/v1/admin/sso/enabled', $('ssoDirect').disabled ? { enabled: on } : { enabled: on, directAccess: $('ssoDirect').value }).then(function () {
     toast(on ? 'Single sign-on is on' : 'Single sign-on is off'); ssoState();
   }).catch(function (e) { toast(e.message, true); });
 }
@@ -94,13 +99,14 @@ export function init() {
     var v = { 'obs.security.sso.type': t, 'obs.security.sso.label': val('ssoLabel'), 'obs.security.sso.admin-groups': val('ssoAdminGroups'),
       'obs.security.sso.viewer-groups': val('ssoViewerGroups'), 'obs.security.sso.admin-users': val('ssoAdminUsers'), 'obs.security.sso.viewer-users': val('ssoViewerUsers'),
       'obs.security.sso.operator-users': val('ssoOperatorUsers'), 'obs.security.sso.operator-groups': val('ssoOperatorGroups'),
-      'obs.security.sso.groups-attribute': val('ssoGroupsAttr'), 'obs.security.sso.direct-access': $('ssoDirect').value,
+      'obs.security.sso.groups-attribute': val('ssoGroupsAttr'),
       'obs.security.sso.logout-url': val('ssoLogout'),
       'obs.security.sso.oidc.issuer-uri': val('ssoIssuer'), 'obs.security.sso.oidc.client-id': val('ssoClient'),
       'obs.security.sso.oidc.scopes': val('ssoScopes'), 'obs.security.sso.oidc.username-claim': val('ssoUserClaim'),
       'obs.security.sso.saml2.idp-metadata-uri': val('ssoMeta'), 'obs.security.sso.saml2.entity-id': val('ssoEntity'),
       'obs.security.sso.saml2.signing-key-file': val('ssoSignKey'), 'obs.security.sso.saml2.signing-certificate-file': val('ssoSignCert') };
     if (val('ssoSecret')) v['obs.security.sso.oidc.client-secret'] = val('ssoSecret');   // empty box: keep the saved secret
+    if (!$('ssoDirect').disabled) v['obs.security.sso.direct-access'] = $('ssoDirect').value;   // disabled: built-in accounts off in the file
     if (t === 'none') v['obs.security.sso.enabled'] = 'false';
     if (t !== 'none' && $('ssoDirect').value === 'off' && !val('ssoAdminUsers') && !val('ssoAdminGroups')) {
       toast('Map a login id to the admin role first: with direct sign-in off, nobody could change settings.', true); return;
@@ -117,6 +123,11 @@ export function init() {
         if (!fresh && Date.now() - since < 300000 && !(ssoWin && ssoWin.closed && Date.now() - since > 3000)) setTimeout(poll, 2000);
       });
     })();
+  };
+  $('ssoDirectTest').onclick = function () {
+    api('POST', 'api/v1/admin/sso/test-direct', { user: val('ssoDirectUser'), password: $('ssoDirectPwd').value }).then(function () {
+      $('ssoDirectPwd').value = ''; ssoState();
+    }).catch(function (e) { $('ssoDirectPwd').value = ''; $('ssoDirectOut').innerHTML = ssoLine({ level: 'error', item: 'Built-in sign-in', text: e.message }); });
   };
   $('ssoOn').onclick = function () { ssoSwitch(true); };
   $('ssoOff').onclick = function () { ssoSwitch(false); };

@@ -967,8 +967,16 @@ public class ObsConfig {
          * rules applies to the passwords chosen from then on: nobody is asked to change a password they already have.
          */
         private String passwordPolicy = "lite";
+        /**
+         * The built-in accounts (the admin account and the named users) on or off (obs.security.built-in.enabled): off
+         * means single sign-on only. It applies only while single sign-on is on, so nobody is locked out.
+         */
+        private BuiltIn builtIn = new BuiltIn();
         /** Single sign-on with OIDC or SAML 2.0 (obs.security.sso.*). Applied at start. */
         private Sso sso = new Sso();
+        {
+            sso.builtIn = builtIn;
+        }
         /** Sites allowed to show the dashboard in a frame (obs.security.embed.*). */
         private Embed embed = new Embed();
 
@@ -988,7 +996,9 @@ public class ObsConfig {
         public Map<String, Map<String, String>> getPermissions() { return permissions; }
         public void setPermissions(Map<String, Map<String, String>> permissions) { this.permissions = permissions; }
         public Sso getSso() { return sso; }
-        public void setSso(Sso sso) { this.sso = sso; }
+        public void setSso(Sso sso) { this.sso = sso; sso.builtIn = builtIn; }
+        public BuiltIn getBuiltIn() { return builtIn; }
+        public void setBuiltIn(BuiltIn builtIn) { this.builtIn = builtIn; sso.builtIn = builtIn; }
         public Embed getEmbed() { return embed; }
         public void setEmbed(Embed embed) { this.embed = embed; }
     }
@@ -997,6 +1007,15 @@ public class ObsConfig {
      * Other web applications (an EBX perspective or UI service, a portal) allowed to show the dashboard in an iframe.
      * Blank (default): no other site may frame it. The list applies at once; cross-site applies at the next start.
      */
+    /** obs.security.built-in.*: the built-in accounts (admin and named users) on or off. */
+    public static class BuiltIn {
+        /** true (default): the admin account and named users may sign in; false: single sign-on only, while it is on */
+        private boolean enabled = true;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+    }
+
     public static class Embed {
         /** one site: optional http(s)://, optional *. for its sub-domains, a host name, an optional :port or :* */
         private static final Pattern SITE = Pattern.compile(
@@ -1051,8 +1070,8 @@ public class ObsConfig {
     public static class Sso {
         public static final List<String> DIRECT = List.of("any", "local", "off");
         public static final List<String> TYPES = List.of("none", "oidc", "saml2");
-        /** Group claims and attributes looked at when groups-attribute is not set (OIDC, Entra ID, ADFS, LDAP-style). */
-        public static final String DEFAULT_GROUP_ATTRIBUTES = "groups,roles,memberOf,"
+        /** Group claims and attributes looked at when groups-attribute is not set (OIDC, Entra ID, ADFS, Okta, Ping, AWS Cognito, LDAP-style). */
+        public static final String DEFAULT_GROUP_ATTRIBUTES = "groups,roles,memberOf,cognito:groups,"
                 + "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups,http://schemas.microsoft.com/ws/2008/06/identity/claims/role,"
                 + "http://schemas.xmlsoap.org/claims/Group";
 
@@ -1090,6 +1109,8 @@ public class ObsConfig {
         private String logoutUrl;
         private Oidc oidc = new Oidc();
         private Saml2 saml2 = new Saml2();
+        /** obs.security.built-in.* of the same file, linked by {@link Security} (not a setting of its own here) */
+        private BuiltIn builtIn = new BuiltIn();
 
         public String effectiveType() {
             String t = type == null ? "" : type.trim().toLowerCase(Locale.ROOT);
@@ -1105,7 +1126,13 @@ public class ObsConfig {
         public boolean configured() { return !"none".equals(effectiveType()); }
         /** single sign-on is configured and switched on */
         public boolean active() { return configured() && enabled; }
+        /** The built-in accounts are on (obs.security.built-in.enabled, true by default). */
+        public boolean builtInEnabled() { return builtIn.isEnabled(); }
+        /** Direct sign-in while single sign-on is on: off when the built-in accounts are off, else direct-access. */
         public String effectiveDirectAccess() {
+            if (!builtIn.isEnabled()) {
+                return "off";
+            }
             String d = directAccess == null ? "" : directAccess.trim().toLowerCase(Locale.ROOT);
             if (d.equals("localhost") || d.equals("this-machine")) {
                 return "local";
@@ -1154,7 +1181,10 @@ public class ObsConfig {
         /** a secret like any password: ENC(...), env:, file: or vault: */
         private String clientSecret;
         private String scopes = "openid,profile,email";
-        /** claim used as the user name on screens and in events */
+        /**
+         * claim used as the login id on screens, in events and in the role lists; when the provider does not send it, the
+         * first of preferred_username, email, upn, cognito:username and sub is used
+         */
         private String usernameClaim = "preferred_username";
 
         public String getIssuerUri() { return issuerUri; }

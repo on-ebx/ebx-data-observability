@@ -443,6 +443,10 @@ public class ConfigValidator {
             w.add(new Warning(Level.ERROR, p + ".type", "Unknown single sign-on '" + s.getType() + "': use none, oidc or saml2."));
             return;
         }
+        if (!s.builtInEnabled() && !s.active()) {
+            w.add(new Warning(Level.WARNING, "obs.security.built-in.enabled", "The built-in accounts stay on while single sign-on is off, so "
+                    + "nobody is locked out: set up single sign-on and switch it on (Configuration > Sign-in), or set obs.security.built-in.enabled=true."));
+        }
         if (!s.configured()) {
             return;
         }
@@ -488,7 +492,8 @@ public class ConfigValidator {
         if (blank(s.getAdminGroups()) && blank(s.getAdminUsers())) {
             w.add(new Warning(direct || !s.isEnabled() ? Level.WARNING : Level.ERROR, p + ".admin-users",
                     "No single sign-on login id is mapped to the admin role (admin-users, or admin-groups)"
-                            + (direct ? ": only the built-in admin account can change settings." : ", and direct sign-in is off: nobody could change settings.")));
+                            + (direct ? ": only the built-in admin account can change settings."
+                                    : ", and the built-in accounts are off: nobody could change settings.")));
         }
         if (blank(s.getViewerUsers()) && blank(s.getViewerGroups()) && blank(s.getAdminUsers()) && blank(s.getAdminGroups())
                 && blank(s.getOperatorUsers()) && blank(s.getOperatorGroups())) {

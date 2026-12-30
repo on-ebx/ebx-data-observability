@@ -25,13 +25,16 @@ import java.util.Collection;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
  * Changes to people apply at their next request, not when their session ends: a session whose named user was deleted,
  * switched off or given a new password by an administrator ends (the next call gets 401); a named user whose roles
  * changed keeps the session with the new roles. A built-in account whose password was removed (or whose name changed)
- * is off; a single sign-on session ends when single sign-on is switched off. Only sessions are checked: HTTP basic is
+ * is off; a single sign-on session ends when single sign-on is switched off, and a built-in account's session (the admin
+ * account or a named user) when direct sign-in is no longer allowed for it (obs.security.built-in.enabled=false,
+ * obs.security.sso.direct-access off or local). Only sessions are checked: HTTP basic is
  * checked at every request anyway. One look-up in memory per request, no password hashing, no file read.
  */
 public class SessionCheck extends OncePerRequestFilter {
@@ -46,10 +49,12 @@ public class SessionCheck extends OncePerRequestFilter {
     private final UserStore users;
     private final BuiltInAccounts builtIn;
     private final BooleanSupplier ssoOn;
+    private final Predicate<HttpServletRequest> directAllowed;
     private final HttpSessionSecurityContextRepository contexts = new HttpSessionSecurityContextRepository();
 
-    public SessionCheck(UserStore users, BuiltInAccounts builtIn, BooleanSupplier ssoOn) {
+    public SessionCheck(UserStore users, BuiltInAccounts builtIn, BooleanSupplier ssoOn, Predicate<HttpServletRequest> directAllowed) {
         this.users = users;
+        this.directAllowed = directAllowed;
         this.builtIn = builtIn;
         this.ssoOn = ssoOn;
     }
@@ -88,6 +93,9 @@ public class SessionCheck extends OncePerRequestFilter {
         }
         if (!(a instanceof UsernamePasswordAuthenticationToken)) {
             return null;
+        }
+        if (!directAllowed.test(req)) {
+            return "sign-in with the built-in accounts is turned off";
         }
         String name = a.getName();
         // the same order as the sign-in (ConfigUsers): the built-in admin account first

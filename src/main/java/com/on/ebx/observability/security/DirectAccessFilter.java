@@ -12,8 +12,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.function.Supplier;
 
 /**
- * Direct sign-in with the built-in admin and viewer accounts (HTTP basic, or the form of the sign-in page) while
- * single sign-on is on, as chosen in obs.security.sso.direct-access:
+ * Direct sign-in with the built-in accounts, the admin account and the named users (HTTP basic, or the form of the
+ * sign-in page) while single sign-on is on, as chosen in obs.security.sso.direct-access, or off altogether with
+ * obs.security.built-in.enabled=false:
  * <ul>
  *   <li>any (default): from anywhere, for people (the sign-in page offers both) and for scripts and monitoring tools;</li>
  *   <li>local: only from this machine (a way in when the identity provider is down, without opening it to the network);</li>
@@ -59,7 +60,8 @@ public class DirectAccessFilter extends OncePerRequestFilter {
             }
             res.setStatus(HttpServletResponse.SC_FORBIDDEN);
             res.setContentType("application/json;charset=UTF-8");
-            String why = "off".equals(sso.effectiveDirectAccess()) ? "Sign-in with the built-in accounts is turned off: use single sign-on."
+            String why = !sso.builtInEnabled() ? "The built-in accounts are turned off (obs.security.built-in.enabled=false): use single sign-on."
+                    : "off".equals(sso.effectiveDirectAccess()) ? "Sign-in with the built-in accounts is turned off: use single sign-on."
                     : "Sign-in with the built-in accounts is allowed from this machine only: use single sign-on.";
             res.getOutputStream().write(("{\"error\":\"" + why + "\"}").getBytes(StandardCharsets.UTF_8));
             return;

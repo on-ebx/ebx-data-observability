@@ -5,6 +5,7 @@ import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
@@ -12,8 +13,9 @@ import java.util.Map;
 
 /**
  * Single sign-on state shared by the sign-in pieces: the identity provider loaded when the service started (the
- * settings it was loaded with, as a fingerprint), and the latest test sign-in. Single sign-on can be switched on only
- * after a test sign-in that went through with the identity provider settings now loaded.
+ * settings it was loaded with, as a fingerprint), the latest test sign-in, and the latest test of a built-in sign-in.
+ * Single sign-on can be switched on only after a test sign-in that went through with the identity provider settings now
+ * loaded, and off only after a built-in administrator sign-in was tested (or by an administrator signed in that way).
  */
 @Component
 public class SsoState {
@@ -82,6 +84,28 @@ public class SsoState {
 
     void record(Test t) {
         last = t;
+    }
+
+    /** A built-in sign-in an administrator tested before switching single sign-on off: who, when, and whether it worked. */
+    public record DirectTest(Instant at, boolean ok, String user, String reason) { }
+
+    /** How long a working test of a built-in sign-in allows switching single sign-on off. */
+    static final Duration DIRECT_TEST_VALID = Duration.ofMinutes(30);
+
+    private volatile DirectTest lastDirect;
+
+    public DirectTest lastDirect() {
+        return lastDirect;
+    }
+
+    void recordDirect(DirectTest t) {
+        lastDirect = t;
+    }
+
+    /** A built-in administrator sign-in was tested and worked in the last 30 minutes. */
+    public boolean directTested() {
+        DirectTest t = lastDirect;
+        return t != null && t.ok() && t.at().isAfter(Instant.now().minus(DIRECT_TEST_VALID));
     }
 
     /** The latest test went through with the provider loaded now. */
